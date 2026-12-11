@@ -8,6 +8,7 @@
   <img alt="version" src="https://img.shields.io/badge/version-v0.9.0--beta-orange">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2011-0A84FF">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-green">
+  <a href="https://ko-fi.com/pizzaboo"><img alt="Ko-fi" src="https://img.shields.io/badge/Support%20on-Ko--fi-FF5E5B?logo=ko-fi&logoColor=white"></a>
 </p>
 
 <p align="center"><b>iPhone-style frosted glass folders for your Windows 11 desktop.</b></p>
@@ -88,6 +89,10 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 English · עברית (Hebrew, RTL) · Русский · العربية (Arabic, RTL) · Español · Français · Deutsch · Português · 中文
 
 Pick one in *Settings → Language*, or leave it on *Auto* to follow Windows.
+
+## Support
+
+DeskPods is free and open source. If you enjoy using it and want to support development, you can buy me a coffee on [Ko-fi](https://ko-fi.com/pizzaboo).
 
 ## License
 
