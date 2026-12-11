@@ -26,7 +26,7 @@ using Microsoft.Win32;
 [assembly: AssemblyVersion("0.9.0.0")]
 [assembly: AssemblyFileVersion("0.9.0.0")]
 [assembly: AssemblyInformationalVersion("0.9.0-beta")]
-[assembly: AssemblyDescription("iPhone-style frosted glass desktop folders for Windows 11")]
+[assembly: AssemblyDescription("Modern frosted glass desktop folders for Windows 11")]
 [assembly: AssemblyCopyright("Copyright \u00A9 2026 Matan Agai")]
 
 // ---------------------------------------------------------------- model

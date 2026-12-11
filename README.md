@@ -11,7 +11,7 @@
   <a href="https://ko-fi.com/pizzaboo"><img alt="Ko-fi" src="https://img.shields.io/badge/Support%20on-Ko--fi-FF5E5B?logo=ko-fi&logoColor=white"></a>
 </p>
 
-<p align="center"><b>iPhone-style frosted glass folders for your Windows 11 desktop.</b></p>
+<p align="center"><b>Modern frosted glass folders for your Windows 11 desktop.</b></p>
 
 > **Beta:** DeskPods `v0.9.0-beta` is feature-complete but young. It never deletes your files, and one click restores your normal Windows desktop (see [Clean uninstall & emergency restore](#clean-uninstall--emergency-restore)).
 
@@ -33,7 +33,7 @@ I got tired of how ugly default Windows folders look and how hard it is to put t
 
 ## Key features
 
-- **iPhone-style frosted glass folders** – tap a folder on your desktop and its apps open in a smooth, translucent glass panel.
+- **Modern frosted glass folders** – tap a folder on your desktop and its apps open in a smooth, translucent glass panel.
 - **Real folders, real files** – every DeskPods folder is an ordinary folder on your Desktop. Nothing is hidden away in a database; removing an app from a folder just moves the file back to the desktop.
 - **Dual-monitor rubber-band multi-select** – drag a selection box across the desktop (and across both monitors) to select, move or delete many icons and folders at once.
 - **Smooth, monitor-synced animations** – hover, open/close and drag animations follow each monitor's refresh rate, or a manual rate from 30 up to **360 Hz**, with ~0 % idle CPU.
