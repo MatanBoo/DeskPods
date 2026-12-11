@@ -19,6 +19,8 @@
 
 I got tired of how ugly default Windows folders look and how hard it is to put together a clean, modern-looking desktop. I looked around for existing projects that did something like this, and nothing really felt quite like what I wanted — so I built my own, with some help from Grok along the way.
 
+If you run into any bugs or have ideas for new features, I'd love to hear them — feel free to open an [issue](../../issues).
+
 ## Screenshots
 
 <p align="center">
