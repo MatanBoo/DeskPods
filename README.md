@@ -14,6 +14,18 @@
 
 > **Beta:** DeskPods `v0.9.0-beta` is feature-complete but young. It never deletes your files, and one click restores your normal Windows desktop (see [Clean uninstall & emergency restore](#clean-uninstall--emergency-restore)).
 
+## Screenshots
+
+<p align="center">
+  <img src="assets/screenshot-desktop.png" alt="Frosted-glass DeskPods folders on Windows 11 desktop" width="900"><br>
+  <sub>Frosted-glass DeskPods folders on Windows 11 desktop</sub>
+</p>
+
+<p align="center">
+  <img src="assets/screenshot-folder-open.png" alt="Opened folder overlay with smooth background blur" width="900"><br>
+  <sub>Opened folder overlay with smooth background blur</sub>
+</p>
+
 ## Key features
 
 - **iPhone-style frosted glass folders** – tap a folder on your desktop and its apps open in a smooth, translucent glass panel.
