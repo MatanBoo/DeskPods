@@ -1,0 +1,3084 @@
+﻿using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Microsoft.Win32;
+
+[assembly: AssemblyTitle("DeskPods")]
+[assembly: AssemblyProduct("DeskPods")]
+[assembly: AssemblyVersion("0.9.0.0")]
+[assembly: AssemblyFileVersion("0.9.0.0")]
+[assembly: AssemblyInformationalVersion("0.9.0-beta")]
+[assembly: AssemblyDescription("iPhone-style frosted glass desktop folders for Windows 11")]
+[assembly: AssemblyCopyright("Copyright \u00A9 2026 Matan Agai")]
+
+// ---------------------------------------------------------------- model
+public class AppCfg { public string name { get; set; } public string path { get; set; } public bool moved { get; set; } public string origName { get; set; } public string icon { get; set; } }
+public class FolderCfg
+{
+    public string id { get; set; }
+    public string name { get; set; }
+    public string shortcut { get; set; }
+    public string ico { get; set; }
+    public bool hasPos { get; set; }
+    public double px { get; set; }
+    public double py { get; set; }
+    public List<AppCfg> apps { get; set; }
+    public string dir { get; set; }           // the real directory in the Desktop (see RealFolders)
+    public FolderCfg() { apps = new List<AppCfg>(); }
+}
+public class Settings
+{
+    public int columns { get; set; }          // 0 = auto
+    public int iconSize { get; set; }
+    public double panelOpacity { get; set; }
+    public bool backdropBlur { get; set; }
+    public bool animations { get; set; }
+    public bool showNames { get; set; }
+    public string accent { get; set; }
+    public string position { get; set; }      // center | mouse
+    public string hoverStyle { get; set; }    // bounce | glow | off
+    public bool hostMode { get; set; }
+    public string widgetSize { get; set; }   // match | small | medium | large | custom
+    public int widgetCustom { get; set; }
+    public bool takeover { get; set; }
+    public bool animSync { get; set; }        // true = animations follow each monitor's own refresh rate
+    public int animRate { get; set; }         // manual animation rate (Hz) when animSync is false
+    public int origDoubleClick { get; set; }  // -1 = not changed by us; else original fDoubleClickInWebView
+    // hover
+    public bool hoverOn { get; set; }
+    public bool hoverInFolders { get; set; }
+    public bool hoverDesktop { get; set; }
+    public double hoverScale { get; set; }    // 1.02 - 1.25
+    public int hoverSpeed { get; set; }       // % (100 = normal, higher = faster)
+    public int glowIntensity { get; set; }    // 0 - 100 %
+    // folder open / close
+    public bool folderAnim { get; set; }
+    public int folderAnimSpeed { get; set; }  // %
+    public bool folderZoom { get; set; }
+    public bool folderFade { get; set; }
+    // drag
+    public bool dragGhost { get; set; }
+    public bool dragTilt { get; set; }
+    public bool snapPreview { get; set; }
+    public bool dragSettle { get; set; }
+    public int dragSmooth { get; set; }       // 0 (instant) - 100 (very soft)
+    public bool autostart { get; set; }
+    public string language { get; set; }      // auto | he | en | ru | ar | es | fr | de | pt | zh
+    public Settings()
+    {
+        hoverOn = true; hoverInFolders = true; hoverDesktop = true; hoverScale = 1.12; hoverSpeed = 100; glowIntensity = 100;
+        folderAnim = true; folderAnimSpeed = 100; folderZoom = true; folderFade = true;
+        dragGhost = true; dragTilt = true; snapPreview = true; dragSettle = true; dragSmooth = 15; autostart = true; language = "auto";
+        columns = 0; iconSize = 80; panelOpacity = 0.75; backdropBlur = true; animations = true; showNames = true;
+        accent = "#0A84FF"; position = "center"; hoverStyle = "bounce"; origDoubleClick = -1; widgetSize = "match"; widgetCustom = 56; takeover = false; animSync = true; animRate = 144;
+    }
+}
+class Entry { public string Name, Path; public BitmapSource Icon; }
+// one place that turns the settings into animation numbers (folders, desktop icons, folder widgets, drag)
+static class Fx
+{
+    public static string Hover(Settings s, bool inFolder)
+    {
+        if (!s.hoverOn) return "off";
+        if (inFolder ? !s.hoverInFolders : !s.hoverDesktop) return "off";
+        var h = string.IsNullOrEmpty(s.hoverStyle) ? "bounce" : s.hoverStyle;
+        return (h == "bounce" || h == "glow" || h == "subtle" || h == "off") ? h : "bounce";
+    }
+    public static double Scale(Settings s) { double v = s.hoverScale; if (v < 1.02 || double.IsNaN(v)) v = v <= 0 ? 1.12 : 1.02; return Math.Min(1.25, v); }
+    // style-specific grow: bounce = full, subtle = half, glow = a hint
+    public static double Grow(Settings s, string style) { double d = Scale(s) - 1; return 1 + (style == "bounce" ? d : style == "subtle" ? d * 0.5 : d * 0.4); }
+    public static int HMs(Settings s, int ms) { int p = s.hoverSpeed <= 0 ? 100 : Math.Max(25, Math.Min(300, s.hoverSpeed)); return Math.Max(1, ms * 100 / p); }
+    public static double Glow(Settings s) { return Math.Max(0, Math.Min(100, s.glowIntensity)) / 100.0; }
+    public static int FMs(Settings s, int ms) { int p = s.folderAnimSpeed <= 0 ? 100 : Math.Max(25, Math.Min(300, s.folderAnimSpeed)); return Math.Max(1, ms * 100 / p); }
+    public static double Tau(Settings s) { int v = Math.Max(0, Math.Min(100, s.dragSmooth)); return 0.004 + v * 0.0008; }   // 15 -> 16ms (the original feel)
+    // "איפוס הגדרות לברירת מחדל": visual + animation only; folders, host mode, takeover, autostart and the Windows click setting stay
+    public static Settings ResetVisual(Settings cur)
+    {
+        var d = new Settings();
+        d.hostMode = cur.hostMode; d.takeover = cur.takeover; d.origDoubleClick = cur.origDoubleClick; d.autostart = cur.autostart; d.language = string.IsNullOrEmpty(cur.language) ? "auto" : cur.language;
+        return d;
+    }
+    public static void SetAutostart(bool on)
+    {
+        using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+        {
+            if (on) k.SetValue("DeskPods", "\"" + Store.Exe + "\" --host"); else k.DeleteValue("DeskPods", false);
+        }
+    }
+    public static bool AutostartOn()
+    {
+        try { using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")) { return k != null && k.GetValue("DeskPods") != null; } } catch { return false; }
+    }
+}
+
+// ---------------------------------------------------------------- native
+static class Native
+{
+    [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IShellItemImageFactory { [PreserveSig] int GetImage(SIZE size, int flags, out IntPtr phbm); }
+    [StructLayout(LayoutKind.Sequential)] public struct SIZE { public int cx, cy; }
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int x, y; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SHELLSTATE { public int f1; public int a; public int b; public int lParamSort; public int iSortDirection; public uint version; public uint uNotUsed; public int f2; }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+    public static extern void SHCreateItemFromParsingName(string path, IntPtr pbc, [In, MarshalAs(UnmanagedType.LPStruct)] Guid riid,
+        [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory ppv);
+    [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, int flags, int extra);
+    [DllImport("shell32.dll")] public static extern void SHChangeNotify(int e, uint flags, IntPtr a, IntPtr b);
+    [DllImport("shell32.dll")] public static extern void SHGetSetSettings(ref SHELLSTATE s, uint mask, bool set);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr w, string l, uint flags, uint timeout, out IntPtr res);
+    [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
+
+    public delegate void WinEventDelegate(IntPtr hook, uint ev, IntPtr hwnd, int idObj, int idChild, uint thread, uint time);
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int l, t, r, b; }
+    [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int cb; public RECT mon; public RECT work; public int flags; }
+    [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+    [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int i, int v);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+    [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
+    [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventDelegate cb, uint pid, uint tid, uint flags);
+    [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] public static extern IntPtr SetParent(IntPtr child, IntPtr parent);
+    [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
+    [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO mi);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder sb, int n);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("kernel32.dll")] public static extern bool SetProcessWorkingSetSize(IntPtr h, IntPtr min, IntPtr max);
+    public static IntPtr DesktopLayer()
+    {
+        IntPtr prog = FindWindow("Progman", null);
+        if (FindWindowEx(prog, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero) return prog;
+        IntPtr w = IntPtr.Zero;
+        while ((w = FindWindowEx(IntPtr.Zero, w, "WorkerW", null)) != IntPtr.Zero)
+            if (FindWindowEx(w, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero) return w;
+        return prog;
+    }
+    // set WPF position AND force the real window there (Windows may have moved it when a monitor slept/unplugged; WPF skips same-value sets)
+    public static void MoveTo(Window w, double l, double t)
+    {
+        w.Left = l; w.Top = t;
+        var h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+        if (h == IntPtr.Zero) return;
+        double s = Glass.Dpi();
+        SetWindowPos(h, IntPtr.Zero, (int)Math.Round(l * s), (int)Math.Round(t * s), 0, 0, 0x1 | 0x4 | 0x10 | 0x200);
+    }
+    public static void Trim() { try { GC.Collect(); GC.WaitForPendingFinalizers(); SetProcessWorkingSetSize(Process.GetCurrentProcess().Handle, (IntPtr)(-1), (IntPtr)(-1)); } catch { } }
+
+    public static bool IsDoubleClick()
+    {
+        var s = new SHELLSTATE(); SHGetSetSettings(ref s, 0x80, false); return (s.f1 & 0x20) != 0;
+    }
+    public static void SetDoubleClick(bool dbl)
+    {
+        var s = new SHELLSTATE(); SHGetSetSettings(ref s, 0x80, false);
+        if (dbl) s.f1 |= 0x20; else s.f1 &= ~0x20;
+        SHGetSetSettings(ref s, 0x80, true);
+        SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);
+        IntPtr r; SendMessageTimeout((IntPtr)0xFFFF, 0x1A, IntPtr.Zero, "ShellState", 0x2, 1500, out r);
+        SendMessageTimeout((IntPtr)0xFFFF, 0x1A, IntPtr.Zero, "Policy", 0x2, 1500, out r);
+    }
+    public static void Notify(int ev, string path)
+    {
+        IntPtr p = Marshal.StringToHGlobalUni(path);
+        try { SHChangeNotify(ev, 0x5 | 0x1000, p, IntPtr.Zero); } finally { Marshal.FreeHGlobal(p); }
+    }
+
+    public static BitmapSource GetIcon(string path, int size)
+    {
+        try
+        {
+            IShellItemImageFactory f;
+            SHCreateItemFromParsingName(path, IntPtr.Zero, typeof(IShellItemImageFactory).GUID, out f);
+            IntPtr h;
+            int hr = f.GetImage(new SIZE { cx = size, cy = size }, 0x4 | 0x1, out h);
+            if (hr == 0 && h != IntPtr.Zero)
+            {
+                var bs = System.Windows.Interop.Imaging.CreateBitmapSourceFromHBitmap(h, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                DeleteObject(h);
+                var conv = new FormatConvertedBitmap(bs, PixelFormats.Bgra32, null, 0);
+                conv.Freeze();
+                return conv;
+            }
+        }
+        catch { }
+        try
+        {
+            using (var ic = System.Drawing.Icon.ExtractAssociatedIcon(path))
+            {
+                var bs = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(ic.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                bs.Freeze(); return bs;
+            }
+        }
+        catch { }
+        return null;
+    }
+}
+
+static class IconCache
+{
+    static Dictionary<string, BitmapSource> d = new Dictionary<string, BitmapSource>(StringComparer.OrdinalIgnoreCase);
+    static string CacheFile(string path, int size)
+    {
+        using (var sha = System.Security.Cryptography.SHA1.Create())
+        {
+            var h = sha.ComputeHash(Encoding.UTF8.GetBytes(path.ToLowerInvariant() + "|" + size));
+            var sb = new StringBuilder(); foreach (var b in h) sb.Append(b.ToString("x2"));
+            var dir = System.IO.Path.Combine(Store.Dir, "icons"); Directory.CreateDirectory(dir);
+            return System.IO.Path.Combine(dir, sb.ToString() + ".png");
+        }
+    }
+    public static BitmapSource Get(string path, int size = 256)
+    {
+        if (string.IsNullOrEmpty(path)) return null;
+        lock (d)
+        {
+            BitmapSource b; string key = size + "|" + path;
+            if (d.TryGetValue(key, out b)) return b;
+            string cf = CacheFile(path, size);
+            if (File.Exists(cf))
+            {
+                try { var dec = BitmapDecoder.Create(new Uri(cf), BitmapCreateOptions.None, BitmapCacheOption.OnLoad); b = dec.Frames[0]; b.Freeze(); } catch { b = null; }
+            }
+            if (b == null)
+            {
+                b = Native.GetIcon(path, size);
+                if (b != null) { try { var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(b)); using (var fs = new FileStream(cf, FileMode.Create)) enc.Save(fs); } catch { } }
+            }
+            d[key] = b; return b;
+        }
+    }
+    public static BitmapSource ForApp(AppCfg a)
+    {
+        if (a == null) return null;
+        if (!string.IsNullOrEmpty(a.icon) && File.Exists(a.icon)) { var c = Custom(a.icon); if (c != null) return c; }
+        return Get(a.path);
+    }
+    public static BitmapSource Custom(string f)
+    {
+        lock (d)
+        {
+            BitmapSource b; string key = "c|" + f;
+            if (d.TryGetValue(key, out b)) return b;
+            string ext = System.IO.Path.GetExtension(f).ToLowerInvariant();
+            if (ext == ".ico" || ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp")
+            {
+                try
+                {
+                    var dec = BitmapDecoder.Create(new Uri(f), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                    var best = dec.Frames.OrderByDescending(x => x.PixelWidth).First();
+                    var conv = new FormatConvertedBitmap(best, PixelFormats.Bgra32, null, 0); conv.Freeze(); b = conv;
+                }
+                catch { b = null; }
+            }
+            else b = Get(f);
+            d[key] = b; return b;
+        }
+    }
+    public static void Forget(string path)
+    {
+        lock (d) { d.Remove("256|" + path); }
+        try { var cf = CacheFile(path, 256); if (File.Exists(cf)) File.Delete(cf); } catch { }
+    }
+}
+// ---------------------------------------------------------------- storage
+static class Store
+{
+    // data folder: next to the exe (portable) when that folder is writable, otherwise %LOCALAPPDATA%\DeskPods (e.g. when installed under Program Files)
+    public static string Dir = PickDir(AppDomain.CurrentDomain.BaseDirectory);
+    public static bool DirWritable(string d)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(d) || !Directory.Exists(d)) return false;
+            string p = System.IO.Path.Combine(d, ".wprobe_" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp");
+            File.WriteAllText(p, "x"); File.Delete(p); return true;
+        }
+        catch { return false; }
+    }
+    public static string FallbackDir { get { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeskPods"); } }
+    public static string PickDir(string baseDir)
+    {
+        if (DirWritable(baseDir)) return baseDir;
+        string fb = FallbackDir;
+        try { Directory.CreateDirectory(fb); } catch { }
+        return fb + "\\";
+    }
+    public static string Exe = Assembly.GetEntryAssembly().Location;
+    static JavaScriptSerializer js = new JavaScriptSerializer();
+    public static string FDir { get { var d = System.IO.Path.Combine(Dir, "folders"); Directory.CreateDirectory(d); return d; } }
+    public static string Desktop { get { return Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); } }
+    static UTF8Encoding U8 = new UTF8Encoding(false);
+
+    public static List<FolderCfg> LoadAll()
+    {
+        var l = new List<FolderCfg>();
+        foreach (var f in Directory.GetFiles(FDir, "*.json"))
+        {
+            try { var c = js.Deserialize<FolderCfg>(File.ReadAllText(f, Encoding.UTF8)); if (c != null && !string.IsNullOrEmpty(c.id)) l.Add(c); } catch { }
+        }
+        return l.OrderBy(x => x.name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+    public static FolderCfg Load(string id)
+    {
+        var f = System.IO.Path.Combine(FDir, id + ".json");
+        if (!File.Exists(f)) return null;
+        try { return js.Deserialize<FolderCfg>(File.ReadAllText(f, Encoding.UTF8)); } catch { return null; }
+    }
+    public static void SaveJson(FolderCfg c)
+    {
+        File.WriteAllText(System.IO.Path.Combine(FDir, c.id + ".json"), js.Serialize(c), U8); lastSelf = Environment.TickCount;
+    }
+    public static Settings LoadSettings()
+    {
+        try { var f = System.IO.Path.Combine(Dir, "settings.json"); if (File.Exists(f)) return js.Deserialize<Settings>(File.ReadAllText(f, Encoding.UTF8)) ?? new Settings(); } catch { }
+        return new Settings();
+    }
+    public static void SaveSettings(Settings s) { File.WriteAllText(System.IO.Path.Combine(Dir, "settings.json"), js.Serialize(s), U8); }
+
+    public static string SafeName(string n)
+    {
+        foreach (var ch in System.IO.Path.GetInvalidFileNameChars()) n = n.Replace(ch.ToString(), "");
+        n = n.Trim().TrimEnd('.');
+        return n.Length == 0 ? "Folder" : n;
+    }
+    static int lastSelf;
+    public static bool RecentSelfWrite { get { return Environment.TickCount - lastSelf < 700; } }
+    public static string HostLnkDir { get { var d = System.IO.Path.Combine(Dir, "hostlnk"); Directory.CreateDirectory(d); return d; } }
+    public static string ShortcutDir() { return LoadSettings().hostMode ? HostLnkDir : Desktop; }
+    public static string UniquePath(string dir, string file)
+    {
+        var n = System.IO.Path.GetFileNameWithoutExtension(file); var e = System.IO.Path.GetExtension(file);
+        var p = System.IO.Path.Combine(dir, file); int i = 2;
+        while (File.Exists(p) || Directory.Exists(p)) p = System.IO.Path.Combine(dir, n + " (" + (i++) + ")" + e);
+        return p;
+    }
+    public static void MakeLnk(string lnk, string target, string args, string icon, string desc, string work = null)
+    {
+        dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+        dynamic l = sh.CreateShortcut(lnk);
+        l.TargetPath = target; l.Arguments = args ?? ""; l.WorkingDirectory = work ?? Dir;
+        if (icon != null) l.IconLocation = icon + ",0";
+        l.Description = desc ?? "";
+        l.Save();
+    }
+    public static string LnkTarget(string lnk)
+    {
+        try { dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")); return (string)sh.CreateShortcut(lnk).TargetPath; } catch { return null; }
+    }
+
+    public static void Regenerate(FolderCfg f) { Regenerate(f, false); }
+    public static void Regenerate(FolderCfg f, bool normalized)
+    {
+        if (!normalized) { try { RealFolders.Normalize(f, false); } catch (Exception ex) { Crash.Log("RealFolders.Normalize", ex); } }
+        var icons = f.apps.Take(9).Select(a => IconCache.ForApp(a)).ToList();
+        string ico = System.IO.Path.Combine(FDir, f.id + "_" + DateTime.UtcNow.Ticks + ".ico");
+        Gfx.WriteIco(ico, s => Gfx.RenderBitmap(s, icons));
+        string sdir = ShortcutDir();
+        string lnk = System.IO.Path.Combine(sdir, SafeName(f.name) + ".lnk");
+        int i = 2;
+        while (File.Exists(lnk) && !string.Equals(lnk, f.shortcut, StringComparison.OrdinalIgnoreCase))
+            lnk = System.IO.Path.Combine(sdir, SafeName(f.name) + " (" + (i++) + ").lnk");
+        if (!string.IsNullOrEmpty(f.shortcut) && !string.Equals(f.shortcut, lnk, StringComparison.OrdinalIgnoreCase) && File.Exists(f.shortcut))
+        { File.Delete(f.shortcut); Native.Notify(0x4, f.shortcut); }
+        MakeLnk(lnk, Exe, "--folder " + f.id, ico, f.name);
+        string oldIco = f.ico;
+        f.shortcut = lnk; f.ico = ico;
+        if (!string.IsNullOrEmpty(oldIco) && File.Exists(oldIco) && oldIco != ico) { try { File.Delete(oldIco); } catch { } }
+        SaveJson(f);
+        Native.Notify(0x2, lnk); Native.Notify(0x2000, lnk);
+        RealFolders.WriteIcon(f); RealFolders.WriteLog();
+        Native.SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);
+    }
+    public static void Delete(FolderCfg f) { Delete(f, true); }
+    public static void Delete(FolderCfg f, bool release)
+    {
+        if (release) RealFolders.Release(f, false);
+        try { if (!string.IsNullOrEmpty(f.shortcut) && File.Exists(f.shortcut)) { File.Delete(f.shortcut); Native.Notify(0x4, f.shortcut); } } catch { }
+        try { if (!string.IsNullOrEmpty(f.ico) && File.Exists(f.ico)) File.Delete(f.ico); } catch { }
+        try { File.Delete(System.IO.Path.Combine(FDir, f.id + ".json")); } catch { }
+        Native.SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    // ---- resident host mode
+    public static bool HostRunning() { Mutex m; if (!Mutex.TryOpenExisting("Local\\DeskPodsHost", out m)) return false; m.Dispose(); return true; }
+    public static void StartHost() { if (!HostRunning()) Process.Start(new ProcessStartInfo(Exe, "--host") { UseShellExecute = false }); }
+    public static void StopHost()
+    {
+        try { var ev = EventWaitHandle.OpenExisting("Local\\DeskPodsHostQuit"); ev.Set(); } catch { }
+        for (int i = 0; i < 30 && HostRunning(); i++) System.Threading.Thread.Sleep(100);
+        if (HostRunning())
+        {
+            try { int pid = int.Parse(File.ReadAllText(System.IO.Path.Combine(Dir, "host.pid"))); Process.GetProcessById(pid).Kill(); } catch { }
+        }
+    }
+    public static void SetHostMode(bool on)
+    {
+        var s = LoadSettings(); s.hostMode = on; if (!on) s.takeover = false; SaveSettings(s);
+        string target = on ? HostLnkDir : Desktop;
+        foreach (var f in LoadAll())
+        {
+            if (string.IsNullOrEmpty(f.shortcut) || !File.Exists(f.shortcut)) continue;
+            if (string.Equals(System.IO.Path.GetDirectoryName(f.shortcut), target, StringComparison.OrdinalIgnoreCase)) continue;
+            var dest = UniquePath(target, System.IO.Path.GetFileName(f.shortcut));
+            File.Move(f.shortcut, dest); Native.Notify(0x4, f.shortcut);
+            f.shortcut = dest; SaveJson(f); Native.Notify(0x2, dest);
+        }
+        Native.SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);
+        using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+        {
+            if (on && s.autostart) k.SetValue("DeskPods", "\"" + Exe + "\" --host"); else k.DeleteValue("DeskPods", false);
+        }
+        if (on) StartHost(); else StopHost();
+    }
+}
+
+// ---------------------------------------------------------------- drag & drop items
+enum DragOutcome { None, Remove, Keep }
+static class Items
+{
+    public const string FMT = "DeskPodsItem";
+    public static string ItemsDir { get { var d = System.IO.Path.Combine(Store.Dir, "items"); Directory.CreateDirectory(d); return d; } }
+    public static string Marker { get { return System.IO.Path.Combine(Store.Dir, "drag.marker"); } }
+    public static void Mark(string s) { try { File.WriteAllText(Marker, s); } catch { } }
+    static bool UnderDesktop(string p)
+    {
+        try { return string.Equals(System.IO.Path.GetDirectoryName(p), Store.Desktop, StringComparison.OrdinalIgnoreCase); } catch { return false; }
+    }
+    static bool SamePath(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
+
+    public static string[] Paths(IDataObject d)
+    {
+        try { if (d.GetDataPresent(DataFormats.FileDrop)) return (string[])d.GetData(DataFormats.FileDrop); } catch { }
+        return new string[0];
+    }
+    public static AppCfg ParseItem(IDataObject d, out string srcId)
+    {
+        srcId = null; var s = d.GetData(FMT) as string; if (s == null) return null;
+        var p = s.Split('\t'); if (p.Length < 5) return null;
+        srcId = p[0];
+        return new AppCfg { moved = p[1] == "1", origName = p[2].Length > 0 ? p[2] : null, name = p[3], path = string.Join("\t", p.Skip(4)) };
+    }
+
+    // add external paths; desktop shortcuts are moved into the folder (hidden from the desktop), everything else keeps its path
+    public static List<AppCfg> AddPaths(FolderCfg f, IEnumerable<string> paths)
+    {
+        var added = new List<AppCfg>();
+        foreach (var p in paths)
+        {
+            if (!(File.Exists(p) || Directory.Exists(p))) continue;
+            if (f.apps.Any(x => SamePath(x.path, p))) continue;
+            if (Directory.Exists(p) && (RealFolders.IsAppDir(p) || SamePath(p, f.dir))) continue;   // an app folder cannot go inside another
+            string ext = System.IO.Path.GetExtension(p).ToLowerInvariant();
+            bool isFile = File.Exists(p);
+            if (isFile && ext == ".lnk") { var tg = Store.LnkTarget(p); if (tg != null && SamePath(tg, Store.Exe)) continue; }
+            var a = new AppCfg { name = isFile ? System.IO.Path.GetFileNameWithoutExtension(p) : System.IO.Path.GetFileName(p.TrimEnd('\\')), path = p };
+            if (a.name.Length == 0) a.name = p;
+            if (!string.IsNullOrEmpty(f.dir))
+            {   // real folder: the file moves into the directory (or a real shortcut is created there)
+                try { RealFolders.EnsureDir(f); } catch { }
+                RealFolders.Place(f, a, false);
+            }
+            else if (isFile && (ext == ".lnk" || ext == ".url") && UnderDesktop(p))
+            {
+                try
+                {
+                    var sub = System.IO.Path.Combine(ItemsDir, Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(sub);
+                    var dest = System.IO.Path.Combine(sub, System.IO.Path.GetFileName(p));
+                    File.Move(p, dest); Native.Notify(0x4, p);
+                    a.path = dest; a.moved = true; a.origName = System.IO.Path.GetFileName(p);
+                }
+                catch { }
+            }
+            f.apps.Add(a); added.Add(a);
+        }
+        return added;
+    }
+
+    // an item dragged in from another folder: add it and move its real file in right away (so the source folder sees it gone)
+    public static bool Adopt(FolderCfg f, AppCfg it)
+    {
+        if (f.apps.Any(x => SamePath(x.path, it.path))) return false;
+        f.apps.Add(it);
+        if (!string.IsNullOrEmpty(f.dir) || RealFolders.InAppDir(it.path)) { try { RealFolders.EnsureDir(f); RealFolders.Place(f, it, false); } catch { } }
+        return true;
+    }
+    // removed from a folder: its real file goes back to the desktop (never deleted)
+    public static void Detach(AppCfg a)
+    {
+        if (a != null && RealFolders.InAppDir(a.path)) { try { RealFolders.ToDesktop(a.path); } catch { } return; }
+        if (a == null || !a.moved || !File.Exists(a.path)) return;
+        try
+        {
+            var dest = Store.UniquePath(Store.Desktop, a.origName ?? System.IO.Path.GetFileName(a.path));
+            File.Move(a.path, dest);
+            try { var d = System.IO.Path.GetDirectoryName(a.path); if (Directory.GetFileSystemEntries(d).Length == 0) Directory.Delete(d); } catch { }
+            Native.Notify(0x2, dest);
+        }
+        catch { }
+    }
+    // drag-out onto the desktop: make sure the item is there as a shortcut, never touch the real target
+    public static void RestoreToDesktop(AppCfg a)
+    {
+        if (a.moved || RealFolders.InAppDir(a.path)) { Detach(a); return; }
+        if (UnderDesktop(a.path)) return;
+        string ext = System.IO.Path.GetExtension(a.path).ToLowerInvariant();
+        if (File.Exists(a.path) && (ext == ".lnk" || ext == ".url"))
+        { var dest = Store.UniquePath(Store.Desktop, System.IO.Path.GetFileName(a.path)); File.Copy(a.path, dest); Native.Notify(0x2, dest); return; }
+        string lnk = Store.UniquePath(Store.Desktop, Store.SafeName(a.name) + ".lnk");
+        bool isDir = Directory.Exists(a.path);
+        Store.MakeLnk(lnk, a.path, "", isDir ? null : a.path, a.name, isDir ? a.path : System.IO.Path.GetDirectoryName(a.path));
+        Native.Notify(0x2, lnk);
+    }
+    static string MakeTempLnk(AppCfg a)
+    {
+        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "DeskPods_drag");
+        Directory.CreateDirectory(dir);
+        try { foreach (var f in Directory.GetFiles(dir)) File.Delete(f); } catch { }
+        var lnk = System.IO.Path.Combine(dir, Store.SafeName(a.name) + ".lnk");
+        bool isDir = Directory.Exists(a.path);
+        Store.MakeLnk(lnk, a.path, "", isDir ? null : a.path, a.name, isDir ? a.path : System.IO.Path.GetDirectoryName(a.path));
+        return lnk;
+    }
+
+    public static string ImportIcon(string file)
+    {
+        try
+        {
+            string ext = System.IO.Path.GetExtension(file).ToLowerInvariant();
+            if (ext == ".ico" || ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp")
+            {
+                var dir = System.IO.Path.Combine(Store.Dir, "customicons"); Directory.CreateDirectory(dir);
+                var dest = System.IO.Path.Combine(dir, Guid.NewGuid().ToString("N").Substring(0, 10) + ext);
+                File.Copy(file, dest, true);
+                return IconCache.Custom(dest) != null ? dest : null;
+            }
+            return IconCache.Custom(file) != null ? file : null;
+        }
+        catch { return null; }
+    }
+    public static List<AppCfg> PickAndAdd(FolderCfg f, Window owner)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog { Title = L.T("הוסף אפליקציה או קובץ"), Multiselect = true, CheckFileExists = true, DereferenceLinks = false,
+            Filter = L.T("אפליקציות וקיצורים (*.exe;*.lnk;*.url)|*.exe;*.lnk;*.url|כל הקבצים (*.*)|*.*") };
+        bool? ok = owner != null ? dlg.ShowDialog(owner) : dlg.ShowDialog();
+        if (ok != true) return new List<AppCfg>();
+        return AddPaths(f, dlg.FileNames);
+    }
+
+    public static DragOutcome Drag(DependencyObject src, FolderCfg f, AppCfg a)
+    {
+        try { File.Delete(Marker); } catch { }
+        var data = new DataObject();
+        data.SetData(FMT, string.Join("\t", new[] { f.id, a.moved ? "1" : "0", a.origName ?? "", a.name ?? "", a.path }));
+        string file = a.path, tmp = null; DragDropEffects allowed;
+        string ext = System.IO.Path.GetExtension(a.path).ToLowerInvariant();
+        bool isFile = File.Exists(a.path); bool real = RealFolders.InAppDir(a.path);
+        if (real || a.moved) allowed = DragDropEffects.Copy | DragDropEffects.Move;
+        else if (isFile && UnderDesktop(a.path)) allowed = DragDropEffects.Move;
+        else if (isFile && (ext == ".lnk" || ext == ".url")) allowed = DragDropEffects.Copy;
+        else { try { tmp = MakeTempLnk(a); file = tmp; } catch { } allowed = DragDropEffects.Copy | DragDropEffects.Move; }
+        var sc = new System.Collections.Specialized.StringCollection(); sc.Add(file);
+        data.SetFileDropList(sc);
+        var ghost = new DragGhost(IconCache.ForApp(a), Math.Max(72, Math.Min(112, Store.LoadSettings().iconSize * 1.3)));
+        GiveFeedbackEventHandler gf = (s2, e2) => { if (!ghost.Shown) return; ghost.SetEffect(e2.Effects); e2.UseDefaultCursors = false; Mouse.SetCursor(Cursors.None); e2.Handled = true; };
+        var uie = src as UIElement; if (uie != null) uie.GiveFeedback += gf;
+        ghost.Begin();
+        DragDropEffects eff;
+        DesktopSurface.Catch(true);
+        try { eff = DragDrop.DoDragDrop(src, data, allowed); }
+        finally { DesktopSurface.Catch(false); if (uie != null) uie.GiveFeedback -= gf; ghost.End(); }
+        DragOutcome r = DragOutcome.None;
+        if (File.Exists(Marker))
+        {
+            string m = ""; try { m = File.ReadAllText(Marker); File.Delete(Marker); } catch { }
+            r = m.StartsWith("keep") ? DragOutcome.Keep : DragOutcome.Remove;
+        }
+        else if (eff != DragDropEffects.None && real)
+            r = (File.Exists(a.path) || Directory.Exists(a.path)) ? DragOutcome.Keep : DragOutcome.Remove;   // Explorer moved it out = removed; copied = stays
+        else if (eff != DragDropEffects.None)
+        {
+            r = DragOutcome.Remove;
+            if (a.moved && File.Exists(a.path))
+            {   // Explorer copied the shortcut to its new place; the stored copy is now redundant
+                try { File.Delete(a.path); var d = System.IO.Path.GetDirectoryName(a.path); if (Directory.GetFileSystemEntries(d).Length == 0) Directory.Delete(d); } catch { }
+            }
+        }
+        if (tmp != null) { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
+        return r;
+    }
+    public static bool HasItem(IDataObject d) { return d.GetDataPresent(FMT); }
+    public static bool HasFiles(IDataObject d) { return d.GetDataPresent(DataFormats.FileDrop); }
+}
+// ---------------------------------------------------------------- graphics
+static class Gfx
+{
+    public static Color Parse(string s)
+    {
+        try { return (Color)ColorConverter.ConvertFromString(s); } catch { return Color.FromRgb(0x0A, 0x84, 0xFF); }
+    }
+    public static BitmapSource RenderBitmap(int s, List<BitmapSource> icons)
+    {
+        var dv = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(dv, BitmapScalingMode.HighQuality);
+        using (var dc = dv.RenderOpen())
+        {
+            double rad = s * 0.225, inset = Math.Max(0.5, s * 0.01);
+            var rect = new Rect(inset, inset, s - 2 * inset, s - 2 * inset);
+            dc.DrawRoundedRectangle(new LinearGradientBrush(Color.FromRgb(0x56, 0x56, 0x66), Color.FromRgb(0x1A, 0x1A, 0x22), 90),
+                new Pen(new SolidColorBrush(Color.FromArgb(0x66, 255, 255, 255)), Math.Max(1, s / 128.0)), rect, rad, rad);
+            var gl = new LinearGradientBrush();
+            gl.StartPoint = new Point(0, 0); gl.EndPoint = new Point(0, 1);
+            gl.GradientStops.Add(new GradientStop(Color.FromArgb(0x34, 255, 255, 255), 0));
+            gl.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 255, 255, 255), 0.55));
+            dc.DrawRoundedRectangle(gl, null, rect, rad, rad);
+            double pad = s * 0.15, gap = s * 0.05, it = (s - 2 * pad - 2 * gap) / 3;
+            for (int i = 0; i < 9 && i < icons.Count; i++)
+            {
+                if (icons[i] == null) continue;
+                double x = pad + (i % 3) * (it + gap), y = pad + (i / 3) * (it + gap);
+                dc.DrawImage(icons[i], new Rect(x, y, it, it));
+            }
+        }
+        var rtb = new RenderTargetBitmap(s, s, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(dv); rtb.Freeze();
+        return rtb;
+    }
+    public static BitmapSource RenderManagerIcon(int s)
+    {
+        var dv = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(dv, BitmapScalingMode.HighQuality);
+        using (var dc = dv.RenderOpen())
+        {
+            double rad = s * 0.225, inset = Math.Max(0.5, s * 0.01);
+            var rect = new Rect(inset, inset, s - 2 * inset, s - 2 * inset);
+            dc.DrawRoundedRectangle(new LinearGradientBrush(Color.FromRgb(0x56, 0x56, 0x66), Color.FromRgb(0x1A, 0x1A, 0x22), 90),
+                new Pen(new SolidColorBrush(Color.FromArgb(0x66, 255, 255, 255)), Math.Max(1, s / 128.0)), rect, rad, rad);
+            double pad = s * 0.17, gap = s * 0.07, it = (s - 2 * pad - gap) / 2, r = it * 0.26;
+            Color[][] cs = { new[] { Color.FromRgb(0x5E, 0xB5, 0xFF), Color.FromRgb(0x0A, 0x6C, 0xE0) }, new[] { Color.FromRgb(0xFF, 0xC0, 0x4D), Color.FromRgb(0xF0, 0x7A, 0x00) },
+                             new[] { Color.FromRgb(0x6C, 0xE6, 0x8A), Color.FromRgb(0x1F, 0xA8, 0x4A) }, new[] { Color.FromRgb(0xD7, 0x9B, 0xFF), Color.FromRgb(0x8F, 0x3C, 0xE0) } };
+            for (int i = 0; i < 4; i++)
+            {
+                double x = pad + (i % 2) * (it + gap), y = pad + (i / 2) * (it + gap);
+                dc.DrawRoundedRectangle(new LinearGradientBrush(cs[i][0], cs[i][1], 90), null, new Rect(x, y, it, it), r, r);
+            }
+            // plus sign on the last tile
+            double cx = pad + it + gap + it / 2, cy = pad + it + gap + it / 2, len = it * 0.5, th = Math.Max(1.5, it * 0.11);
+            var wb = Brushes.White;
+            dc.DrawRoundedRectangle(wb, null, new Rect(cx - len / 2, cy - th / 2, len, th), th / 2, th / 2);
+            dc.DrawRoundedRectangle(wb, null, new Rect(cx - th / 2, cy - len / 2, th, len), th / 2, th / 2);
+        }
+        var rtb = new RenderTargetBitmap(s, s, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(dv); rtb.Freeze();
+        return rtb;
+    }
+    public static void WriteIco(string path, Func<int, BitmapSource> render)
+    {
+        int[] sizes = { 16, 24, 32, 48, 64, 96, 128, 256 };
+        var pngs = new List<byte[]>();
+        foreach (var z in sizes)
+        {
+            var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(render(z)));
+            using (var ms = new MemoryStream()) { enc.Save(ms); pngs.Add(ms.ToArray()); }
+        }
+        using (var fs = new FileStream(path, FileMode.Create))
+        using (var w = new BinaryWriter(fs))
+        {
+            w.Write((short)0); w.Write((short)1); w.Write((short)sizes.Length);
+            int off = 6 + 16 * sizes.Length;
+            for (int i = 0; i < sizes.Length; i++)
+            {
+                byte b = (byte)(sizes[i] == 256 ? 0 : sizes[i]);
+                w.Write(b); w.Write(b); w.Write((byte)0); w.Write((byte)0); w.Write((short)1); w.Write((short)32);
+                w.Write(pngs[i].Length); w.Write(off); off += pngs[i].Length;
+            }
+            foreach (var p in pngs) w.Write(p);
+        }
+    }
+    public static BitmapSource ToSource(System.Drawing.Bitmap bmp)
+    {
+        IntPtr hb = bmp.GetHbitmap();
+        try
+        {
+            var bs = System.Windows.Interop.Imaging.CreateBitmapSourceFromHBitmap(hb, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            var c = new FormatConvertedBitmap(bs, PixelFormats.Bgr32, null, 0); c.Freeze(); return c;
+        }
+        finally { Native.DeleteObject(hb); }
+    }
+}
+
+static class Perf
+{
+    public static bool On; static StringBuilder sb = new StringBuilder(); static DateTime st;
+    public static void Init(string[] a) { On = a.Contains("--bench"); if (On) { try { st = Process.GetCurrentProcess().StartTime; } catch { st = DateTime.Now; } } }
+    public static void Mark(string n) { if (On) sb.AppendLine(n + " " + (int)(DateTime.Now - st).TotalMilliseconds + "ms"); }
+    public static void Flush() { if (On) try { File.WriteAllText(System.IO.Path.Combine(Store.Dir, "perf.log"), sb.ToString()); } catch { } }
+}
+
+// ---------------------------------------------------------------- popup
+class FolderWindow : Window
+{
+    const double Pad = 30, R = 36;
+    public FolderCfg Cfg;
+    Settings st = new Settings();
+    readonly bool hosted;
+    bool closing, wasActive, dragging, visibleNow, glowOn, editing;
+    int menuCount, busy; bool menuOpen { get { return menuCount > 0; } }
+    DateTime menuClosedAt = DateTime.MinValue; StackPanel curStack; TextBlock titleTb;
+    public bool RenameOnShow;
+    public event Action<FolderCfg> OtherChanged; public event Action<string> Deleted;
+    readonly Grid root, layers;
+    readonly System.Windows.Controls.Image sharpImg, blurImg;
+    readonly Border dim;
+    readonly Canvas canvas;
+    FrameworkElement panelHost; Border dropGlow; ScaleTransform stackScale;
+    double ccx = 960, ccy = 540;
+    public event Action<FolderCfg> Changed;
+    public event Action Hidden;
+
+    readonly List<Action<bool>> hl = new List<Action<bool>>();
+    readonly List<Action> pressAnim = new List<Action>();
+    readonly List<FrameworkElement> cellEls = new List<FrameworkElement>();
+    int active = -1, colsN = 3;
+
+    public FolderWindow(FolderCfg cfg, bool hosted)
+    {
+        Cfg = cfg; this.hosted = hosted;
+        WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; Topmost = true;
+        WindowStartupLocation = WindowStartupLocation.Manual; Background = Brushes.Black; Title = cfg.name;
+        UseLayoutRounding = true; AllowDrop = true;
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        Resources.MergedDictionaries.Add(UI.Dict());
+        root = new Grid { ClipToBounds = true, Background = new SolidColorBrush(Color.FromRgb(24, 24, 30)), AllowDrop = true };
+        sharpImg = new System.Windows.Controls.Image { Stretch = Stretch.Fill };
+        root.Children.Add(sharpImg);
+        layers = new Grid();
+        blurImg = new System.Windows.Controls.Image
+        {
+            Stretch = Stretch.Fill, Margin = new Thickness(-90),
+            Effect = new BlurEffect { Radius = 26, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Quality }
+        };
+        dim = new Border();
+        canvas = new Canvas();
+        layers.Children.Add(blurImg); layers.Children.Add(dim); layers.Children.Add(canvas);
+        root.Children.Add(layers);
+        Content = root;
+
+        root.MouseLeftButtonDown += (s, e) =>
+        {
+            if (menuOpen || busy > 0 || (DateTime.Now - menuClosedAt).TotalMilliseconds < 350) return;
+            if (editing) { Focus(); return; }
+            if (!IsInside(e.OriginalSource as DependencyObject, panelHost)) Quit();
+        };
+        root.MouseRightButtonUp += (s, e) => { if (!e.Handled) { e.Handled = true; ShowFolderMenu(); } };
+        PreviewKeyDown += (s, e) => KeyNav(e);
+        Activated += (s, e) => wasActive = true;
+        Deactivated += (s, e) => { if (wasActive && !dragging && !menuOpen && busy == 0) Quit(); };
+        root.DragEnter += OnDrag; root.DragOver += OnDrag;
+        root.DragLeave += (s, e) => SetGlow(false);
+        root.Drop += OnDrop;
+    }
+
+    // build everything once off-screen so the first real open does not pay for JIT
+    public void Warm() { st = Store.LoadSettings(); BuildContent(-1); canvas.Children.Clear(); }
+
+    public static Func<string, Point?> AnchorOf;   // host: the folder widget's centre in screen pixels ("ליד התיקייה")
+    public void Present()
+    {
+        if (visibleNow) return;
+        st = Store.LoadSettings(); closing = false; wasActive = false; visibleNow = true; active = -1; editing = false; busy = 0;
+        double scale;
+        using (var g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96.0;
+        Native.POINT cp; Native.GetCursorPos(out cp);
+        var scr = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(cp.x, cp.y));
+        var b = scr.Bounds;
+        Left = b.Left / scale; Top = b.Top / scale; Width = b.Width / scale; Height = b.Height / scale;
+        BitmapSource sharp = null, blur = null;
+        try
+        {
+            using (var bmp = new System.Drawing.Bitmap(b.Width, b.Height))
+            {
+                using (var g = System.Drawing.Graphics.FromImage(bmp)) g.CopyFromScreen(b.Left, b.Top, 0, 0, b.Size);
+                sharp = Gfx.ToSource(bmp);
+                if (st.backdropBlur)
+                {
+                    using (var sm = new System.Drawing.Bitmap(Math.Max(1, b.Width / 4), Math.Max(1, b.Height / 4)))
+                    {
+                        using (var g = System.Drawing.Graphics.FromImage(sm))
+                        {
+                            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+                            g.DrawImage(bmp, 0, 0, sm.Width, sm.Height);
+                        }
+                        blur = Gfx.ToSource(sm);
+                    }
+                }
+            }
+        }
+        catch { }
+        sharpImg.Source = sharp; blurImg.Source = blur;
+        blurImg.Visibility = blur != null ? Visibility.Visible : Visibility.Collapsed;
+        dim.Background = new SolidColorBrush(Color.FromArgb(st.backdropBlur ? (byte)0x66 : (byte)0x8C, 0, 0, 0));
+        Point? anc = st.position == "folder" && AnchorOf != null ? AnchorOf(Cfg.id) : null;
+        if (anc.HasValue && !b.Contains((int)anc.Value.X, (int)anc.Value.Y)) anc = null;   // the folder is on another monitor: fall back to the cursor
+        if (anc.HasValue) { ccx = (anc.Value.X - b.Left) / scale; ccy = (anc.Value.Y - b.Top) / scale; }
+        else if (st.position == "mouse" || st.position == "folder") { ccx = (cp.x - b.Left) / scale; ccy = (cp.y - b.Top) / scale; }
+        else { ccx = Width / 2; ccy = Height / 2; }
+        BuildContent(-1);
+        bool fa = st.folderAnim;
+        layers.Opacity = fa && st.folderFade ? 0 : 1;
+        Show(); Grab();
+        Perf.Mark("shown");
+        StartHoverTrack();
+        if (RenameOnShow) { RenameOnShow = false; Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => RenameTitle())); }
+        if (fa)
+            Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() =>
+            {
+                if (st.folderZoom)
+                {
+                    Motion.From(stackScale, ScaleTransform.ScaleXProperty, 0.92, 1, Fx.FMs(st, 280), Motion.Out);
+                    Motion.From(stackScale, ScaleTransform.ScaleYProperty, 0.92, 1, Fx.FMs(st, 280), Motion.Out);
+                }
+                if (st.folderFade) Motion.From(layers, UIElement.OpacityProperty, 0, 1, Fx.FMs(st, 200), Motion.Out);
+            }));
+        var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        t.Tick += (s, e) => { t.Stop(); if (visibleNow && !wasActive && !IsActive) Quit(); };
+        t.Start();
+    }
+
+    void BuildContent(int newIdx)
+    {
+        hl.Clear(); pressAnim.Clear(); cellEls.Clear(); active = -1; editing = false;
+        var accent = Gfx.Parse(st.accent);
+        double iconSz = Math.Max(48, Math.Min(128, st.iconSize));
+        double cellW = iconSz + 48, cellH = iconSz + (st.showNames ? 54 : 28);
+        int cnt = Cfg.apps.Count; int n = Math.Max(1, cnt);
+        int cols = st.columns > 0 ? st.columns : (n <= 9 ? 3 : 4);
+        if (cols > n) cols = n; colsN = cols;
+        int rows = (n + cols - 1) / cols; int visRows = Math.Min(rows, 4);
+        double pw = Math.Max(cols * cellW + 2 * Pad, 300), ph = visRows * cellH + 2 * Pad - 8;
+
+        var stack = new StackPanel { RenderTransformOrigin = new Point(0.5, 0.5) }; curStack = stack;
+        stackScale = new ScaleTransform(1, 1); stack.RenderTransform = stackScale;
+        titleTb = new TextBlock
+        {
+            Text = Cfg.name, Foreground = Brushes.White, FontFamily = new FontFamily("Segoe UI"), FontWeight = FontWeights.SemiBold, FontSize = 36,
+            HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 0, 0, 26),
+            TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = Math.Max(pw, 560),
+            Effect = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 2, Direction = 270, Opacity = 0.55 }
+        };
+        stack.Children.Add(titleTb);
+        var host = new Grid { Width = pw, Height = ph, HorizontalAlignment = HorizontalAlignment.Center };
+        panelHost = host;
+        host.Children.Add(new Border
+        {
+            CornerRadius = new CornerRadius(R), Background = new SolidColorBrush(Color.FromArgb(0x66, 0, 0, 0)),
+            Effect = new DropShadowEffect { BlurRadius = 60, ShadowDepth = 14, Direction = 270, Opacity = 0.55, Color = Colors.Black }
+        });
+        var panel = new Grid { Clip = new RectangleGeometry(new Rect(0, 0, pw, ph), R, R) };
+        host.Children.Add(panel);
+        byte a1 = (byte)Math.Max(0, Math.Min(255, st.panelOpacity * 255 * 0.93)), a2 = (byte)Math.Max(0, Math.Min(255, st.panelOpacity * 255));
+        panel.Children.Add(new Border { Background = new LinearGradientBrush(Color.FromArgb(a1, 0x2E, 0x2E, 0x38), Color.FromArgb(a2, 0x16, 0x16, 0x1C), 90) });
+        panel.Children.Add(new Border
+        {
+            CornerRadius = new CornerRadius(R), BorderThickness = new Thickness(1.2), IsHitTestVisible = false,
+            BorderBrush = new LinearGradientBrush(Color.FromArgb(0x55, 255, 255, 255), Color.FromArgb(0x14, 255, 255, 255), 90)
+        });
+        var grid = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
+        for (int c = 0; c < cols; c++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(cellW) });
+        for (int r = 0; r < rows; r++) grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(cellH) });
+        for (int i = 0; i < cnt; i++)
+        {
+            var cell = MakeCell(Cfg.apps[i], i, iconSz, cellW, accent);
+            Grid.SetColumn(cell, i % cols); Grid.SetRow(cell, i / cols);
+            grid.Children.Add(cell);
+            if (i == newIdx && st.animations)
+            {
+                var pop = new ScaleTransform(0.2, 0.2); cell.RenderTransformOrigin = new Point(0.5, 0.5); cell.RenderTransform = pop; cell.Opacity = 0;
+                var sp = new ElasticEase { Oscillations = 1, Springiness = 4, EasingMode = EasingMode.EaseOut };
+                pop.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.2, 1, TimeSpan.FromMilliseconds(480)) { EasingFunction = sp });
+                pop.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.2, 1, TimeSpan.FromMilliseconds(480)) { EasingFunction = sp });
+                cell.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)));
+            }
+        }
+        if (cnt == 0)
+        {
+            var hint = new TextBlock { Text = L.T("גרור לכאן קבצים, קיצורים או אפליקציות"), Foreground = new SolidColorBrush(Color.FromArgb(0x99, 255, 255, 255)), FontFamily = new FontFamily("Segoe UI"), FontSize = 15, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = pw - 80, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            panel.Children.Add(hint);
+        }
+        var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = grid, Margin = new Thickness(Pad, Pad - 4, Pad, Pad - 4), VerticalAlignment = VerticalAlignment.Center };
+        panel.Children.Add(sv);
+        dropGlow = new Border
+        {
+            CornerRadius = new CornerRadius(R), BorderThickness = new Thickness(3), IsHitTestVisible = false, Opacity = 0,
+            BorderBrush = new SolidColorBrush(accent), Background = new SolidColorBrush(Color.FromArgb(0x24, accent.R, accent.G, accent.B)),
+            Effect = new DropShadowEffect { Color = accent, BlurRadius = 30, ShadowDepth = 0, Opacity = 0.9 }
+        };
+        glowOn = false;
+        panel.Children.Add(dropGlow);
+        stack.Children.Add(host);
+
+        canvas.Children.Clear(); canvas.Children.Add(stack);
+        stack.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var ds = stack.DesiredSize; double titleH = titleTb.DesiredSize.Height;
+        double W = Width, H = Height;
+        double left = ccx - ds.Width / 2, top = ccy - ph / 2 - titleH;
+        left = Math.Max(20, Math.Min(left, W - ds.Width - 20)); top = Math.Max(20, Math.Min(top, H - ds.Height - 20));
+        Canvas.SetLeft(stack, left); Canvas.SetTop(stack, top);
+    }
+
+    // Hover inside an open folder must not depend on WPF mouse events: after the folder opens from a click on its (non-activating)
+    // desktop icon, WPF can ignore mouse enter/move for this window until it is clicked. So while the folder is open, a light timer
+    // reads the cursor position and hit-tests the tiles itself. It runs only while the folder is visible (0% CPU when closed).
+    DispatcherTimer hoverT; int hpx = int.MinValue, hpy; bool hoverWasBlocked;
+    [DllImport("user32.dll", EntryPoint = "WindowFromPoint")] static extern IntPtr HwndWinFromPoint(Native.POINT p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+    void HoverUnderCursor() { HoverTick(true); }
+    void StartHoverTrack()
+    {
+        if (hoverT == null) { hoverT = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(15) }; hoverT.Tick += (s, e) => HoverTick(false); }
+        hpx = int.MinValue; hoverT.Start();
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => HoverTick(true)));
+    }
+    void StopHoverTrack() { if (hoverT != null) hoverT.Stop(); }
+    void HoverTick(bool force)
+    {
+        try
+        {
+            if (!visibleNow || closing) { StopHoverTrack(); return; }
+            Native.POINT cp; Native.GetCursorPos(out cp);
+            bool blocked = editing || menuOpen || busy > 0 || dragging || (GetAsyncKeyState(1) & 0x8000) != 0 || (GetAsyncKeyState(2) & 0x8000) != 0;
+            if (blocked) { hoverWasBlocked = true; return; }
+            if (!force && !hoverWasBlocked && cp.x == hpx && cp.y == hpy) return;
+            hoverWasBlocked = false; hpx = cp.x; hpy = cp.y;
+            HoverAtScreen(cp.x, cp.y);
+        }
+        catch { }
+    }
+    // returns the tile index under the screen point, or -1 (also when another window is on top of the folder there)
+    public int HoverAtScreen(int x, int y)
+    {
+        int ci = -1;
+        var h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        var w = HwndWinFromPoint(new Native.POINT { x = x, y = y });
+        if (w != IntPtr.Zero && (w == h || GetAncestor(w, 2) == h))
+        {
+            var pt = PointFromScreen(new Point(x, y));
+            ci = CellIndexOf(InputHitTest(pt) as DependencyObject);
+        }
+        SetActive(ci);
+        return ci;
+    }
+    static bool IsInside(DependencyObject o, DependencyObject ancestor)
+    {
+        while (o != null) { if (o == ancestor) return true; o = (o is Visual || o is System.Windows.Media.Media3D.Visual3D) ? VisualTreeHelper.GetParent(o) : LogicalTreeHelper.GetParent(o); }
+        return false;
+    }
+    int CellIndexOf(DependencyObject o)
+    {
+        while (o != null) { int i = cellEls.IndexOf(o as FrameworkElement); if (i >= 0) return i; o = (o is Visual) ? VisualTreeHelper.GetParent(o) : LogicalTreeHelper.GetParent(o); }
+        return -1;
+    }
+
+    void Grab()
+    {
+        try
+        {
+            Activate();
+            Native.keybd_event(0x12, 0, 0, 0); Native.keybd_event(0x12, 0, 2, 0);
+            Native.SetForegroundWindow(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+            Focus();
+        }
+        catch { }
+    }
+
+    // ---- keyboard
+    void SetActive(int i)
+    {
+        if (i == active) return;
+        int old = active; active = i;
+        if (old >= 0 && old < hl.Count) hl[old](false);
+        if (i >= 0 && i < hl.Count) hl[i](true);
+    }
+    void KeyNav(KeyEventArgs e)
+    {
+        if (editing) return;
+        int n = hl.Count; int a = active;
+        bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        switch (e.Key)
+        {
+            case Key.Escape: Quit(); e.Handled = true; return;
+            case Key.Right: a = a < 0 ? 0 : Math.Min(n - 1, a + 1); break;
+            case Key.Left: a = a < 0 ? 0 : Math.Max(0, a - 1); break;
+            case Key.Down: a = a < 0 ? 0 : (a + colsN < n ? a + colsN : a); break;
+            case Key.Up: a = a < 0 ? 0 : (a - colsN >= 0 ? a - colsN : a); break;
+            case Key.Tab: a = a < 0 ? (shift ? n - 1 : 0) : (shift ? (a - 1 + n) % n : (a + 1) % n); break;
+            case Key.Home: a = 0; break;
+            case Key.End: a = n - 1; break;
+            case Key.Enter:
+            case Key.Space:
+                if (a >= 0 && a < n) { pressAnim[a](); Launch(Cfg.apps[a]); }
+                e.Handled = true; return;
+            default: return;
+        }
+        if (n == 0) return;
+        e.Handled = true; SetActive(a);
+        if (a >= 0 && a < cellEls.Count) cellEls[a].BringIntoView();
+    }
+
+    static void A(IAnimatable t, DependencyProperty p, double dest, int ms, IEasingFunction ease, bool anim)
+    {
+        Motion.To(t, p, dest, anim ? ms : 1, anim ? ease : Motion.Out);
+    }
+
+    // ---- cells
+    FrameworkElement MakeCell(AppCfg app, int idx, double iconSz, double cellW, Color accent)
+    {
+        string style = Fx.Hover(st, true);
+        bool bounce = style == "bounce", glow = style != "off", anim = true;
+        double grow = Fx.Grow(st, style), gi = Fx.Glow(st) * (style == "subtle" ? 0.45 : 1); var cst = st;
+        Func<int, int> hm = ms => Fx.HMs(cst, ms);
+        var host = new Grid { Margin = new Thickness(3), Cursor = Cursors.Hand, Background = Brushes.Transparent };
+        var haloScale = new ScaleTransform(0.9, 0.9);
+        var halo = new Border
+        {
+            CornerRadius = new CornerRadius(24), Opacity = 0, IsHitTestVisible = false,
+            Background = new LinearGradientBrush(Color.FromArgb(0x78, accent.R, accent.G, accent.B), Color.FromArgb(0x30, accent.R, accent.G, accent.B), 90),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x70, 255, 255, 255)), BorderThickness = new Thickness(1),
+            Effect = new DropShadowEffect { Color = accent, BlurRadius = 32, ShadowDepth = 0, Opacity = 0.8 },
+            RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = haloScale
+        };
+        host.Children.Add(halo);
+        var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        var scale = new ScaleTransform(1, 1); var lift = new TranslateTransform(0, 0);
+        var tg = new TransformGroup(); tg.Children.Add(scale); tg.Children.Add(lift);
+        var shadow = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 5, Direction = 270, Opacity = 0.38 };
+        var img = new System.Windows.Controls.Image
+        {
+            Source = IconCache.ForApp(app), Width = iconSz, Height = iconSz, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center,
+            RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = tg, Effect = shadow
+        };
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+        sp.Children.Add(img);
+        var lblBrush = new SolidColorBrush(Colors.White) { Opacity = 0.8 };
+        var nameTb = new TextBlock {
+                Text = app.name, Foreground = lblBrush, FontFamily = new FontFamily("Segoe UI"), FontSize = 13.5,
+                Margin = new Thickness(4, 10, 4, 0), TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = cellW - 16
+            };
+        if (st.showNames) sp.Children.Add(nameTb);
+        host.Children.Add(sp); host.Tag = new object[] { sp, nameTb };
+
+        IEasingFunction spring = Motion.Spring;
+        IEasingFunction smooth = Motion.Out;
+        Motion.Cache(img);
+        Action<bool> set = on =>
+        {
+            if (glow)
+            {
+                A(halo, UIElement.OpacityProperty, on ? gi : 0, hm(on ? 170 : 240), smooth, anim);
+                A(haloScale, ScaleTransform.ScaleXProperty, on ? 1 : 0.9, hm(on ? 260 : 200), bounce ? spring : smooth, anim);
+                A(haloScale, ScaleTransform.ScaleYProperty, on ? 1 : 0.9, hm(on ? 260 : 200), bounce ? spring : smooth, anim);
+            }
+            if (bounce)
+            {
+                double to = on ? grow : 1.0;
+                A(scale, ScaleTransform.ScaleXProperty, to, hm(on ? 420 : 220), on ? spring : smooth, anim);
+                A(scale, ScaleTransform.ScaleYProperty, to, hm(on ? 420 : 220), on ? spring : smooth, anim);
+                A(lift, TranslateTransform.YProperty, on ? -5 * (grow - 1) / 0.12 : 0, hm(on ? 280 : 200), smooth, anim);
+                A(shadow, DropShadowEffect.OpacityProperty, on ? 0.62 : 0.38, hm(240), smooth, anim);
+            }
+            else if (glow)
+            {   // glow / subtle: a gentle grow without the spring
+                A(scale, ScaleTransform.ScaleXProperty, on ? grow : 1.0, hm(on ? 240 : 200), smooth, anim);
+                A(scale, ScaleTransform.ScaleYProperty, on ? grow : 1.0, hm(on ? 240 : 200), smooth, anim);
+            }
+            A(lblBrush, Brush.OpacityProperty, on ? 1.0 : 0.8, hm(200), smooth, anim);
+        };
+        Action press = () =>
+        {
+            A(scale, ScaleTransform.ScaleXProperty, 0.9, 60, smooth, anim);
+            A(scale, ScaleTransform.ScaleYProperty, 0.9, 60, smooth, anim);
+            A(haloScale, ScaleTransform.ScaleXProperty, 0.96, 60, smooth, anim);
+            A(haloScale, ScaleTransform.ScaleYProperty, 0.96, 60, smooth, anim);
+        };
+        hl.Add(set); pressAnim.Add(press); cellEls.Add(host);
+        bool pressed = false; Point origin = new Point();
+        host.MouseEnter += (s, a) => SetActive(idx);
+        host.MouseLeave += (s, a) => { if (!dragging) pressed = false; if (active == idx) SetActive(-1); };
+        host.MouseLeftButtonDown += (s, a) => { if (editing) return; pressed = true; origin = a.GetPosition(this); press(); a.Handled = true; };
+        host.MouseMove += (s, a) =>
+        {
+            if (active != idx && !editing && !dragging && !menuOpen && busy == 0) SetActive(idx);   // a missed MouseEnter (window shown / rebuilt under a still cursor) still hovers
+            if (!pressed || a.LeftButton != MouseButtonState.Pressed) return;
+            var pos = a.GetPosition(this);
+            if (Math.Abs(pos.X - origin.X) > 6 || Math.Abs(pos.Y - origin.Y) > 6) { pressed = false; StartDrag(app, host); }
+        };
+        host.MouseLeftButtonUp += (s, a) => { if (editing) return; if (pressed) { pressed = false; Launch(app); } a.Handled = true; };
+        host.MouseRightButtonUp += (s, a) => { pressed = false; if (!editing) ShowMenu(app, host); a.Handled = true; };
+        return host;
+    }
+
+    // ---- custom context menus (MenuWindow / DialogWindow in Glass.cs)
+    void OpenMenu(List<MItem> list)
+    {
+        menuCount++;
+        MenuWindow.Open(list, () =>
+        {
+            menuClosedAt = DateTime.Now;
+            var tm = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(280) };
+            tm.Tick += (s, e) =>
+            {
+                tm.Stop(); menuCount--;
+                if (visibleNow && !closing && !menuOpen && busy == 0 && !editing && !IsActive) Quit();
+            };
+            tm.Start();
+        });
+    }
+    void ShowMenu(AppCfg app, FrameworkElement cell)
+    {
+        if (editing || closing) return;
+        var list = new List<MItem>();
+        list.Add(new MItem(L.T("פתח"), "\uE8A7", () => Launch(app)));
+        list.Add(new MItem(L.T("הפעל כמנהל"), "\uE7EF", () => Launch(app, true)));
+        list.Add(MItem.Separator());
+        list.Add(new MItem(L.T("שנה שם"), "\uE8AC", () => RenameApp(app)));
+        list.Add(new MItem(L.T("שנה סמל"), "\uE91B", () => ChangeIcon(app)));
+        if (!string.IsNullOrEmpty(app.icon)) list.Add(new MItem(L.T("אפס סמל"), "\uE777", () => { app.icon = null; Commit(-1); }));
+        list.Add(new MItem(L.T("פתח מיקום קובץ"), "\uE838", () => OpenLocation(app)));
+        var others = Store.LoadAll().Where(f => f.id != Cfg.id).ToList();
+        var mv = new MItem(L.T("העבר לתיקייה"), "\uE8DE", null) { Sub = new List<MItem>() };
+        foreach (var f in others) { var tf = f; mv.Sub.Add(new MItem(tf.name, "\uE8B7", () => MoveTo(app, tf))); }
+        if (others.Count == 0) mv.Sub.Add(new MItem(L.T("אין תיקיות אחרות"), "\uE8B7", null) { Disabled = true });
+        list.Add(mv);
+        list.Add(new MItem(L.T("הוצא לשולחן העבודה"), "\uE7F4", () => ToDesktop(app)));
+        list.Add(MItem.Separator());
+        list.Add(new MItem(L.T("הסר מהתיקייה (חזרה לשולחן העבודה)"), "\uE74D", () => RemoveItem(app)) { Danger = true });
+        if (RealFolders.InAppDir(app.path)) list.Add(new MItem(L.T("מחק (לסל המיחזור)"), "\uE74D", () => RecycleItem(app)) { Danger = true });
+        OpenMenu(list);
+    }
+    void ShowFolderMenu()
+    {
+        if (editing || closing) return;
+        var list = new List<MItem>();
+        list.Add(new MItem(L.T("שנה שם לתיקייה"), "\uE8AC", () => RenameTitle()));
+        list.Add(new MItem(L.T("הוסף אפליקציה"), "\uE710", () => AddApps()));
+        if (!string.IsNullOrEmpty(Cfg.dir) && Directory.Exists(Cfg.dir))
+            list.Add(new MItem(L.T("פתח בסייר הקבצים"), "\uE838", () => { try { Process.Start("explorer.exe", "\"" + Cfg.dir + "\""); } catch { } Quit(); }));
+        list.Add(Ipc.CreatorItem(() => Quit()));
+        list.Add(MItem.Separator());
+        if (!string.IsNullOrEmpty(Cfg.dir) && Directory.Exists(Cfg.dir))
+            list.Add(new MItem(L.T("הפוך לתיקיית Windows רגילה"), "\uE8B7", () => ToWindowsFolder()));
+        list.Add(new MItem(L.T("מחק תיקייה"), "\uE74D", () => DeleteFolder()) { Danger = true });
+        OpenMenu(list);
+    }
+
+    TextBox InlineBox(string text, double size, Color accent)
+    {
+        return new TextBox
+        {
+            Text = text, FontFamily = Glass.Ui, FontSize = size, Foreground = Brushes.White, CaretBrush = Brushes.White, TextAlignment = TextAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center, Background = new SolidColorBrush(Color.FromArgb(0xD0, 0x1C, 0x1C, 0x22)),
+            BorderBrush = new SolidColorBrush(accent), BorderThickness = new Thickness(1.6), SelectionBrush = new SolidColorBrush(accent)
+        };
+    }
+    void RenameApp(AppCfg app)
+    {
+        int idx = Cfg.apps.IndexOf(app); if (idx < 0 || idx >= cellEls.Count || editing) return;
+        var cell = cellEls[idx] as Grid; var parts = cell != null ? cell.Tag as object[] : null; if (parts == null) return;
+        var nameTb = (TextBlock)parts[1];
+        editing = true; SetActive(-1); nameTb.Opacity = 0;
+        var tb = InlineBox(app.name, 13.5, Gfx.Parse(st.accent));
+        tb.VerticalAlignment = VerticalAlignment.Bottom; tb.Margin = new Thickness(6, 0, 6, 4); tb.Padding = new Thickness(4, 4, 4, 4);
+        bool done = false;
+        Action<bool> finish = ok =>
+        {
+            if (done) return; done = true; editing = false;
+            string v = tb.Text.Trim();
+            if (ok && v.Length > 0 && v != app.name) { app.name = v; Commit(-1); }
+            else { try { cell.Children.Remove(tb); } catch { } nameTb.Opacity = 1; }
+            if (visibleNow) Focus();
+        };
+        tb.KeyDown += (s, e) => { if (e.Key == Key.Enter) { e.Handled = true; finish(true); } else if (e.Key == Key.Escape) { e.Handled = true; finish(false); } };
+        tb.LostKeyboardFocus += (s, e) => finish(true);
+        cell.Children.Add(tb);
+        tb.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => { tb.Focus(); Keyboard.Focus(tb); tb.SelectAll(); }));
+    }
+    TextBox RenameBox;
+    void RenameTitle()
+    {
+        if (editing || curStack == null || titleTb == null) return;
+        int idx = curStack.Children.IndexOf(titleTb); if (idx < 0) return;
+        editing = true; SetActive(-1);
+        var tb = InlineBox(Cfg.name, 34, Gfx.Parse(st.accent));
+        tb.FontWeight = FontWeights.SemiBold; tb.HorizontalAlignment = HorizontalAlignment.Center; tb.MinWidth = 360; tb.MaxWidth = 720;
+        tb.Padding = new Thickness(18, 2, 18, 6); tb.Margin = titleTb.Margin; tb.BorderThickness = new Thickness(2.2);
+        bool done = false;
+        Action<bool> finish = ok =>
+        {
+            if (done) return; done = true; editing = false;
+            string v = tb.Text.Trim();
+            try { var pp = tb.Parent as Panel; if (pp != null) pp.Children.Remove(tb); if (titleTb != null) titleTb.Visibility = Visibility.Visible; } catch { }
+            if (ok && v.Length > 0 && v != Cfg.name) { Cfg.name = v; Commit(-1); }
+            else if (visibleNow && !closing) BuildContent(-1);
+            if (visibleNow) Focus();
+        };
+        tb.KeyDown += (s, e) => { if (e.Key == Key.Enter) { e.Handled = true; finish(true); } else if (e.Key == Key.Escape) { e.Handled = true; finish(false); } };
+        tb.LostKeyboardFocus += (s, e) => finish(true);
+        // never replace by index (UIElementCollection.set_Item throws ArgumentException when the slot/child state is stale and crashed the host): hide the title, insert the box next to it
+        try
+        {
+            if (tb.Parent != null) { var op = tb.Parent as Panel; if (op != null) op.Children.Remove(tb); }
+            idx = curStack.Children.IndexOf(titleTb); if (idx < 0) { editing = false; return; }
+            titleTb.Visibility = Visibility.Collapsed;
+            curStack.Children.Insert(idx + 1, tb);
+            RenameBox = tb;
+        }
+        catch (Exception ex) { editing = false; done = true; try { titleTb.Visibility = Visibility.Visible; } catch { } Crash.Log("RenameTitle", ex); return; }
+        tb.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => { try { tb.Focus(); Keyboard.Focus(tb); tb.SelectAll(); } catch { } }));
+    }
+    void ChangeIcon(AppCfg app)
+    {
+        busy++;
+        try
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog { Title = L.T("בחר סמל"), CheckFileExists = true, DereferenceLinks = false,
+                Filter = L.T("סמלים ותמונות (*.ico;*.png;*.jpg;*.bmp;*.exe;*.dll;*.lnk)|*.ico;*.png;*.jpg;*.jpeg;*.bmp;*.exe;*.dll;*.lnk|כל הקבצים (*.*)|*.*") };
+            if (dlg.ShowDialog(this) == true)
+            {
+                string p = Items.ImportIcon(dlg.FileName);
+                if (p != null) { app.icon = p; Commit(-1); }
+                else Dlg.Info(this, L.T("שנה סמל"), L.T("לא ניתן להשתמש בקובץ הזה כסמל."));
+            }
+        }
+        finally { busy--; }
+        if (visibleNow && !closing) Grab();
+    }
+    void OpenLocation(AppCfg app)
+    {
+        try
+        {
+            string p = app.path;
+            if (p.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) { var t = Store.LnkTarget(p); if (!string.IsNullOrEmpty(t) && (File.Exists(t) || Directory.Exists(t))) p = t; }
+            if (File.Exists(p) || Directory.Exists(p)) Process.Start("explorer.exe", "/select,\"" + p + "\"");
+        }
+        catch { }
+        Quit();
+    }
+    void MoveTo(AppCfg app, FolderCfg target)
+    {
+        var t = Store.Load(target.id) ?? target; string tname = t.name;
+        RemoveItem(app, () =>
+        {
+            Items.Adopt(t, app);
+            try { Store.Regenerate(t); } catch { }
+            if (OtherChanged != null) OtherChanged(t);
+        }, false);
+        Flash(L.T("הועבר אל \"") + tname + "\"");
+    }
+    void ToDesktop(AppCfg app)
+    {
+        try { Items.RestoreToDesktop(app); } catch { }
+        RemoveItem(app, null, false);
+        Flash(L.T("הוצא לשולחן העבודה"));
+    }
+    void AddApps()
+    {
+        busy++; List<AppCfg> added = null;
+        try { added = Items.PickAndAdd(Cfg, this); } finally { busy--; }
+        if (added != null && added.Count > 0) { Commit(Cfg.apps.IndexOf(added[0])); Flash(L.T("＋ נוספו ") + added.Count); }
+        if (visibleNow && !closing) Grab();
+    }
+    public static string DeleteText(string name) { return L.T("למחוק את התיקייה \"") + name + L.T("\"?\nכל הקבצים והקיצורים שבתוכה יחזרו לשולחן העבודה - שום דבר לא נמחק, והתיקייה הריקה תוסר."); }
+    void RecycleItem(AppCfg app)
+    {
+        busy++; int r;
+        try { r = Dlg.Show(this, L.T("העברה לסל המיחזור"), L.T("להעביר את \"") + app.name + L.T("\" לסל המיחזור?\nאפשר לשחזר אותו משם."), new[] { L.T("העבר לסל המיחזור"), L.T("ביטול") }, -1, 0); }
+        finally { busy--; }
+        if (r != 0) { if (visibleNow && !closing) Grab(); return; }
+        string err = ShellOps.Recycle(app.path);
+        if (err != null && (File.Exists(app.path) || Directory.Exists(app.path))) { Dlg.Info(this, L.T("המחיקה נכשלה"), L.T("לא ניתן להעביר את הפריט לסל המיחזור (") + err + ")."); return; }
+        RemoveItem(app, null, false);
+    }
+    void ToWindowsFolder()
+    {
+        string dir = Cfg.dir; double x = Cfg.px, y = Cfg.py; bool hp = Cfg.hasPos;
+        RealFolders.Release(Cfg, true); Store.Delete(Cfg, false);
+        if (hp && DeskHost.RememberPos != null) DeskHost.RememberPos(dir, x, y);
+        if (Deleted != null) Deleted(Cfg.id);
+        Quit();
+    }
+    void DeleteFolder()
+    {
+        busy++; int r;
+        try { r = Dlg.Show(this, L.T("מחיקת תיקייה"), DeleteText(Cfg.name), new[] { L.T("מחק"), L.T("ביטול") }, -1, 0); }
+        finally { busy--; }
+        if (r != 0) { if (visibleNow && !closing) Grab(); return; }
+        foreach (var ap in Cfg.apps.ToList()) Items.Detach(ap);
+        Store.Delete(Cfg);
+        if (Deleted != null) Deleted(Cfg.id);
+        Quit();
+    }
+
+    void RemoveItem(AppCfg app) { RemoveItem(app, null, true); }
+    void RemoveItem(AppCfg app, Action extra, bool detach)
+    {
+        int idx = Cfg.apps.IndexOf(app); if (idx < 0) return;
+        var cell = idx < cellEls.Count ? cellEls[idx] : null;
+        Action fin = () => { if (detach) Items.Detach(app); Cfg.apps.Remove(app); if (extra != null) extra(); Commit(-1); };
+        if (cell != null && st.animations)
+        {
+            var sc = new ScaleTransform(1, 1); cell.RenderTransformOrigin = new Point(0.5, 0.5); cell.RenderTransform = sc;
+            var d = TimeSpan.FromMilliseconds(170); var ease = new BackEase { Amplitude = 0.6, EasingMode = EasingMode.EaseIn };
+            sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1, 0.1, d) { EasingFunction = ease });
+            sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1, 0.1, d) { EasingFunction = ease });
+            var fade = new DoubleAnimation(1, 0, d); fade.Completed += (s, e) => fin();
+            cell.BeginAnimation(OpacityProperty, fade);
+        }
+        else fin();
+    }
+
+    void Commit(int newIdx)
+    {
+        try { Store.Regenerate(Cfg); } catch { }
+        if (Changed != null) Changed(Cfg);
+        if (visibleNow && !closing) BuildContent(newIdx);
+    }
+
+    // ---- drag out / reorder
+    void StartDrag(AppCfg app, FrameworkElement cell)
+    {
+        dragging = true;
+        var oldT = cell.RenderTransform; var oldO = cell.RenderTransformOrigin;
+        var phs = new ScaleTransform(1, 1); cell.RenderTransformOrigin = new Point(0.5, 0.5); cell.RenderTransform = phs;
+        A(phs, ScaleTransform.ScaleXProperty, 0.86, 140, new CubicEase { EasingMode = EasingMode.EaseOut }, true); A(phs, ScaleTransform.ScaleYProperty, 0.86, 140, new CubicEase { EasingMode = EasingMode.EaseOut }, true);
+        cell.Opacity = 0.28;
+        DragOutcome r = Items.Drag(cell, Cfg, app);
+        dragging = false; cell.Opacity = 1; cell.BeginAnimation(OpacityProperty, null); cell.RenderTransform = oldT; cell.RenderTransformOrigin = oldO;
+        if (r == DragOutcome.Remove)
+        {
+            Cfg.apps.Remove(app);
+            if (hosted) { Quit(); Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => { try { Store.Regenerate(Cfg); } catch { } if (Changed != null) Changed(Cfg); })); }
+            else { try { Store.Regenerate(Cfg); } catch { } Quit(); }
+        }
+        else if (r == DragOutcome.Keep) Commit(-1);
+        else SetActive(-1);
+    }
+
+    void SetGlow(bool on)
+    {
+        if (glowOn == on || dropGlow == null) return;
+        glowOn = on;
+        dropGlow.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 1 : 0, TimeSpan.FromMilliseconds(st.animations ? 160 : 1)));
+    }
+    void OnDrag(object sender, DragEventArgs e)
+    {
+        bool inPanel = IsInside(e.OriginalSource as DependencyObject, panelHost);
+        bool item = Items.HasItem(e.Data), files = Items.HasFiles(e.Data);
+        if (item) e.Effects = DragDropEffects.Move;
+        else if (files && inPanel) e.Effects = DragDropEffects.Copy;
+        else e.Effects = DragDropEffects.None;
+        SetGlow(inPanel && e.Effects != DragDropEffects.None && !(item && IsSelfItem(e.Data)));
+        e.Handled = true;
+    }
+    bool IsSelfItem(IDataObject d) { string sid; Items.ParseItem(d, out sid); return sid == Cfg.id; }
+
+    void OnDrop(object sender, DragEventArgs e)
+    {
+        SetGlow(false);
+        bool inPanel = IsInside(e.OriginalSource as DependencyObject, panelHost);
+        int ci = CellIndexOf(e.OriginalSource as DependencyObject);
+        e.Handled = true;
+        if (Items.HasItem(e.Data))
+        {
+            string sid; var item = Items.ParseItem(e.Data, out sid); if (item == null) return;
+            e.Effects = DragDropEffects.Move;
+            if (!inPanel)
+            {   // dropped on the desktop (the popup backdrop): the item goes back to the desktop
+                try { Items.RestoreToDesktop(item); } catch { }
+                Items.Mark("move"); return;
+            }
+            if (sid == Cfg.id)
+            {
+                int from = Cfg.apps.FindIndex(x => string.Equals(x.path, item.path, StringComparison.OrdinalIgnoreCase));
+                int to = ci >= 0 ? ci : Cfg.apps.Count - 1;
+                if (from >= 0 && from != to) { var a = Cfg.apps[from]; Cfg.apps.RemoveAt(from); Cfg.apps.Insert(to, a); }
+                Items.Mark("keep"); return;
+            }
+            Items.Adopt(Cfg, item);
+            Items.Mark("move");
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => { Commit(Cfg.apps.Count - 1); Flash(L.T("＋ נוסף")); }));
+        }
+        else if (inPanel && Items.HasFiles(e.Data))
+        {
+            e.Effects = DragDropEffects.Copy;
+            var paths = Items.Paths(e.Data);
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                var added = Items.AddPaths(Cfg, paths);
+                if (added.Count > 0) { Commit(Cfg.apps.IndexOf(added[0])); Flash(L.T("＋ נוספו ") + added.Count); }
+            }));
+        }
+    }
+
+    void Flash(string text)
+    {
+        var pill = new Border
+        {
+            CornerRadius = new CornerRadius(20), Padding = new Thickness(20, 9, 20, 9), Background = new SolidColorBrush(Color.FromArgb(0xE6, 30, 30, 36)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x55, 255, 255, 255)), BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 90),
+            RenderTransformOrigin = new Point(0.5, 0.5), IsHitTestVisible = false,
+            Child = new TextBlock { Text = text, Foreground = Brushes.White, FontFamily = new FontFamily("Segoe UI"), FontSize = 16, FontWeight = FontWeights.SemiBold }
+        };
+        var sc = new ScaleTransform(0.5, 0.5); pill.RenderTransform = sc;
+        layers.Children.Add(pill);
+        var sp = new ElasticEase { Oscillations = 1, Springiness = 4, EasingMode = EasingMode.EaseOut };
+        sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.5, 1, TimeSpan.FromMilliseconds(420)) { EasingFunction = sp });
+        sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.5, 1, TimeSpan.FromMilliseconds(420)) { EasingFunction = sp });
+        var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(350)) { BeginTime = TimeSpan.FromMilliseconds(1100) };
+        fade.Completed += (s, e) => layers.Children.Remove(pill);
+        pill.BeginAnimation(OpacityProperty, fade);
+    }
+
+    // ---- launch / close
+    void Launch(AppCfg app, bool admin = false)
+    {
+        if (closing) return;
+        if (st.animations) { var dt = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(90) }; dt.Tick += (s, a) => { dt.Stop(); DoLaunch(app, admin); }; dt.Start(); }
+        else DoLaunch(app, admin);
+    }
+    void DoLaunch(AppCfg app, bool admin = false)
+    {
+        try
+        {
+            ProcessStartInfo psi;
+            if (app.path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) psi = new ProcessStartInfo("explorer.exe", app.path) { UseShellExecute = true };
+            else
+            {
+                psi = new ProcessStartInfo(app.path) { UseShellExecute = true };
+                try { var d = System.IO.Path.GetDirectoryName(app.path); if (!string.IsNullOrEmpty(d) && Directory.Exists(d) && app.path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) psi.WorkingDirectory = d; } catch { }
+            }
+            if (admin) psi.Verb = "runas";
+            Process.Start(psi);
+        }
+        catch (Exception ex)
+        {
+            var w32 = ex as Win32Exception;
+            if (!(admin && w32 != null && w32.NativeErrorCode == 1223)) { busy++; Dlg.Info(this, L.T("לא ניתן לפתוח"), app.name + "\n" + ex.Message); busy--; }
+        }
+        Quit();
+    }
+
+    public void Quit()
+    {
+        if (closing) return;
+        closing = true;
+        Action fin = () =>
+        {
+            if (!hosted) { Application.Current.Shutdown(); return; }
+            visibleNow = false; StopHoverTrack(); Hide(); sharpImg.Source = null; blurImg.Source = null; canvas.Children.Clear();
+            if (Hidden != null) Hidden();
+        };
+        if (!st.folderAnim) { fin(); return; }
+        int qms = Fx.FMs(st, 160);
+        if (st.folderZoom)
+        {
+            Motion.To(stackScale, ScaleTransform.ScaleXProperty, 0.94, qms, Motion.Out);
+            Motion.To(stackScale, ScaleTransform.ScaleYProperty, 0.94, qms, Motion.Out);
+        }
+        var a = new DoubleAnimation((double)layers.GetValue(UIElement.OpacityProperty), st.folderFade ? 0 : (double)layers.GetValue(UIElement.OpacityProperty), TimeSpan.FromMilliseconds(qms)) { EasingFunction = Motion.Out };
+        Timeline.SetDesiredFrameRate(a, Motion.Hz);
+        a.Completed += (s, e) => fin();
+        layers.BeginAnimation(UIElement.OpacityProperty, a, HandoffBehavior.SnapshotAndReplace);
+        if (!hosted) { var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) }; t.Tick += (s, e) => Environment.Exit(0); t.Start(); }
+    }
+}
+
+// ---------------------------------------------------------------- toast (non-host drops onto the .lnk)
+class ToastWindow : Window
+{
+    public ToastWindow(string text)
+    {
+        WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false; Topmost = true;
+        ResizeMode = ResizeMode.NoResize; ShowActivated = false; SizeToContent = SizeToContent.WidthAndHeight; FlowDirection = L.Flow;
+        var acc = Gfx.Parse(Store.LoadSettings().accent);
+        var tb = new TextBlock { Text = text, Foreground = Brushes.White, FontFamily = new FontFamily("Segoe UI"), FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        var chk = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Background = new SolidColorBrush(acc), Margin = new Thickness(0, 0, 12, 0),
+            Child = new TextBlock { Text = "✓", Foreground = Brushes.White, FontSize = 15, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+        var sp = new StackPanel { Orientation = Orientation.Horizontal }; sp.Children.Add(chk); sp.Children.Add(tb);
+        var pill = new Border
+        {
+            CornerRadius = new CornerRadius(26), Padding = new Thickness(22, 14, 26, 14), Margin = new Thickness(40), Child = sp,
+            Background = new LinearGradientBrush(Color.FromArgb(0xF0, 0x34, 0x34, 0x3E), Color.FromArgb(0xF2, 0x1A, 0x1A, 0x20), 90),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x55, 255, 255, 255)), BorderThickness = new Thickness(1),
+            Effect = new DropShadowEffect { BlurRadius = 36, ShadowDepth = 10, Direction = 270, Opacity = 0.55 },
+            RenderTransformOrigin = new Point(0.5, 1)
+        };
+        var sc = new ScaleTransform(0.6, 0.6); pill.RenderTransform = sc;
+        Content = pill;
+        Loaded += (s, e) =>
+        {
+            var wa = SystemParameters.WorkArea;
+            Left = wa.Left + (wa.Width - ActualWidth) / 2; Top = wa.Bottom - ActualHeight - 30;
+            var sp2 = new ElasticEase { Oscillations = 1, Springiness = 4, EasingMode = EasingMode.EaseOut };
+            sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.6, 1, TimeSpan.FromMilliseconds(450)) { EasingFunction = sp2 });
+            sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.6, 1, TimeSpan.FromMilliseconds(450)) { EasingFunction = sp2 });
+            BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)));
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+            t.Tick += (a, b) =>
+            {
+                t.Stop();
+                var f = new DoubleAnimation(0, TimeSpan.FromMilliseconds(260)); f.Completed += (x, y) => Application.Current.Shutdown();
+                BeginAnimation(OpacityProperty, f);
+            };
+            t.Start();
+        };
+    }
+}
+
+// ---------------------------------------------------------------- resident host: desktop widgets
+class Widget : Window
+{
+    public FolderCfg Cfg; readonly HostApp host;
+    readonly System.Windows.Controls.Image img; readonly TextBlock lbl; readonly Border hover, dropHalo, selB; readonly Grid grid;
+    readonly ScaleTransform sc = new ScaleTransform(1, 1); readonly TranslateTransform lift = new TranslateTransform(); readonly TranslateTransform slide = new TranslateTransform();
+    bool down, moved, glow, ctrlDown; Native.POINT sp; double sl, sTop; double dpi = 1; public double curL, curT;
+    public static double WW = 108, WH = 124; StackPanel stp;
+
+    public Widget(HostApp host, FolderCfg cfg, int index)
+    {
+        this.host = host; Cfg = cfg;
+        WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false; ResizeMode = ResizeMode.NoResize;
+        Width = WW; Height = WH; ShowActivated = false; Topmost = false; AllowDrop = true; Title = cfg.name; UseLayoutRounding = true;
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        using (var g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero)) dpi = g.DpiX / 96.0;
+        var acc = Gfx.Parse(host.Settings.accent);
+        grid = new Grid { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) };
+        hover = new Border { CornerRadius = new CornerRadius(8), Margin = new Thickness(2), Opacity = 0, IsHitTestVisible = false,
+            Background = new SolidColorBrush(Color.FromArgb(0x30, 255, 255, 255)), BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 255, 255, 255)), BorderThickness = new Thickness(1) };
+        dropHalo = new Border { CornerRadius = new CornerRadius(16), Margin = new Thickness(5), Opacity = 0, IsHitTestVisible = false,
+            Background = new SolidColorBrush(Color.FromArgb(0x55, acc.R, acc.G, acc.B)), BorderBrush = new SolidColorBrush(acc), BorderThickness = new Thickness(2),
+            Effect = new DropShadowEffect { Color = acc, BlurRadius = 26, ShadowDepth = 0, Opacity = 0.95 } };
+        // rubber-band / Ctrl+click selection: the same clear accent glass as desktop icons
+        var accS = Gfx.Parse(host.Settings.accent);
+        selB = new Border { CornerRadius = new CornerRadius(7), Margin = new Thickness(1), Opacity = 0, IsHitTestVisible = false, BorderThickness = new Thickness(1.2),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0xC0, accS.R, accS.G, accS.B)),
+            Background = new LinearGradientBrush(Color.FromArgb(0x5A, accS.R, accS.G, accS.B), Color.FromArgb(0x30, accS.R, accS.G, accS.B), 90) };
+        grid.Children.Add(hover); grid.Children.Add(selB); grid.Children.Add(dropHalo);
+        var st = stp = new StackPanel { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 8, 0, 0), IsHitTestVisible = false };
+        var tg = new TransformGroup(); tg.Children.Add(sc); tg.Children.Add(lift);
+        img = new System.Windows.Controls.Image { Width = 72, Height = 72, HorizontalAlignment = HorizontalAlignment.Center, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = tg,
+            Effect = new DropShadowEffect { BlurRadius = 10, ShadowDepth = 3, Direction = 270, Opacity = 0.45 } };
+        Motion.Cache(img);
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+        lbl = new TextBlock { Foreground = Brushes.White, FontFamily = new FontFamily("Segoe UI"), FontSize = 12.5, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
+            MaxHeight = 36, Margin = new Thickness(4, 6, 4, 0), TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center,
+            Effect = new DropShadowEffect { BlurRadius = 5, ShadowDepth = 1, Direction = 270, Opacity = 0.95 } };
+        st.Children.Add(img); st.Children.Add(lbl); grid.Children.Add(st);
+        var wrap = new Grid { RenderTransform = slide }; wrap.Children.Add(grid); Content = wrap;
+        Refresh(cfg); ApplyMetrics();
+
+        if (cfg.hasPos) { curL = cfg.px; curT = cfg.py; }
+        else
+        {
+            var wa = SystemParameters.WorkArea; int perCol = Math.Max(1, (int)((wa.Height - 24) / (WH + 8)));
+            curL = wa.Left + 24 + (index / perCol) * (WW + 8); curT = wa.Top + 24 + (index % perCol) * (WH + 8);
+        }
+        Left = curL; Top = curT;
+        SourceInitialized += (s, e) =>
+        {
+            var h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            int ex = Native.GetWindowLong(h, -20); Native.SetWindowLong(h, -20, ex | 0x80 | 0x08000000);  // TOOLWINDOW | NOACTIVATE
+            ZGuard.Attach(this);
+        };
+        MouseEnter += (s, e) => { if (!down && !host.Desk.Banding) Hov(true); };
+        MouseLeave += (s, e) => { if (!down) Hov(false); };
+        MouseLeftButtonDown += (s, e) =>
+        {
+            down = true; moved = false; ctrlDown = DeskSel.CtrlDown(); Native.GetCursorPos(out sp); sl = curL; sTop = curT; CaptureMouse();
+            Zoom(0.93, 70);
+        };
+        MouseMove += (s, e) =>
+        {
+            if (!down) return;
+            Native.POINT p; Native.GetCursorPos(out p);
+            double dx = (p.x - sp.x) / dpi, dy = (p.y - sp.y) / dpi;
+            if (ctrlDown) return;   // Ctrl+press toggles the selection on release; it never starts a drag
+            if (!moved && (Math.Abs(dx) > 5 || Math.Abs(dy) > 5)) { moved = true; Zoom(1.0, 60); BeginFolderDrag(); }
+            if (moved) UpdatePreview();
+        };
+        MouseLeftButtonUp += (s, e) =>
+        {
+            if (!down) return; down = false; ReleaseMouseCapture(); if (Mouse.Captured != null) Mouse.Capture(null); Zoom(1.0, 120);
+            if (ctrlDown) { ctrlDown = false; Zoom(1.0, 120); if (!moved) host.Desk.ToggleFolderSel(this); }
+            else if (!moved) { host.Desk.ClearSel(); host.Open(Cfg.id); }   // a plain click opens right away, like before
+            else EndFolderDrag();
+        };
+        DragEnter += OnDrag; DragOver += OnDrag; DragLeave += (s, e) => Glow(false);
+        Drop += (s, e) => { Glow(false); e.Handled = true; host.DropOn(this, e); };
+        LostMouseCapture += (s, e) => { if (ghost != null) { down = false; EndFolderDrag(); } };
+        MouseRightButtonUp += (s, e) => { e.Handled = true; if (!down) { if (host.Desk.FolderSelMenu(this)) return; host.WidgetMenu(this); } };
+        MouseWheel += (s, e) => { if ((Keyboard.Modifiers & ModifierKeys.Control) != 0) { e.Handled = true; host.Desk.Zoom(e.Delta); } };
+    }
+    void Zoom(double to, int ms)
+    {
+        Motion.To(sc, ScaleTransform.ScaleXProperty, to, ms, Motion.Out);
+        Motion.To(sc, ScaleTransform.ScaleYProperty, to, ms, Motion.Out);
+    }
+    void Hov(bool on)
+    {
+        DeskHov(host.Settings, on, hover, sc, lift);
+    }
+    // shared by folder widgets and desktop icons (DeskWidget)
+    public static void DeskHov(Settings s, bool on, UIElement hover, ScaleTransform sc, TranslateTransform lift)
+    {
+        string style = Fx.Hover(s, false);
+        double gi = style == "off" ? 0.35 : 0.35 + 0.65 * Fx.Glow(s);
+        Motion.To(hover, UIElement.OpacityProperty, on ? gi : 0, Fx.HMs(s, on ? 140 : 180), Motion.Out);
+        if (style == "off") { Motion.To(sc, ScaleTransform.ScaleXProperty, 1, 120, Motion.Out); Motion.To(sc, ScaleTransform.ScaleYProperty, 1, 120, Motion.Out); return; }
+        double g = Fx.Grow(s, style);
+        if (style == "bounce")
+        {
+            Motion.To(sc, ScaleTransform.ScaleXProperty, on ? g : 1, Fx.HMs(s, on ? 380 : 220), on ? Motion.Spring : Motion.Out);
+            Motion.To(sc, ScaleTransform.ScaleYProperty, on ? g : 1, Fx.HMs(s, on ? 380 : 220), on ? Motion.Spring : Motion.Out);
+            Motion.To(lift, TranslateTransform.YProperty, on ? -4 * (g - 1) / 0.12 : 0, Fx.HMs(s, 240), Motion.Out);
+        }
+        else
+        {
+            Motion.To(sc, ScaleTransform.ScaleXProperty, on ? g : 1, Fx.HMs(s, on ? 220 : 180), Motion.Out);
+            Motion.To(sc, ScaleTransform.ScaleYProperty, on ? g : 1, Fx.HMs(s, on ? 220 : 180), Motion.Out);
+        }
+    }
+    void Glow(bool on)
+    {
+        if (glow == on) return; glow = on;
+        Motion.To(dropHalo, UIElement.OpacityProperty, on ? 1 : 0, 160, Motion.Out);
+        if (on) { Motion.To(sc, ScaleTransform.ScaleXProperty, 1.12, 380, Motion.Spring); Motion.To(sc, ScaleTransform.ScaleYProperty, 1.12, 380, Motion.Spring); }
+        else Zoom(1.0, 180);
+    }
+    void OnDrag(object s, DragEventArgs e)
+    {
+        bool ok = Items.HasItem(e.Data) || Items.HasFiles(e.Data);
+        if (Items.HasItem(e.Data)) { string sid; Items.ParseItem(e.Data, out sid); if (sid == Cfg.id) ok = false; }
+        e.Effects = ok ? (Items.HasItem(e.Data) ? DragDropEffects.Move : DragDropEffects.Copy) : DragDropEffects.None;
+        Glow(ok); e.Handled = true;
+    }
+    bool selOn;
+    public bool Selected
+    {
+        get { return selOn; }
+        set { if (selOn == value) return; selOn = value; Motion.To(selB, UIElement.OpacityProperty, value ? 1 : 0, value ? 90 : 150, Motion.Out); }
+    }
+    public void Refresh(FolderCfg c)
+    {
+        Cfg = c; lbl.Text = c.name; Title = c.name;
+        img.Source = Gfx.RenderBitmap(160, c.apps.Take(9).Select(a => IconCache.ForApp(a)).ToList());
+    }
+    void Apply() { Native.MoveTo(this, curL, curT); }
+    DragGhost ghost; SnapPreview prevWin;
+    Rect WantRect()
+    {
+        Native.POINT p; Native.GetCursorPos(out p);
+        return new Rect(p.x / dpi - Width / 2, p.y / dpi - Height / 2, Width, Height);
+    }
+    // same drag visual as apps: big icon with shadow/tilt follows the cursor, faded placeholder stays, a preview frame shows the grid cell it will land in
+    void BeginFolderDrag()
+    {
+        try
+        {
+            host.Desk.ReadLv();
+            ghost = new DragGhost(img.Source, Math.Max(72, Math.Min(120, Metrics.M.Icon * 1.35)));
+            grpW = host.Desk.FolderDragGroup(this); grpD = host.Desk.FolderDragItems(this);
+            ghost.ShowCount(1 + grpW.Count + grpD.Count);
+            ghost.Begin(); ghost.SetEffect(DragDropEffects.Move);
+            Opacity = 0.35; foreach (var g in grpW) g.Opacity = 0.35; foreach (var g in grpD) g.Opacity = 0.35;
+            if (host.Settings.snapPreview) { prevWin = new SnapPreview(Gfx.Parse(host.Settings.accent)); prevWin.Show(); UpdatePreview(); }
+        }
+        catch { }
+    }
+    void UpdatePreview()
+    {
+        if (prevWin == null) return;
+        try { Point t = host.Desk.PickFor(this, WantRect(), false); prevWin.SetRect(t.X, t.Y, Width, Height); } catch { }
+    }
+    List<Widget> grpW = new List<Widget>(); List<DeskWidget> grpD = new List<DeskWidget>();
+    public void SetGroupOpacity(double o) { Opacity = o; }
+    void EndFolderDrag()
+    {
+        if (ghost == null) { Opacity = 1; return; }
+        Rect want = WantRect();
+        try { ghost.End(); } catch { }
+        ghost = null;
+        if (prevWin != null) { try { prevWin.Close(); } catch { } prevWin = null; }
+        Opacity = 1; foreach (var g in grpW) g.Opacity = 1; foreach (var g in grpD) g.Opacity = 1;
+        if (grpW.Count + grpD.Count > 0)
+        {   // a multi-selection that includes this app folder: the whole group moves together (or its regular items go into a target app folder)
+            host.Desk.EndFolderGroupDrag(this, want, grpW, grpD);
+            grpW = new List<Widget>(); grpD = new List<DeskWidget>();
+            return;
+        }
+        Point t = host.Desk.PickFor(this, want, true);   // never nests: dropping on another folder just lands in the nearest free cell
+        SetPos(t.X, t.Y); Cfg.hasPos = true; Cfg.px = t.X; Cfg.py = t.Y; try { Store.SaveJson(Cfg); } catch { }
+        if (host.Settings.dragSettle)
+        {
+            Motion.From(sc, ScaleTransform.ScaleXProperty, 1.16, 1, 400, Motion.Spring);
+            Motion.From(sc, ScaleTransform.ScaleYProperty, 1.16, 1, 400, Motion.Spring);
+        }
+    }
+    public void SetPos(double l, double t) { curL = l; curT = t; Apply(); }
+    public Point CenterPx() { double d = Glass.Dpi(); return new Point(curL + Width * d / 2, curT + Height * d / 2); }
+    public void SmoothTo(double l, double t)
+    {
+        double dx = curL - l, dy = curT - t;
+        curL = l; curT = t;
+        BeginAnimation(LeftProperty, null); BeginAnimation(TopProperty, null);
+        Native.MoveTo(this, l, t);
+        slide.BeginAnimation(TranslateTransform.XProperty, null); slide.BeginAnimation(TranslateTransform.YProperty, null);
+        slide.X = dx; slide.Y = dy;
+        Motion.To(slide, TranslateTransform.XProperty, 0, 280, Motion.Out);
+        Motion.To(slide, TranslateTransform.YProperty, 0, 280, Motion.Out);
+    }
+    public void ApplyMetrics()
+    {
+        var m = Metrics.M; Width = m.CellW; Height = m.CellH;
+        img.Width = m.Icon; img.Height = m.Icon; stp.Margin = new Thickness(0, m.IconTop, 0, 0);
+        lbl.FontFamily = new FontFamily(m.Face); lbl.FontSize = m.FontSize; lbl.FontWeight = m.Bold ? FontWeights.Bold : FontWeights.Normal;
+        lbl.MaxWidth = Math.Max(30, m.CellW - 6); lbl.MaxHeight = m.FontSize * 1.4 * 2 + 2; lbl.Margin = new Thickness(0, 5, 0, 0);
+        lbl.Effect = m.Shadow ? new DropShadowEffect { BlurRadius = 3, ShadowDepth = 1, Direction = 315, Opacity = 0.95, Color = Colors.Black } : null;
+        hover.CornerRadius = new CornerRadius(6); hover.Margin = new Thickness(1);
+        Apply();
+    }
+    // sit directly above the desktop layer, below every app (re-run after Show Desktop raises the desktop)
+    public void PlaceBehind()
+    {
+        try
+        {
+            var h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            IntPtr dl = Native.DesktopLayer(); IntPtr after = new IntPtr(-2);   // HWND_NOTOPMOST
+            if (dl != IntPtr.Zero)
+            {
+                IntPtr prev = Native.GetWindow(dl, 3);   // GW_HWNDPREV
+                while (prev != IntPtr.Zero && prev != h && (Native.GetWindowLong(prev, -20) & 0x8) != 0) prev = Native.GetWindow(prev, 3);
+                if (prev == h) return;
+                if (prev != IntPtr.Zero) after = prev;
+            }
+            Native.SetWindowPos(h, after, 0, 0, 0, 0, 0x1 | 0x2 | 0x10);
+        }
+        catch { }
+    }
+        public void Flash()
+    {
+        var acc = Gfx.Parse(host.Settings.accent);
+        var badge = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(15), Background = new SolidColorBrush(acc), HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 8, 0), IsHitTestVisible = false, RenderTransformOrigin = new Point(0.5, 0.5),
+            Effect = new DropShadowEffect { Color = acc, BlurRadius = 14, ShadowDepth = 0, Opacity = 0.9 },
+            Child = new TextBlock { Text = "＋", Foreground = Brushes.White, FontSize = 17, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+        var s2 = new ScaleTransform(0.1, 0.1); badge.RenderTransform = s2; grid.Children.Add(badge);
+        var sp2 = new ElasticEase { Oscillations = 1, Springiness = 4, EasingMode = EasingMode.EaseOut };
+        s2.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.1, 1, TimeSpan.FromMilliseconds(450)) { EasingFunction = sp2 });
+        s2.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.1, 1, TimeSpan.FromMilliseconds(450)) { EasingFunction = sp2 });
+        var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(350)) { BeginTime = TimeSpan.FromMilliseconds(1000) };
+        fade.Completed += (a, b) => grid.Children.Remove(badge);
+        badge.BeginAnimation(OpacityProperty, fade);
+    }
+}
+
+class HostApp
+{
+    public readonly Application App;
+    public Settings Settings = Store.LoadSettings();
+    readonly Dictionary<string, Widget> widgets = new Dictionary<string, Widget>();
+    readonly Dictionary<string, FolderWindow> popups = new Dictionary<string, FolderWindow>();
+    FileSystemWatcher fsw, dfw; DispatcherTimer deb, trimT, rdeb;
+    IntPtr hook; Native.WinEventDelegate hookProc; bool fsHidden;
+
+    public readonly DeskHost Desk;
+    public HostApp(Application app) { App = app; Desk = new DeskHost(this); }
+    public IEnumerable<Widget> Widgets { get { return widgets.Values.ToList(); } }
+    public void ReloadNow() { Reload(); }
+    public void FolderChanged(FolderCfg f) { Widget w; if (widgets.TryGetValue(f.id, out w)) w.Refresh(f); FolderWindow p; if (popups.TryGetValue(f.id, out p)) p.Cfg = f; }
+
+    public void Start()
+    {
+        Desk.Init();
+        FolderWindow.AnchorOf = id => { Widget aw; return widgets.TryGetValue(id, out aw) ? (Point?)aw.CenterPx() : null; };
+        if (!Glass.Offscreen) { DeskMouse.ButtonDown = MenuWindow.CloseOutside; DeskMouse.Start(App.Dispatcher); }
+        try { RealFolders.SyncAll(); } catch (Exception ex) { Crash.Log("RealFolders.SyncAll(start)", ex); }
+        RealFolders.WriteLog();
+        int i = 0;
+        foreach (var c in Store.LoadAll()) Add(c, i++);
+        Take.EnsureBat();
+        Ipc.ListenHost(this);
+        if (Settings.hostMode && Settings.takeover) Desk.EnableWhenReady(); else { Take.Restore(); Desk.Reflow(true); }
+        fsw = new FileSystemWatcher(Store.FDir, "*.json") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size, EnableRaisingEvents = true };
+        FileSystemEventHandler h = (s, e) => App.Dispatcher.BeginInvoke(new Action(() => { if (Store.RecentSelfWrite) return; deb.Stop(); deb.Start(); }));
+        fsw.Changed += h; fsw.Created += h; fsw.Deleted += h; fsw.Renamed += (s, e) => h(s, e);
+        deb = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) }; deb.Tick += (s, e) => { deb.Stop(); Reload(); };
+        // the app folders are real directories in the Desktop: follow what happens to them in Explorer (add / remove / rename / delete)
+        rdeb = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) };
+        rdeb.Tick += (s, e) =>
+        {
+            rdeb.Stop(); bool ch = false;
+            try { ch = RealFolders.SyncAll(); } catch (Exception ex) { Crash.Log("RealFolders.SyncAll", ex); }
+            RealFolders.WriteLog();
+            if (ch) Reload();
+            try { Desk.Sync(); } catch { }
+        };
+        try
+        {
+            dfw = new FileSystemWatcher(RealFolders.DeskDir) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName, EnableRaisingEvents = true };
+            FileSystemEventHandler dh = (s, e) =>
+            {
+                string n = System.IO.Path.GetFileName(e.FullPath);
+                if (string.Equals(n, "desktop.ini", StringComparison.OrdinalIgnoreCase)) return;
+                App.Dispatcher.BeginInvoke(new Action(() => { rdeb.Stop(); rdeb.Start(); }));
+            };
+            dfw.Created += dh; dfw.Deleted += dh; dfw.Renamed += (s, e) => dh(s, e);
+            dfw.Error += (s, e) => App.Dispatcher.BeginInvoke(new Action(() => { rdeb.Stop(); rdeb.Start(); }));
+        }
+        catch (Exception ex) { Crash.Log("desktop watcher", ex); }
+        trimT = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) }; trimT.Tick += (s, e) => { trimT.Stop(); Native.Trim(); };
+        hookProc = OnForeground;
+        hook = Native.SetWinEventHook(3, 3, IntPtr.Zero, hookProc, 0, 0, 0);   // EVENT_SYSTEM_FOREGROUND, out of context
+        App.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+        {
+            foreach (var p in popups.Values) p.Warm();
+            trimT.Start();
+        }));
+        if (Perf.On)
+        {   // --bench only: open + close the first folder twice after warm-up so the open latency lands in hostperf.log
+            var bt = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2500) }; int n = 0;
+            bt.Tick += (s, e) =>
+            {
+                var first = popups.Values.FirstOrDefault(); if (first == null || n >= 4) { bt.Stop(); return; }
+                if (n % 2 == 0) Open(first.Cfg.id); else first.Quit();
+                n++;
+            };
+            bt.Start();
+        }
+    }
+    void Add(FolderCfg c, int idx)
+    {
+        var w = new Widget(this, c, idx); widgets[c.id] = w; w.Show(); Desk.PlaceAll();
+        var p = new FolderWindow(c, true); p.Changed += cc => { Widget ww; if (widgets.TryGetValue(cc.id, out ww)) ww.Refresh(cc); };
+        p.Hidden += () => { trimT.Stop(); trimT.Start(); };
+        p.OtherChanged += c2 => { Widget w2; if (widgets.TryGetValue(c2.id, out w2)) w2.Refresh(c2); FolderWindow p2; if (popups.TryGetValue(c2.id, out p2)) p2.Cfg = c2; };
+        p.Deleted += id2 => App.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => Reload()));
+        popups[c.id] = p;
+    }
+    void Reload()
+    {
+        Settings = Store.LoadSettings();
+        var all = Store.LoadAll(); var ids = new HashSet<string>(all.Select(c => c.id));
+        foreach (var id in widgets.Keys.ToList())
+            if (!ids.Contains(id)) { widgets[id].Close(); widgets.Remove(id); popups[id].Close(); popups.Remove(id); }
+        int idx = widgets.Count;
+        foreach (var c in all)
+        {
+            Widget w;
+            if (widgets.TryGetValue(c.id, out w))
+            {
+                if (w.Cfg.hasPos && !c.hasPos) { c.hasPos = true; c.px = w.Cfg.px; c.py = w.Cfg.py; }
+                popups[c.id].Cfg = c; w.Refresh(c);
+            }
+            else Add(c, idx++);
+        }
+        Desk.Reflow(false);
+        Native.Trim();
+    }
+    public bool DeleteFolderQuiet(FolderCfg f)
+    {   // same safe removal as the single "delete folder" action: everything inside goes back to the desktop, only the emptied folder is removed
+        try { foreach (var ap in f.apps.ToList()) Items.Detach(ap); Store.Delete(f); return true; } catch { return false; }
+    }
+    public void WidgetMenu(Widget w)
+    {
+        var f = w.Cfg; var list = new List<MItem>();
+        list.Add(new MItem(L.T("פתח"), "\uE8A7", () => Open(f.id)));
+        list.Add(new MItem(L.T("שנה שם לתיקייה"), "\uE8AC", () => Open(f.id, true)));
+        list.Add(new MItem(L.T("הוסף אפליקציה"), "\uE710", () => AddApps(w)));
+        if (!string.IsNullOrEmpty(f.dir) && Directory.Exists(f.dir))
+            list.Add(new MItem(L.T("פתח בסייר הקבצים"), "\uE838", () => { try { Process.Start("explorer.exe", "\"" + f.dir + "\""); } catch { } }));
+        list.Add(Ipc.CreatorItem(null));
+        list.Add(MItem.Separator());
+        list.Add(new MItem(L.T("מחק תיקייה"), "\uE74D", () => DeleteFolder(w)) { Danger = true });
+        MenuWindow.Open(list, null);
+    }
+    void AddApps(Widget w)
+    {
+        var f = w.Cfg; var added = Items.PickAndAdd(f, null);
+        if (added.Count == 0) return;
+        try { Store.Regenerate(f); } catch { }
+        w.Refresh(f); w.Flash();
+        FolderWindow p; if (popups.TryGetValue(f.id, out p)) p.Cfg = f;
+    }
+    void DeleteFolder(Widget w)
+    {
+        var f = w.Cfg;
+        int r = Dlg.Show(null, L.T("מחיקת תיקייה"), FolderWindow.DeleteText(f.name), new[] { L.T("מחק"), L.T("ביטול") }, -1, 0);
+        if (r != 0) return;
+        foreach (var ap in f.apps.ToList()) Items.Detach(ap);
+        Store.Delete(f); Reload();
+    }
+    public void Open(string id, bool rename = false)
+    {
+        FolderWindow p;
+        if (!popups.TryGetValue(id, out p)) return;
+        p.RenameOnShow = rename;
+        var sw = Stopwatch.StartNew();
+        p.Present();
+        if (Perf.On) App.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() => { try { File.AppendAllText(System.IO.Path.Combine(Store.Dir, "hostperf.log"), "open->idle " + sw.ElapsedMilliseconds + "ms" + Environment.NewLine); } catch { } }));
+    }
+    public void DropOn(Widget w, DragEventArgs e)
+    {
+        var f = w.Cfg; int added = 0;
+        var grp = DeskSel.GroupOf(e.Data);
+        if (grp.Count > 1 && e.Data.GetDataPresent("DeskPodsDeskItem"))
+        {   // a desktop multi-selection dropped on an app folder: the regular items move in; app folders in the selection are never nested and stay put
+            int n = Desk.DropGroupOnFolder(f, (string)e.Data.GetData("DeskPodsDeskItem"), grp);
+            e.Effects = n > 0 ? DragDropEffects.Move : DragDropEffects.None;
+            if (n > 0) App.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => { try { Store.Regenerate(f); } catch { } w.Refresh(f); w.Flash(); FolderWindow p; if (popups.TryGetValue(f.id, out p)) p.Cfg = f; }));
+            return;
+        }
+        if (Items.HasItem(e.Data))
+        {
+            string sid; var it = Items.ParseItem(e.Data, out sid);
+            if (it == null || sid == f.id) { Items.Mark("keep"); return; }
+            if (Items.Adopt(f, it)) added = 1;
+            Items.Mark("move");
+        }
+        else added = Items.AddPaths(f, Items.Paths(e.Data)).Count;
+        if (added == 0) return;
+        e.Effects = Items.HasItem(e.Data) ? DragDropEffects.Move : DragDropEffects.Copy;
+        App.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            try { Store.Regenerate(f); } catch { }
+            w.Refresh(f); w.Flash();
+            FolderWindow p; if (popups.TryGetValue(f.id, out p)) p.Cfg = f;
+        }));
+    }
+
+    void OnForeground(IntPtr hk, uint ev, IntPtr hwnd, int idObj, int idChild, uint thread, uint time)
+    {
+        bool full = false;
+        try
+        {
+            if (hwnd != IntPtr.Zero)
+            {
+                uint pid; Native.GetWindowThreadProcessId(hwnd, out pid);
+                var cls = new StringBuilder(64); Native.GetClassName(hwnd, cls, 64); string c = cls.ToString();
+                if (pid != (uint)Process.GetCurrentProcess().Id && c != "Progman" && c != "WorkerW" && c != "Shell_TrayWnd")
+                {
+                    Native.RECT r; Native.GetWindowRect(hwnd, out r);
+                    var mi = new Native.MONITORINFO(); mi.cb = Marshal.SizeOf(typeof(Native.MONITORINFO));
+                    if (Native.GetMonitorInfo(Native.MonitorFromWindow(hwnd, 2), ref mi))
+                        full = r.l <= mi.mon.l && r.t <= mi.mon.t && r.r >= mi.mon.r && r.b >= mi.mon.b;
+                }
+            }
+        }
+        catch { }
+        try
+        {
+            var cls2 = new StringBuilder(64); Native.GetClassName(hwnd, cls2, 64); string c2 = cls2.ToString();
+            if (c2 == "Progman" || c2 == "WorkerW")
+            {
+                Desk.EnsureHook();
+                Action pl = () => Desk.PlaceAll();
+                pl();
+                var dtm = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) }; dtm.Tick += (s2, e2) => { dtm.Stop(); pl(); }; dtm.Start();
+            }
+        }
+        catch { }
+        try { if (hwnd != IntPtr.Zero && Desk.IsOurs(hwnd)) Desk.PlaceAll(); } catch { }
+        if (full == fsHidden) return;
+        fsHidden = full;
+        foreach (var w in widgets.Values) w.Visibility = full ? Visibility.Hidden : Visibility.Visible;
+        Desk.SetVisible(!full);
+    }
+}
+// ---------------------------------------------------------------- picker
+class PickItem : INotifyPropertyChanged
+{
+    public string Name { get; set; }
+    public string Path { get; set; }
+    BitmapSource icon; bool loaded;
+    public BitmapSource Icon { get { if (!loaded) { loaded = true; icon = IconCache.Get(Path, 96); } return icon; } }
+    bool picked;
+    public bool IsPicked { get { return picked; } set { picked = value; if (PropertyChanged != null) PropertyChanged(this, new PropertyChangedEventArgs("IsPicked")); } }
+    public event PropertyChangedEventHandler PropertyChanged;
+}
+
+static class UI
+{
+    public const string RES = @"
+<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
+ <Style TargetType='TextBox'>
+  <Setter Property='Foreground' Value='White'/><Setter Property='CaretBrush' Value='White'/><Setter Property='SelectionBrush' Value='#770A84FF'/>
+  <Setter Property='Background' Value='#26FFFFFF'/><Setter Property='BorderBrush' Value='#22FFFFFF'/><Setter Property='BorderThickness' Value='1'/>
+  <Setter Property='FontFamily' Value='Segoe UI'/><Setter Property='FontSize' Value='15'/><Setter Property='Padding' Value='12,9'/>
+  <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='TextBox'>
+   <Border Background='{TemplateBinding Background}' CornerRadius='12' Padding='{TemplateBinding Padding}' BorderThickness='{TemplateBinding BorderThickness}' BorderBrush='{TemplateBinding BorderBrush}'>
+    <ScrollViewer x:Name='PART_ContentHost' VerticalScrollBarVisibility='Disabled' HorizontalScrollBarVisibility='Disabled'/></Border>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <Style x:Key='Btn' TargetType='Button'>
+  <Setter Property='Foreground' Value='White'/><Setter Property='Background' Value='#2EFFFFFF'/><Setter Property='FontFamily' Value='Segoe UI'/>
+  <Setter Property='FontSize' Value='14'/><Setter Property='Padding' Value='16,9'/><Setter Property='Cursor' Value='Hand'/>
+  <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
+   <Border x:Name='b' Background='{TemplateBinding Background}' CornerRadius='12' Padding='{TemplateBinding Padding}'>
+    <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>
+   <ControlTemplate.Triggers>
+    <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Opacity' Value='0.82'/></Trigger>
+    <Trigger Property='IsPressed' Value='True'><Setter TargetName='b' Property='Opacity' Value='0.62'/></Trigger>
+    <Trigger Property='IsEnabled' Value='False'><Setter TargetName='b' Property='Opacity' Value='0.35'/></Trigger>
+   </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <Style TargetType='ScrollBar'>
+  <Setter Property='Width' Value='9'/><Setter Property='Background' Value='Transparent'/>
+  <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ScrollBar'>
+   <Grid Background='Transparent'><Track x:Name='PART_Track' IsDirectionReversed='True'>
+    <Track.DecreaseRepeatButton><RepeatButton Command='ScrollBar.PageUpCommand' Opacity='0' Focusable='False'/></Track.DecreaseRepeatButton>
+    <Track.IncreaseRepeatButton><RepeatButton Command='ScrollBar.PageDownCommand' Opacity='0' Focusable='False'/></Track.IncreaseRepeatButton>
+    <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType='Thumb'><Border Background='#55FFFFFF' CornerRadius='4' Margin='1,0'/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+   </Track></Grid></ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <Style TargetType='ListBoxItem'>
+  <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ListBoxItem'>
+   <Border x:Name='bd' CornerRadius='12' Background='Transparent' Margin='0,1'><ContentPresenter/></Border>
+   <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bd' Property='Background' Value='#1CFFFFFF'/></Trigger></ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+</ResourceDictionary>";
+
+    public const string PICK_TEMPLATE = @"
+<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
+ <Grid Height='54' Background='Transparent'>
+  <Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>
+  <Image Source='{Binding Icon}' Width='38' Height='38' Margin='12,0' RenderOptions.BitmapScalingMode='HighQuality'/>
+  <TextBlock Grid.Column='1' Text='{Binding Name}' Foreground='White' FontFamily='Segoe UI' FontSize='14.5' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>
+  <Border x:Name='chk' Grid.Column='2' Width='24' Height='24' CornerRadius='12' Margin='14,0' BorderBrush='#88FFFFFF' BorderThickness='1.5'>
+   <TextBlock x:Name='tick' Text='&#xE73E;' FontFamily='Segoe Fluent Icons, Segoe MDL2 Assets' Foreground='White' FontSize='12' HorizontalAlignment='Center' VerticalAlignment='Center' Visibility='Collapsed'/>
+  </Border>
+ </Grid>
+ <DataTemplate.Triggers><DataTrigger Binding='{Binding IsPicked}' Value='True'>
+  <Setter TargetName='chk' Property='Background' Value='#FF0A84FF'/><Setter TargetName='chk' Property='BorderBrush' Value='#FF0A84FF'/>
+  <Setter TargetName='tick' Property='Visibility' Value='Visible'/></DataTrigger></DataTemplate.Triggers>
+</DataTemplate>";
+
+    public static ResourceDictionary Dict() { return (ResourceDictionary)XamlReader.Parse(RES); }
+    public static void DarkTitle(Window w)
+    {
+        w.SourceInitialized += (s, e) =>
+        {
+            try
+            {
+                var h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+                int one = 1; Native.DwmSetWindowAttribute(h, 20, ref one, 4);
+                int cap = 0x001B1616; Native.DwmSetWindowAttribute(h, 35, ref cap, 4);
+                int txt = 0x00FFFFFF; Native.DwmSetWindowAttribute(h, 36, ref txt, 4);
+                int bor = 0x001B1616; Native.DwmSetWindowAttribute(h, 34, ref bor, 4);
+            }
+            catch { }
+        };
+    }
+    public static TextBlock Lbl(string t, double size, bool bold, double alpha)
+    {
+        return new TextBlock
+        {
+            Text = t, FontSize = size, FontFamily = new FontFamily("Segoe UI"), FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
+            Foreground = new SolidColorBrush(Color.FromArgb((byte)(alpha * 255), 255, 255, 255)), TextWrapping = TextWrapping.Wrap
+        };
+    }
+    public static Button Btn(ResourceDictionary d, string text, Color bg, Color fg)
+    {
+        var b = new Button { Content = text, Style = (Style)d["Btn"], Background = new SolidColorBrush(bg), Foreground = new SolidColorBrush(fg) };
+        return b;
+    }
+}
+
+class PickerWindow : Window
+{
+    public List<PickItem> Result = new List<PickItem>();
+    readonly List<PickItem> items = new List<PickItem>();
+    readonly Button addBtn;
+    readonly string addText;
+
+    public PickerWindow(Window owner, Settings st, string title, string search, string add, string cancel)
+    {
+        Owner = owner; Title = title; Width = 560; Height = 700; WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        FlowDirection = L.Flow; FontFamily = new FontFamily("Segoe UI");
+        Background = new LinearGradientBrush(Color.FromRgb(0x1E, 0x1E, 0x26), Color.FromRgb(0x14, 0x14, 0x19), 90);
+        var rd = UI.Dict(); Resources.MergedDictionaries.Add(rd);
+        UI.DarkTitle(this);
+        var accent = Gfx.Parse(st.accent);
+        addText = add;
+
+        var seen = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
+        foreach (var dir in new[] {
+            Environment.ExpandEnvironmentVariables(@"%ProgramData%\Microsoft\Windows\Start Menu\Programs"),
+            Environment.ExpandEnvironmentVariables(@"%AppData%\Microsoft\Windows\Start Menu\Programs") })
+        {
+            if (!Directory.Exists(dir)) continue;
+            string[] files; try { files = Directory.GetFiles(dir, "*.lnk", SearchOption.AllDirectories); } catch { continue; }
+            foreach (var f in files)
+            {
+                var nm = System.IO.Path.GetFileNameWithoutExtension(f);
+                var low = nm.ToLowerInvariant();
+                if (low.Contains("uninstall") || low.StartsWith("readme") || low.Contains("release notes") || low.Contains("documentation") || low.EndsWith(" help") || low.Contains("website")) continue;
+                if (!seen.Add(nm)) continue;
+                items.Add(new PickItem { Name = nm, Path = f });
+            }
+        }
+        items.Sort((x, y) => string.Compare(x.Name, y.Name, StringComparison.CurrentCultureIgnoreCase));
+
+        var g = new Grid { Margin = new Thickness(22, 20, 22, 20) };
+        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var tb = new TextBox { Margin = new Thickness(0, 0, 0, 14), Tag = search };
+        tb.FontSize = 15;
+        var ph = UI.Lbl(search, 15, false, 0.4); ph.IsHitTestVisible = false; ph.Margin = new Thickness(14, 0, 14, 0); ph.VerticalAlignment = VerticalAlignment.Center;
+        var tbHost = new Grid { Margin = new Thickness(0, 0, 0, 14) }; tb.Margin = new Thickness(0);
+        tbHost.Children.Add(tb); tbHost.Children.Add(ph);
+        g.Children.Add(tbHost);
+
+        var lb = new ListBox { ItemsSource = items, Background = Brushes.Transparent, BorderThickness = new Thickness(0), ItemTemplate = (DataTemplate)XamlReader.Parse(UI.PICK_TEMPLATE) };
+        ScrollViewer.SetHorizontalScrollBarVisibility(lb, ScrollBarVisibility.Disabled);
+        Grid.SetRow(lb, 1); g.Children.Add(lb);
+        var view = CollectionViewSource.GetDefaultView(items);
+        tb.TextChanged += (s, e) =>
+        {
+            ph.Visibility = tb.Text.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
+            var q = tb.Text.Trim();
+            view.Filter = o => q.Length == 0 || ((PickItem)o).Name.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) >= 0;
+        };
+        lb.PreviewMouseLeftButtonDown += (s, e) =>
+        {
+            DependencyObject d = e.OriginalSource as DependencyObject;
+            while (d != null && !(d is ListBoxItem)) d = VisualTreeHelper.GetParent(d);
+            var li = d as ListBoxItem;
+            if (li != null) { var pi = li.DataContext as PickItem; if (pi != null) { pi.IsPicked = !pi.IsPicked; UpdateAdd(); } }
+            e.Handled = true;
+        };
+
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 14, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        addBtn = UI.Btn(rd, add, accent, Colors.White); addBtn.Margin = new Thickness(0, 0, 10, 0); addBtn.Padding = new Thickness(26, 10, 26, 10);
+        addBtn.Click += (s, e) => { Result = items.Where(i => i.IsPicked).ToList(); DialogResult = true; };
+        var cb = UI.Btn(rd, cancel, Color.FromArgb(0x2E, 255, 255, 255), Colors.White); cb.Padding = new Thickness(22, 10, 22, 10);
+        cb.Click += (s, e) => { DialogResult = false; };
+        bar.Children.Add(addBtn); bar.Children.Add(cb);
+        Grid.SetRow(bar, 2); g.Children.Add(bar);
+        Content = g;
+        UpdateAdd();
+        PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) DialogResult = false; };
+        Loaded += (s, e) => tb.Focus();
+    }
+    void UpdateAdd()
+    {
+        int n = items.Count(i => i.IsPicked);
+        addBtn.Content = addText + (n > 0 ? " (" + n + ")" : "");
+        addBtn.IsEnabled = n > 0;
+    }
+}
+
+// ---------------------------------------------------------------- manager
+class ManagerWindow : Window
+{
+    readonly List<FolderCfg> folders = Store.LoadAll();
+    readonly HashSet<string> newIds = new HashSet<string>();
+    FolderCfg cur; bool dirty, showSettings;
+    public bool HideOnClose;
+    Settings st = Store.LoadSettings();
+    readonly ResourceDictionary rd = UI.Dict();
+    readonly StackPanel sideList = new StackPanel();
+    readonly Border mainHost = new Border();
+    TextBox nameBox; TextBlock statusTxt; StackPanel appsPanel; System.Windows.Controls.Image previewImg; TextBlock appsCount;
+    Button settingsBtn, newBtn; TextBlock sideHd;
+    string sysNote = "";
+
+    Color Accent { get { return Gfx.Parse(st.accent); } }
+    static Color W(byte a) { return Color.FromArgb(a, 255, 255, 255); }
+
+    public ManagerWindow(bool openSettings = false)
+    {
+        Title = L.T("DeskPods"); try { var ic = AppIcon.Wpf(); if (ic != null) Icon = ic; } catch { } Width = 1020; Height = 690; MinWidth = 860; MinHeight = 560;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        { var wa = SystemParameters.WorkArea; Left = wa.Left + Math.Max(0, (wa.Width - Width) / 2); Top = wa.Top + Math.Max(0, (wa.Height - Height) / 2); } FlowDirection = L.Flow;
+        FontFamily = new FontFamily("Segoe UI"); UseLayoutRounding = true;
+        Background = new LinearGradientBrush(Color.FromRgb(0x1F, 0x1F, 0x28), Color.FromRgb(0x14, 0x14, 0x19), 90);
+        Resources.MergedDictionaries.Add(rd);
+        UI.DarkTitle(this);
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+
+        var root = new Grid();
+        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(290) });
+        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var side = new Border { Background = new SolidColorBrush(Color.FromArgb(0x55, 0, 0, 0)), BorderBrush = new SolidColorBrush(W(0x14)), BorderThickness = new Thickness(0, 0, 1, 0) };
+        var sg = new Grid { Margin = new Thickness(18, 22, 18, 18) };
+        sg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        sg.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        sg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var hd = UI.Lbl(L.T("התיקיות שלי"), 22, true, 1); hd.Margin = new Thickness(6, 0, 0, 16); sg.Children.Add(hd); sideHd = hd;
+        var ssv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = sideList };
+        Grid.SetRow(ssv, 1); sg.Children.Add(ssv);
+        var bot = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
+        newBtn = UI.Btn(rd, L.T("＋  תיקייה חדשה"), Accent, Colors.White); newBtn.Margin = new Thickness(0, 0, 0, 8); newBtn.Click += (s, e) => NewFolder();
+        settingsBtn = UI.Btn(rd, L.T("הגדרות"), W(0x24), Colors.White); settingsBtn.Click += (s, e) => OpenSettings();
+        bot.Children.Add(newBtn); bot.Children.Add(settingsBtn);
+        Grid.SetRow(bot, 2); sg.Children.Add(bot);
+        side.Child = sg; root.Children.Add(side);
+        mainHost.Background = Brushes.Transparent; MakeDrop(mainHost, () => showSettings ? null : cur, on => { });
+        Grid.SetColumn(mainHost, 1); root.Children.Add(mainHost);
+        Content = root;
+
+        Closing += (s, e) => { if (!ConfirmLeave()) { e.Cancel = true; return; } if (HideOnClose) { e.Cancel = true; Hide(); } };
+        if (folders.Count > 0) cur = folders[0];
+        if (openSettings) { showSettings = true; cur = null; }
+        BuildSide(); BuildMain();
+        Action onLang = () => Dispatcher.BeginInvoke(new Action(ApplyLang));
+        L.Changed += onLang; Closed += (s, e) => L.Changed -= onLang;
+    }
+    // language switched: new texts + reading direction, rebuilt in place (keeps the open page)
+    public void ApplyLang()
+    {
+        Title = L.T("DeskPods"); FlowDirection = L.Flow;
+        if (sideHd != null) sideHd.Text = L.T("התיקיות שלי");
+        if (newBtn != null) newBtn.Content = L.T("＋  תיקייה חדשה");
+        if (settingsBtn != null) settingsBtn.Content = L.T("הגדרות");
+        BuildSide(); BuildMain();
+    }
+    FrameworkElement LangRow()
+    {
+        var host = new StackPanel();
+        var g = new StackPanel { Margin = new Thickness(0, 14, 0, 14) };
+        g.Children.Add(UI.Lbl(L.T("שפה"), 15.5, true, 1));
+        var d = UI.Lbl(L.T("שפת התוכנה. אוטומטי בוחר לפי שפת התצוגה של Windows."), 12.5, false, 0.55); d.Margin = new Thickness(0, 3, 24, 10); g.Children.Add(d);
+        var wrap = new WrapPanel();
+        var codes = new List<string> { "auto" }; codes.AddRange(L.Codes);
+        string curSet = L.Norm(st.language);
+        foreach (var code in codes)
+        {
+            string cd = code;
+            string text = cd == "auto" ? L.T("אוטומטי (לפי Windows)") : L.Native[Array.IndexOf(L.Codes, cd)];
+            bool on = cd == curSet;
+            var lbl = UI.Lbl(text, 13.5, on, 1); lbl.TextWrapping = TextWrapping.NoWrap;
+            if (cd != "auto") lbl.FlowDirection = L.IsRtlCode(cd) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+            var c = new Border { CornerRadius = new CornerRadius(9), Padding = new Thickness(13, 7, 13, 7), Margin = new Thickness(0, 0, 6, 6), Cursor = Cursors.Hand, Child = lbl,
+                Background = on ? new SolidColorBrush(Accent) : new SolidColorBrush(W(0x1C)) };
+            c.Tag = "lang:" + cd;
+            c.MouseLeftButtonUp += (s, e) =>
+            {
+                if (L.Norm(st.language) == cd) return;
+                st.language = cd; SaveSt();
+                if (!L.Apply(cd)) ApplyLang();   // same effective language: just repaint the selection
+            };
+            wrap.Children.Add(c);
+        }
+        g.Children.Add(wrap);
+        host.Children.Add(g);
+        host.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(W(0x12)) });
+        return host;
+    }
+
+    // ---- state
+    bool ConfirmLeave()
+    {
+        if (!dirty || cur == null) return true;
+        var r = Dlg.Show(this, L.T("DeskPods"), L.T("יש שינויים שלא נשמרו. לשמור אותם?"), new[] { L.T("שמור"), L.T("אל תשמור"), L.T("ביטול") }, 0, -1);
+        if (r == 2 || r == -1) return false;
+        if (r == 0) return Save();
+        // discard
+        if (newIds.Contains(cur.id)) { folders.Remove(cur); newIds.Remove(cur.id); }
+        else { var fresh = Store.Load(cur.id); int ix = folders.IndexOf(cur); if (fresh != null && ix >= 0) folders[ix] = fresh; }
+        cur = null; dirty = false; return true;
+    }
+    void MarkDirty() { dirty = true; if (statusTxt != null) { statusTxt.Text = L.T("יש שינויים שלא נשמרו"); statusTxt.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xC0, 0x4D)); } }
+    void Select(FolderCfg f)
+    {
+        if (f == cur && !showSettings) return;
+        if (!ConfirmLeave()) return;
+        cur = f != null && folders.Contains(f) ? f : null; showSettings = false; BuildSide(); BuildMain();
+    }
+    void OpenSettings()
+    {
+        if (!ConfirmLeave()) return;
+        showSettings = true; cur = null; BuildSide(); BuildMain();
+    }
+    public void RequestNewFolder() { NewFolder(); }
+    void NewFolder()
+    {
+        if (!ConfirmLeave()) return;
+        string baseName = L.T("תיקייה חדשה"), nm = baseName; int i = 2;
+        while (folders.Any(f => f.name == nm)) nm = baseName + " " + (i++);
+        var c = new FolderCfg { id = Guid.NewGuid().ToString("N").Substring(0, 8), name = nm };
+        folders.Add(c); newIds.Add(c.id); cur = c; showSettings = false; dirty = true;
+        BuildSide(); BuildMain();
+        if (nameBox != null) { nameBox.Focus(); nameBox.SelectAll(); }
+    }
+    bool Save()
+    {
+        if (cur == null) return true;
+        var name = (nameBox != null ? nameBox.Text : cur.name).Trim();
+        if (name.Length == 0) { Dlg.Info(this, L.T("DeskPods"), L.T("צריך לתת שם לתיקייה.")); return false; }
+        cur.name = name;
+        try { Store.Regenerate(cur); }
+        catch (Exception ex) { Dlg.Info(this, L.T("השמירה נכשלה"), ex.Message); return false; }
+        newIds.Remove(cur.id); dirty = false;
+        if (statusTxt != null) { statusTxt.Text = L.T("נשמר. האייקון בשולחן העבודה עודכן ✓"); statusTxt.Foreground = new SolidColorBrush(Color.FromRgb(0x6C, 0xE6, 0x8A)); }
+        BuildSide();
+        return true;
+    }
+    void DeleteCur()
+    {
+        if (cur == null) return;
+        var r = Dlg.Show(this, L.T("מחיקת תיקייה"), L.T("למחוק את התיקייה \"") + cur.name + L.T("\"?\nקיצור הדרך בשולחן העבודה והאייקון שלה יימחקו. האפליקציות עצמן לא יושפעו."), new[] { L.T("מחק"), L.T("ביטול") }, -1, 0);
+        if (r != 0) return;
+        foreach (var ap in cur.apps) Items.Detach(ap);
+        if (!newIds.Contains(cur.id)) Store.Delete(cur);
+        newIds.Remove(cur.id); folders.Remove(cur); cur = null; dirty = false;
+        BuildSide(); BuildMain();
+    }
+
+    // ---- sidebar
+    void BuildSide()
+    {
+        sideList.Children.Clear();
+        foreach (var f in folders.OrderBy(x => x.name, StringComparer.CurrentCultureIgnoreCase).ToList())
+        {
+            var fc = f; bool sel = f == cur && !showSettings;
+            var row = new Border { CornerRadius = new CornerRadius(16), Padding = new Thickness(10), Margin = new Thickness(0, 0, 0, 6), Cursor = Cursors.Hand,
+                Background = sel ? new SolidColorBrush(W(0x2A)) : Brushes.Transparent };
+            var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var img = new System.Windows.Controls.Image { Width = 52, Height = 52, Source = Gfx.RenderBitmap(128, f.apps.Take(9).Select(a => IconCache.ForApp(a)).ToList()), Margin = new Thickness(0, 0, 0, 0) };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            g.Children.Add(img);
+            var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+            var nm = UI.Lbl(f.name, 15.5, true, 1); nm.TextTrimming = TextTrimming.CharacterEllipsis; nm.TextWrapping = TextWrapping.NoWrap;
+            sp.Children.Add(nm); sp.Children.Add(UI.Lbl(f.apps.Count + L.T(" אפליקציות") + (newIds.Contains(f.id) ? L.T(" · חדשה") : ""), 12.5, false, 0.55));
+            Grid.SetColumn(sp, 1); g.Children.Add(sp);
+            row.Child = g;
+            row.MouseEnter += (s, e) => { if (!(fc == cur && !showSettings)) row.Background = new SolidColorBrush(W(0x16)); };
+            row.MouseLeave += (s, e) => { row.Background = (fc == cur && !showSettings) ? new SolidColorBrush(W(0x2A)) : Brushes.Transparent; };
+            row.MouseLeftButtonUp += (s, e) => Select(fc);
+            MakeDrop(row, () => fc, on => row.Background = on ? new SolidColorBrush(Color.FromArgb(0x66, Accent.R, Accent.G, Accent.B)) : ((fc == cur && !showSettings) ? new SolidColorBrush(W(0x2A)) : Brushes.Transparent));
+            sideList.Children.Add(row);
+        }
+        if (folders.Count == 0) { var t = UI.Lbl(L.T("עדיין אין תיקיות"), 13.5, false, 0.5); t.Margin = new Thickness(8, 10, 8, 0); sideList.Children.Add(t); }
+        if (settingsBtn != null) settingsBtn.Background = new SolidColorBrush(showSettings ? Color.FromArgb(0x55, 255, 255, 255) : W(0x24));
+        if (newBtn != null) newBtn.Background = new SolidColorBrush(Accent);
+    }
+
+    // ---- main pane
+    void BuildMain()
+    {
+        nameBox = null; statusTxt = null; appsPanel = null; previewImg = null; appsCount = null;
+        if (showSettings) { BuildSettings(); return; }
+        if (cur == null)
+        {
+            var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            var t = UI.Lbl(L.T("בחר תיקייה מהרשימה או צור תיקייה חדשה"), 18, false, 0.6); t.TextAlignment = TextAlignment.Center; t.Margin = new Thickness(0, 0, 0, 18);
+            var b = UI.Btn(rd, L.T("＋  תיקייה חדשה"), Accent, Colors.White); b.Padding = new Thickness(28, 11, 28, 11); b.Click += (s, e) => NewFolder();
+            sp.Children.Add(t); sp.Children.Add(b); mainHost.Child = sp; return;
+        }
+        var g = new Grid { Margin = new Thickness(36, 30, 36, 24) };
+        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var head = new Grid(); head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        previewImg = new System.Windows.Controls.Image { Width = 104, Height = 104, Margin = new Thickness(0, 0, 0, 0) };
+        RenderOptions.SetBitmapScalingMode(previewImg, BitmapScalingMode.HighQuality);
+        head.Children.Add(previewImg);
+        var hs = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(22, 0, 0, 0) };
+        hs.Children.Add(UI.Lbl(L.T("שם התיקייה"), 13, false, 0.6));
+        nameBox = new TextBox { Text = cur.name, FontSize = 22, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 0), Padding = new Thickness(14, 10, 14, 10), MaxLength = 40 };
+        nameBox.TextChanged += (s, e) => { if (cur != null && cur.name != nameBox.Text) { cur.name = nameBox.Text; MarkDirty(); BuildSide(); } };
+        hs.Children.Add(nameBox);
+        Grid.SetColumn(hs, 1); head.Children.Add(hs);
+        g.Children.Add(head);
+
+        var tools = new Grid { Margin = new Thickness(0, 26, 0, 12) };
+        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        appsCount = UI.Lbl("", 17, true, 1); appsCount.VerticalAlignment = VerticalAlignment.Center; tools.Children.Add(appsCount);
+        var tb = new StackPanel { Orientation = Orientation.Horizontal };
+        var b1 = UI.Btn(rd, L.T("＋ מתפריט התחל"), Accent, Colors.White); b1.Margin = new Thickness(0, 0, 0, 0); b1.Click += (s, e) => AddFromStart();
+        var b2 = UI.Btn(rd, L.T("＋ מקבצים…"), W(0x2E), Colors.White); b2.Margin = new Thickness(8, 0, 0, 0); b2.Click += (s, e) => AddFromFiles();
+        tb.Children.Add(b1); tb.Children.Add(b2);
+        Grid.SetColumn(tb, 1); tools.Children.Add(tb);
+        Grid.SetRow(tools, 1); g.Children.Add(tools);
+
+        appsPanel = new StackPanel();
+        var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = appsPanel };
+        Grid.SetRow(sv, 2); g.Children.Add(sv);
+
+        var foot = new Grid { Margin = new Thickness(0, 16, 0, 0) };
+        foot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        foot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        foot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var del = UI.Btn(rd, L.T("מחק תיקייה"), Color.FromArgb(0x30, 0xFF, 0x45, 0x3A), Color.FromRgb(0xFF, 0x7A, 0x70)); del.Click += (s, e) => DeleteCur();
+        statusTxt = UI.Lbl("", 13.5, false, 0.7); statusTxt.VerticalAlignment = VerticalAlignment.Center; statusTxt.Margin = new Thickness(18, 0, 18, 0);
+        var save = UI.Btn(rd, L.T("שמור"), Accent, Colors.White); save.Padding = new Thickness(40, 11, 40, 11); save.FontWeight = FontWeights.SemiBold; save.Click += (s, e) => Save();
+        foot.Children.Add(del); Grid.SetColumn(statusTxt, 1); foot.Children.Add(statusTxt); Grid.SetColumn(save, 2); foot.Children.Add(save);
+        Grid.SetRow(foot, 3); g.Children.Add(foot);
+
+        mainHost.Child = g;
+        BuildApps();
+        if (dirty) MarkDirty();
+    }
+
+    void RefreshPreview()
+    {
+        if (previewImg != null) previewImg.Source = Gfx.RenderBitmap(256, cur.apps.Take(9).Select(a => IconCache.ForApp(a)).ToList());
+        if (appsCount != null) appsCount.Text = L.T("אפליקציות (") + cur.apps.Count + ")";
+    }
+
+    void BuildApps()
+    {
+        if (appsPanel == null || cur == null) return;
+        appsPanel.Children.Clear();
+        RefreshPreview();
+        if (cur.apps.Count == 0)
+        {
+            var t = UI.Lbl(L.T("התיקייה ריקה. הוסף אפליקציות מתפריט התחל או מקבצים."), 14.5, false, 0.5); t.Margin = new Thickness(4, 14, 0, 0); appsPanel.Children.Add(t);
+        }
+        string sym = "Segoe Fluent Icons, Segoe MDL2 Assets";
+        for (int i = 0; i < cur.apps.Count; i++)
+        {
+            int idx = i; var a = cur.apps[i];
+            var row = new Border { Background = new SolidColorBrush(W(0x14)), CornerRadius = new CornerRadius(16), Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 8, 8) };
+            var g = new Grid();
+            for (int c = 0; c < 5; c++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = c == 1 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+            var im = new System.Windows.Controls.Image { Width = 44, Height = 44, Source = IconCache.ForApp(a) };
+            RenderOptions.SetBitmapScalingMode(im, BitmapScalingMode.HighQuality);
+            g.Children.Add(im);
+            var nb = new TextBox { Text = a.name, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Margin = new Thickness(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = a.path };
+            nb.GotFocus += (s, e) => nb.Background = new SolidColorBrush(W(0x1E));
+            nb.LostFocus += (s, e) => nb.Background = Brushes.Transparent;
+            nb.TextChanged += (s, e) => { if (a.name != nb.Text) { a.name = nb.Text; MarkDirty(); } };
+            Grid.SetColumn(nb, 1); g.Children.Add(nb);
+            Func<string, int, bool, Action, bool, Button> Mk = (glyph, col, enabled, act, danger) =>
+            {
+                var b = new Button { Content = new TextBlock { Text = glyph, FontFamily = new FontFamily(sym), FontSize = 14 }, Style = (Style)rd["Btn"],
+                    Padding = new Thickness(11, 9, 11, 9), Margin = new Thickness(4, 0, 0, 0), IsEnabled = enabled,
+                    Background = new SolidColorBrush(danger ? Color.FromArgb(0x30, 0xFF, 0x45, 0x3A) : W(0x24)), Foreground = new SolidColorBrush(danger ? Color.FromRgb(0xFF, 0x7A, 0x70) : Colors.White) };
+                b.Click += (s, e) => act(); Grid.SetColumn(b, col); g.Children.Add(b); return b;
+            };
+            Mk("\uE70E", 2, i > 0, () => { var t = cur.apps[idx]; cur.apps.RemoveAt(idx); cur.apps.Insert(idx - 1, t); MarkDirty(); BuildApps(); BuildSide(); }, false);
+            Mk("\uE70D", 3, i < cur.apps.Count - 1, () => { var t = cur.apps[idx]; cur.apps.RemoveAt(idx); cur.apps.Insert(idx + 1, t); MarkDirty(); BuildApps(); BuildSide(); }, false);
+            Mk("\uE711", 4, true, () => { Items.Detach(a); cur.apps.Remove(a); MarkDirty(); if (a.moved && !newIds.Contains(cur.id)) Save(); BuildApps(); BuildSide(); }, true);
+            row.Child = g; appsPanel.Children.Add(row); RowDrag(row, a);
+        }
+    }
+
+    void AddFromStart()
+    {
+        var dlg = new PickerWindow(this, st, L.T("הוספה מתפריט התחל"), L.T("חיפוש אפליקציה…"), L.T("הוסף"), L.T("ביטול"));
+        if (dlg.ShowDialog() == true)
+        {
+            foreach (var p in dlg.Result) cur.apps.Add(new AppCfg { name = p.Name, path = p.Path });
+            MarkDirty(); BuildApps(); BuildSide();
+        }
+    }
+    void AddFromFiles()
+    {
+        var d = new OpenFileDialog { Multiselect = true, Title = L.T("בחר אפליקציות או קיצורי דרך"), Filter = L.T("אפליקציות וקיצורים|*.exe;*.lnk;*.url|כל הקבצים|*.*") };
+        if (d.ShowDialog(this) == true)
+        {
+            foreach (var f in d.FileNames) cur.apps.Add(new AppCfg { name = System.IO.Path.GetFileNameWithoutExtension(f), path = f });
+            MarkDirty(); BuildApps(); BuildSide();
+        }
+    }
+
+    // ---- drag & drop
+    void MakeDrop(UIElement el, Func<FolderCfg> target, Action<bool> hi)
+    {
+        el.AllowDrop = true;
+        DragEventHandler over = (s, e) =>
+        {
+            bool item = Items.HasItem(e.Data); var f = target(); string sid = null;
+            if (item) Items.ParseItem(e.Data, out sid);
+            bool ok = f != null && (item || Items.HasFiles(e.Data)) && !(item && sid == f.id);
+            e.Effects = ok ? (item ? DragDropEffects.Move : DragDropEffects.Copy) : DragDropEffects.None;
+            hi(ok); e.Handled = true;
+        };
+        el.DragEnter += over; el.DragOver += over;
+        el.DragLeave += (s, e) => hi(false);
+        el.Drop += (s, e) => { hi(false); var f = target(); if (f != null) DropInto(f, e); e.Handled = true; };
+    }
+    void DropInto(FolderCfg f, DragEventArgs e)
+    {
+        int added = 0;
+        if (Items.HasItem(e.Data))
+        {
+            string sid; var it = Items.ParseItem(e.Data, out sid); if (it == null) return;
+            if (sid == f.id) { Items.Mark("keep"); return; }
+            if (Items.Adopt(f, it)) added = 1;
+            Items.Mark("move"); e.Effects = DragDropEffects.Move;
+        }
+        else if (Items.HasFiles(e.Data)) { added = Items.AddPaths(f, Items.Paths(e.Data)).Count; e.Effects = DragDropEffects.Copy; }
+        if (added == 0) return;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
+        {
+            if (newIds.Contains(f.id)) MarkDirty();
+            else { try { Store.Regenerate(f); } catch { } if (f == cur) dirty = false; }
+            BuildSide(); if (f == cur) { BuildApps(); }
+            if (statusTxt != null && f == cur) { statusTxt.Text = L.T("＋ נוספו ") + added + L.T(" פריטים"); statusTxt.Foreground = new SolidColorBrush(Color.FromRgb(0x6C, 0xE6, 0x8A)); }
+        }));
+    }
+    void RowDrag(Border row, AppCfg a)
+    {
+        bool pressed = false; Point o = new Point();
+        row.PreviewMouseLeftButtonDown += (s, e) =>
+        {
+            var d = e.OriginalSource as DependencyObject;
+            while (d != null && d != row) { if (d is TextBox || d is Button) return; d = VisualTreeHelper.GetParent(d); }
+            pressed = true; o = e.GetPosition(this);
+        };
+        row.PreviewMouseLeftButtonUp += (s, e) => pressed = false;
+        row.PreviewMouseMove += (s, e) =>
+        {
+            if (!pressed || e.LeftButton != MouseButtonState.Pressed) return;
+            var p = e.GetPosition(this); if (Math.Abs(p.X - o.X) < 6 && Math.Abs(p.Y - o.Y) < 6) return;
+            pressed = false; row.Opacity = 0.4;
+            var f = cur; var r = Items.Drag(row, f, a); row.Opacity = 1;
+            if (r == DragOutcome.Remove) { f.apps.Remove(a); MarkDirty(); if (!newIds.Contains(f.id)) Save(); BuildApps(); BuildSide(); }
+            else if (r == DragOutcome.Keep) { MarkDirty(); BuildApps(); BuildSide(); }
+        };
+        row.AllowDrop = true;
+        DragEventHandler over = (s, e) =>
+        {
+            bool item = Items.HasItem(e.Data);
+            e.Effects = (item || Items.HasFiles(e.Data)) ? (item ? DragDropEffects.Move : DragDropEffects.Copy) : DragDropEffects.None;
+            e.Handled = true;
+        };
+        row.DragEnter += over; row.DragOver += over;
+        row.Drop += (s, e) =>
+        {
+            e.Handled = true;
+            if (Items.HasItem(e.Data))
+            {
+                string sid; var it = Items.ParseItem(e.Data, out sid);
+                if (it != null && sid == cur.id)
+                {
+                    int from = cur.apps.FindIndex(x => string.Equals(x.path, it.path, StringComparison.OrdinalIgnoreCase)); int to = cur.apps.IndexOf(a);
+                    if (from >= 0 && to >= 0 && from != to) { var m = cur.apps[from]; cur.apps.RemoveAt(from); cur.apps.Insert(to, m); }
+                    Items.Mark("keep"); MarkDirty(); BuildApps(); BuildSide(); return;
+                }
+            }
+            DropInto(cur, e);
+        };
+    }
+    void SetHost(bool on)
+    {
+        try
+        {
+            Store.SetHostMode(on); st = Store.LoadSettings();
+            folders.Clear(); folders.AddRange(Store.LoadAll());
+            sysNote = on ? L.T("מצב מארח פעיל: התיקיות מוצגות כווידג׳טים על שולחן העבודה ונפתחות בלחיצה אחת. קיצורי הדרך של התיקיות הועברו הצידה ויחזרו כשתכבה.")
+                         : L.T("המצב כבוי. קיצורי הדרך של התיקיות חזרו לשולחן העבודה והתוכנה ברקע נסגרה.");
+        }
+        catch (Exception ex) { sysNote = L.T("שגיאה: ") + ex.Message; }
+        BuildSide(); BuildMain();
+    }
+
+    // ---- settings
+    void SaveSt() { try { Store.SaveSettings(st); } catch { } }
+
+    FrameworkElement Toggle(bool on, Action<bool> cb)
+    {
+        var track = new Border { Width = 50, Height = 30, CornerRadius = new CornerRadius(15), Cursor = Cursors.Hand, FlowDirection = FlowDirection.LeftToRight, VerticalAlignment = VerticalAlignment.Center };
+        var knob = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Background = Brushes.White, Margin = new Thickness(3), Effect = new DropShadowEffect { BlurRadius = 4, ShadowDepth = 1, Opacity = 0.4 } };
+        track.Child = knob;
+        Action paint = () => { track.Background = new SolidColorBrush(on ? Accent : W(0x40)); knob.HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left; };
+        paint();
+        track.MouseLeftButtonUp += (s, e) => { on = !on; paint(); cb(on); };
+        return track;
+    }
+    FrameworkElement Segmented(string[] opts, int sel, Action<int> cb)
+    {
+        var outer = new Border { Background = new SolidColorBrush(W(0x1C)), CornerRadius = new CornerRadius(12), Padding = new Thickness(3), VerticalAlignment = VerticalAlignment.Center };
+        var sp = new StackPanel { Orientation = Orientation.Horizontal };
+        var cells = new List<Border>(); var texts = new List<TextBlock>();
+        int chars = 0; foreach (var o in opts) chars += o.Length; double padX = chars > 34 ? 9 : 14;
+        Action paint = () => { for (int i = 0; i < cells.Count; i++) cells[i].Background = i == sel ? new SolidColorBrush(Accent) : Brushes.Transparent; };
+        for (int i = 0; i < opts.Length; i++)
+        {
+            int ix = i;
+            var c = new Border { CornerRadius = new CornerRadius(9), Padding = new Thickness(padX, 7, padX, 7), Cursor = Cursors.Hand, Child = UI.Lbl(opts[i], 13.5, false, 1) };
+            ((TextBlock)c.Child).TextWrapping = TextWrapping.NoWrap;
+            c.MouseLeftButtonUp += (s, e) => { sel = ix; paint(); cb(ix); };
+            cells.Add(c); sp.Children.Add(c);
+        }
+        paint(); outer.Child = sp; return outer;
+    }
+    FrameworkElement MiniSlider(int min, int max, int val, Action<int> cb)
+    {
+        double W0 = 200; var host = new Grid { Width = W0 + 30, Height = 30, Background = Brushes.Transparent, Cursor = Cursors.Hand, FlowDirection = FlowDirection.LeftToRight, VerticalAlignment = VerticalAlignment.Center };
+        var track = new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(W(0x30)), Margin = new Thickness(15, 0, 15, 0), VerticalAlignment = VerticalAlignment.Center };
+        var fill = new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(Accent), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(15, 0, 0, 0) };
+        var knob = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Effect = new DropShadowEffect { BlurRadius = 4, ShadowDepth = 1, Opacity = 0.4 } };
+        host.Children.Add(track); host.Children.Add(fill); host.Children.Add(knob);
+        Action<int> set = v => { double x = (v - min) / (double)(max - min) * W0; fill.Width = x; knob.Margin = new Thickness(x + 3, 0, 0, 0); };
+        set(val);
+        bool drag = false; int last = val;
+        Action<Point> move = p => { double x = Math.Max(0, Math.Min(W0, p.X - 15)); last = (int)Math.Round(min + x / W0 * (max - min)); set(last); };
+        host.MouseLeftButtonDown += (s, e) => { drag = true; host.CaptureMouse(); move(e.GetPosition(host)); };
+        host.MouseMove += (s, e) => { if (drag) move(e.GetPosition(host)); };
+        host.MouseLeftButtonUp += (s, e) => { if (!drag) return; drag = false; host.ReleaseMouseCapture(); cb(last); };
+        return host;
+    }
+    FrameworkElement Swatches()
+    {
+        string[] cols = { "#0A84FF", "#BF5AF2", "#FF375F", "#FF9F0A", "#30D158", "#64D2FF" };
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var ring = new List<Border>();
+        Action paint = () => { for (int i = 0; i < cols.Length; i++) ring[i].BorderBrush = string.Equals(cols[i], st.accent, StringComparison.OrdinalIgnoreCase) ? Brushes.White : Brushes.Transparent; };
+        for (int i = 0; i < cols.Length; i++)
+        {
+            string c = cols[i];
+            var o = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(15), BorderThickness = new Thickness(2.5), Margin = new Thickness(3, 0, 3, 0), Cursor = Cursors.Hand, Padding = new Thickness(2.5),
+                Child = new Border { CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Gfx.Parse(c)) } };
+            o.MouseLeftButtonUp += (s, e) => { st.accent = c; SaveSt(); BuildSide(); paint(); newBtn.Background = new SolidColorBrush(Accent); };
+            ring.Add(o); sp.Children.Add(o);
+        }
+        paint(); return sp;
+    }
+    FrameworkElement SRow(string title, string desc, FrameworkElement ctl, bool last)
+    {
+        var g = new Grid { Margin = new Thickness(0, 14, 0, 14) };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var sp = new StackPanel { Margin = new Thickness(0, 0, 0, 0) };
+        sp.Children.Add(UI.Lbl(title, 15.5, true, 1));
+        if (desc != null) { var d = UI.Lbl(desc, 12.5, false, 0.55); d.Margin = new Thickness(0, 3, 24, 0); sp.Children.Add(d); }
+        g.Children.Add(sp);
+        ctl.Margin = new Thickness(12, 0, 0, 0); Grid.SetColumn(ctl, 1); g.Children.Add(ctl);
+        var host = new StackPanel(); host.Children.Add(g);
+        if (!last) host.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(W(0x12)) });
+        return host;
+    }
+    FrameworkElement Card(params FrameworkElement[] rows)
+    {
+        var sp = new StackPanel(); foreach (var r in rows) sp.Children.Add(r);
+        return new Border { Background = new SolidColorBrush(W(0x12)), CornerRadius = new CornerRadius(18), Padding = new Thickness(22, 0, 22, 0), Child = sp, Margin = new Thickness(0, 0, 0, 22) };
+    }
+    string rateNote = "";
+    FrameworkElement RateRow()
+    {
+        var rates = Motion.Describe();
+        string det = rates.Count > 0 ? string.Join("  ·  ", rates.ToArray()) : L.T("לא זוהה");
+        var ctl = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        ctl.Children.Add(Segmented(new[] { L.T("סנכרון אוטומטי"), L.T("ידני") }, st.animSync ? 0 : 1, i => { st.animSync = i == 0; Motion.Apply(st); SaveSt(); BuildMain(); }));
+        var sync = UI.Btn(rd, L.T("סנכרון עם המסך"), Accent, Colors.White); sync.Margin = new Thickness(10, 0, 0, 0); sync.VerticalAlignment = VerticalAlignment.Center;
+        sync.Click += (s, e) =>
+        {
+            Motion.Refresh(); st.animSync = true; Motion.Apply(st); SaveSt();
+            var r2 = Motion.Describe(); rateNote = L.T("סונכרן: ") + (r2.Count > 0 ? string.Join("  ·  ", r2.ToArray()) : L.T("לא זוהה")); BuildMain();
+        };
+        ctl.Children.Add(sync);
+        string desc = L.T("קצב הרענון של האנימציות. סנכרון אוטומטי מריץ כל חלון בקצב של המסך שהוא עליו (ומתעדכן כשמזיזים חלון בין מסכים או משנים את המסכים).  זוהה: ") + det + (rateNote.Length > 0 ? "\n" + rateNote : "");
+        return SRow(L.T("קצב רענון אנימציות") + (st.animSync ? L.T(" (אוטומטי)") : L.T(" (ידני: ") + st.animRate + "Hz)"), desc, ctl, !(!st.animSync));
+    }
+    FrameworkElement RateManualRow()
+    {
+        if (st.animSync) return new Border { Height = 0 };
+        int[] pre = { 30, 60, 75, 120, 144, 165, 240 };
+        int cur = st.animRate <= 0 ? 144 : st.animRate; int sel = Array.IndexOf(pre, cur);
+        var val = UI.Lbl(cur + " Hz", 15, true, 1); val.Margin = new Thickness(0, 0, 14, 0); val.VerticalAlignment = VerticalAlignment.Center; val.MinWidth = 62;
+        var chips = new List<Border>();
+        var sl = MiniSliderLive(30, 360, cur, v => { val.Text = v + " Hz"; }, v => { st.animRate = v; Motion.Apply(st); SaveSt(); BuildMain(); });
+        var top = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        top.Children.Add(val); top.Children.Add(sl);
+        var col = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        col.Children.Add(top);
+        var seg = Segmented(Array.ConvertAll(pre, p => p.ToString()), sel, i => { st.animRate = pre[i]; Motion.Apply(st); SaveSt(); BuildMain(); });
+        ((FrameworkElement)seg).Margin = new Thickness(0, 8, 0, 0); col.Children.Add(seg);
+        return SRow(L.T("קצב ידני"), L.T("גרור את המחוון או בחר ערך מוכן (30–360Hz). ערך נמוך מקצב המסך נותן אנימציות פחות חלקות, ערך גבוה ממנו לא מוסיף חלקות."), col, true);
+    }
+    FrameworkElement MiniSliderLive(int min, int max, int val, Action<int> live, Action<int> done)
+    {
+        double W0 = 200; var host = new Grid { Width = W0 + 30, Height = 30, Background = Brushes.Transparent, Cursor = Cursors.Hand, FlowDirection = FlowDirection.LeftToRight, VerticalAlignment = VerticalAlignment.Center };
+        var track = new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(W(0x30)), Margin = new Thickness(15, 0, 15, 0), VerticalAlignment = VerticalAlignment.Center };
+        var fill = new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(Accent), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(15, 0, 0, 0) };
+        var knob = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Effect = new DropShadowEffect { BlurRadius = 4, ShadowDepth = 1, Opacity = 0.4 } };
+        host.Children.Add(track); host.Children.Add(fill); host.Children.Add(knob);
+        Action<int> set = v => { double x = (v - min) / (double)(max - min) * W0; fill.Width = x; knob.Margin = new Thickness(x + 3, 0, 0, 0); };
+        set(val);
+        bool drag = false; int last = val;
+        Action<Point> move = p => { double x = Math.Max(0, Math.Min(W0, p.X - 15)); last = (int)Math.Round(min + x / W0 * (max - min)); set(last); live(last); };
+        host.MouseLeftButtonDown += (s, e) => { drag = true; host.CaptureMouse(); move(e.GetPosition(host)); };
+        host.MouseMove += (s, e) => { if (drag) move(e.GetPosition(host)); };
+        host.MouseLeftButtonUp += (s, e) => { if (!drag) return; drag = false; host.ReleaseMouseCapture(); done(last); };
+        return host;
+    }
+    // a slider row with its live value next to it; saved when released
+    FrameworkElement SliderRow(string title, string desc, int min, int max, int val, Func<int, string> fmt, Action<int> done, bool last)
+    {
+        var lab = UI.Lbl(fmt(val), 14.5, true, 1); lab.Margin = new Thickness(0, 0, 12, 0); lab.VerticalAlignment = VerticalAlignment.Center; lab.MinWidth = 56; lab.TextAlignment = TextAlignment.Center;
+        var sl = MiniSliderLive(min, max, Math.Max(min, Math.Min(max, val)), v => lab.Text = fmt(v), done);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        row.Children.Add(lab); row.Children.Add(sl);
+        return SRow(title, desc, row, last);
+    }
+    TextBlock Sec(string t) { var l = UI.Lbl(t, 13, true, 0.55); l.Margin = new Thickness(6, 10, 0, 10); return l; }
+
+    void SetSingleClick(bool on)
+    {
+        try
+        {
+            bool dbl = Native.IsDoubleClick();
+            if (on) { if (st.origDoubleClick < 0) st.origDoubleClick = dbl ? 1 : 0; Native.SetDoubleClick(false); }
+            else { int o = st.origDoubleClick < 0 ? 1 : st.origDoubleClick; Native.SetDoubleClick(o == 1); st.origDoubleClick = -1; }
+            SaveSt();
+            bool now = !Native.IsDoubleClick();
+            sysNote = now ? L.T("פתיחה בלחיצה אחת פעילה. אם משהו לא התעדכן מיד, פתח מחדש את חלון סייר הקבצים.") : L.T("חזר ללחיצה כפולה (המצב המקורי).");
+        }
+        catch (Exception ex) { sysNote = L.T("שגיאה: ") + ex.Message; }
+        BuildMain();
+    }
+
+    int settingsPage;   // 0 = כללי ושולחן עבודה, 1 = אנימציות
+    readonly double[] settingsScroll = new double[2];
+    Border paneBorder;   // content pane of the settings page (selftest)
+    Border NavItem(int page, string glyph, string title, string desc)
+    {
+        bool on = settingsPage == page; Color acc = Accent;
+        var b = new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 8), Cursor = Cursors.Hand,
+            Background = new SolidColorBrush(on ? Color.FromArgb(0x3A, acc.R, acc.G, acc.B) : W(0x0A)),
+            BorderBrush = new SolidColorBrush(on ? Color.FromArgb(0xB0, acc.R, acc.G, acc.B) : W(0x10)), BorderThickness = new Thickness(1.4) };
+        var g = new Grid();
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
+        var ic = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center,
+            Background = new SolidColorBrush(on ? acc : W(0x1C)),
+            Child = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 16, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+        g.Children.Add(ic);
+        var tx = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        tx.Children.Add(UI.Lbl(title, 15, true, on ? 1 : 0.85));
+        var d = UI.Lbl(desc, 11.5, false, 0.5); d.Margin = new Thickness(0, 2, 0, 0); tx.Children.Add(d);
+        Grid.SetColumn(tx, 1); g.Children.Add(tx);
+        var bar = new Border { CornerRadius = new CornerRadius(2), Background = new SolidColorBrush(acc), Opacity = on ? 1 : 0, Margin = new Thickness(0, 6, 0, 6) };
+        Grid.SetColumn(bar, 2); g.Children.Add(bar);
+        b.Child = g;
+        b.MouseEnter += (s, e) => { if (!on) b.Background = new SolidColorBrush(W(0x18)); };
+        b.MouseLeave += (s, e) => { if (!on) b.Background = new SolidColorBrush(W(0x0A)); };
+        b.MouseLeftButtonUp += (s, e) =>
+        {
+            if (settingsPage == page) return;
+            if (paneScroll != null) settingsScroll[settingsPage] = paneScroll.VerticalOffset;
+            settingsPage = page; settingsScroll[page] = 0; BuildSettings(true);
+        };
+        return b;
+    }
+    ScrollViewer paneScroll;
+
+    void BuildSettings() { BuildSettings(false); }
+    void BuildSettings(bool animate)
+    {
+        var outer = new Grid();
+        outer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(236) });
+        outer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        // navigation column (right side in RTL)
+        var nav = new Border { Background = new SolidColorBrush(Color.FromArgb(0x30, 0, 0, 0)), BorderBrush = new SolidColorBrush(W(0x12)), BorderThickness = new Thickness(1, 0, 0, 0) };
+        var np = new StackPanel { Margin = new Thickness(16, 30, 16, 16) };
+        var nt = UI.Lbl(L.T("הגדרות"), 26, true, 1); nt.Margin = new Thickness(6, 0, 0, 2); np.Children.Add(nt);
+        var ns = UI.Lbl(L.T("כל שינוי נשמר ומוחל מיד"), 12, false, 0.5); ns.Margin = new Thickness(6, 0, 0, 18); np.Children.Add(ns);
+        np.Children.Add(NavItem(0, "\uE713", L.T("כללי ושולחן עבודה"), L.T("שולחן עבודה, תיקיות והתנהגות")));
+        np.Children.Add(NavItem(1, "\uE945", L.T("אנימציות"), L.T("מעבר עכבר, פתיחה, גרירה וקצב רענון")));
+        nav.Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = np };
+        outer.Children.Add(nav);
+
+        var sp = new StackPanel { Margin = new Thickness(34, 30, 34, 30) };
+        {
+            string title = settingsPage == 1 ? L.T("אנימציות") : L.T("כללי ושולחן עבודה");
+            string sub2 = settingsPage == 1 ? L.T("כל הגדרות האנימציה, מחולקות לפי קטגוריות") : L.T("שולחן העבודה, התיקיות וההתנהגות של התוכנה");
+            var t = UI.Lbl(title, 24, true, 1); t.Margin = new Thickness(6, 0, 0, 2); sp.Children.Add(t);
+            var sub = UI.Lbl(sub2, 12.5, false, 0.55); sub.Margin = new Thickness(6, 0, 0, 10); sp.Children.Add(sub);
+        }
+        if (settingsPage == 1)
+        {
+        // ===== 1. hover
+
+        // ===== 1. hover
+        sp.Children.Add(Sec(L.T("אנימציות מעבר עכבר")));
+        string[] hvKeys = { "bounce", "glow", "subtle", "off" };
+        int hvSel = Math.Max(0, Array.IndexOf(hvKeys, string.IsNullOrEmpty(st.hoverStyle) ? "bounce" : st.hoverStyle));
+        sp.Children.Add(Card(
+            SRow(L.T("אנימציות מעבר עכבר"), L.T("מתג ראשי לכל אנימציות הריחוף (בתוך תיקיות, על התיקיות ועל אייקוני שולחן העבודה)"), Toggle(st.hoverOn, v => { st.hoverOn = v; SaveSt(); }), false),
+            SRow(L.T("סגנון"), L.T("קפיצה: הגדלה קפיצית עם זוהר  ·  זוהר: הילה צבעונית והגדלה קלה  ·  עדין: הגדלה קטנה ושקטה  ·  כבוי: רק הדגשה"), Segmented(new[] { L.T("קפיצה"), L.T("זוהר"), L.T("עדין"), L.T("כבוי") }, hvSel, i => { st.hoverStyle = hvKeys[i]; SaveSt(); }), false),
+            SRow(L.T("ריחוף בתוך תיקיות"), L.T("האפליקציות שבחלונית התיקייה הפתוחה"), Toggle(st.hoverInFolders, v => { st.hoverInFolders = v; SaveSt(); }), false),
+            SRow(L.T("ריחוף על שולחן העבודה"), L.T("התיקיות ושאר האייקונים בשולחן העבודה"), Toggle(st.hoverDesktop, v => { st.hoverDesktop = v; SaveSt(); }), false),
+            SliderRow(L.T("עוצמת ההגדלה"), L.T("כמה האייקון גדל במעבר עכבר"), 102, 125, (int)Math.Round(Fx.Scale(st) * 100), v => "×" + (v / 100.0).ToString("0.00"), v => { st.hoverScale = v / 100.0; SaveSt(); }, false),
+            SliderRow(L.T("מהירות"), L.T("100% = רגיל. ערך גבוה = אנימציה מהירה יותר"), 50, 200, st.hoverSpeed <= 0 ? 100 : st.hoverSpeed, v => v + "%", v => { st.hoverSpeed = v; SaveSt(); }, false),
+            SliderRow(L.T("עוצמת הזוהר"), L.T("ההילה הצבעונית וההדגשה מסביב לאייקון"), 0, 100, Math.Max(0, Math.Min(100, st.glowIntensity)), v => v + "%", v => { st.glowIntensity = v; SaveSt(); }, true)));
+
+        // ===== 2. folder open / close
+        sp.Children.Add(Sec(L.T("אנימציית פתיחה וסגירה של תיקייה")));
+        sp.Children.Add(Card(
+            SRow(L.T("אנימציית פתיחה וסגירה"), L.T("כבוי = התיקייה מופיעה ונעלמת מיד"), Toggle(st.folderAnim, v => { st.folderAnim = v; SaveSt(); }), false),
+            SliderRow(L.T("מהירות"), L.T("100% = רגיל. ערך גבוה = פתיחה וסגירה מהירות יותר"), 50, 200, st.folderAnimSpeed <= 0 ? 100 : st.folderAnimSpeed, v => v + "%", v => { st.folderAnimSpeed = v; SaveSt(); }, false),
+            SRow(L.T("זום"), L.T("החלונית גדלה מעט בזמן הפתיחה וקטנה בסגירה"), Toggle(st.folderZoom, v => { st.folderZoom = v; SaveSt(); }), false),
+            SRow(L.T("דהייה"), L.T("הופעה והיעלמות הדרגתית"), Toggle(st.folderFade, v => { st.folderFade = v; SaveSt(); }), false),
+            SRow(L.T("טשטוש הרקע"), L.T("טשטוש והחשכה של שולחן העבודה מאחורי התיקייה"), Toggle(st.backdropBlur, v => { st.backdropBlur = v; SaveSt(); }), false),
+            SliderRow(L.T("אטימות הלוח"), L.T("כמה הלוח של התיקייה כהה ואטום"), 30, 100, (int)Math.Round(Math.Max(0.3, Math.Min(1, st.panelOpacity)) * 100), v => v + "%", v => { st.panelOpacity = v / 100.0; SaveSt(); }, true)));
+
+        // ===== 3. drag
+        sp.Children.Add(Sec(L.T("אנימציית גרירה")));
+        sp.Children.Add(Card(
+            SRow(L.T("אייקון רוח רפאים"), L.T("אייקון גדול שעוקב אחרי העכבר בזמן גרירה (כבוי = סמן הגרירה הרגיל של Windows)"), Toggle(st.dragGhost, v => { st.dragGhost = v; SaveSt(); }), false),
+            SRow(L.T("הטיה וצל"), L.T("האייקון הנגרר נוטה לכיוון התנועה ומטיל צל"), Toggle(st.dragTilt, v => { st.dragTilt = v; SaveSt(); }), false),
+            SRow(L.T("מסגרת יעד"), L.T("מסגרת שמראה איפה התיקייה תינחת ברשת של שולחן העבודה"), Toggle(st.snapPreview, v => { st.snapPreview = v; SaveSt(); }), false),
+            SRow(L.T("נחיתה אלסטית"), L.T("קפיצה קטנה כשהפריט נוחת במקומו"), Toggle(st.dragSettle, v => { st.dragSettle = v; SaveSt(); }), false),
+            SliderRow(L.T("חלקות המעקב"), L.T("0 = צמוד לעכבר, ערך גבוה = רך ומאחר יותר"), 0, 100, Math.Max(0, Math.Min(100, st.dragSmooth)), v => v.ToString(), v => { st.dragSmooth = v; SaveSt(); }, true)));
+
+        // ===== 4. refresh rate + performance
+        sp.Children.Add(Sec(L.T("קצב רענון וביצועים")));
+        sp.Children.Add(Card(
+            RateRow(),
+            RateManualRow(),
+            new Border { Height = 1, Background = new SolidColorBrush(W(0x12)) },
+            SRow(L.T("אנימציות קטנות נוספות"), L.T("הסרת פריט, לחיצה על אפליקציה, הבהוב של אזור השחרור"), Toggle(st.animations, v => { st.animations = v; SaveSt(); }), true)));
+
+        }
+        else
+        {
+        // ===== 5. desktop, folders, behaviour
+        if (!st.hostMode && folders.Count == 0)
+        {
+            var tipTb = UI.Lbl(L.T("טיפ להתחלה: צור את התיקייה הראשונה שלך והפעל את ״מצב מארח״ כדי שהתיקיות יופיעו על שולחן העבודה."), 13, false, 0.95); tipTb.TextWrapping = TextWrapping.Wrap;
+            var tipB = new Border { Background = new SolidColorBrush(Color.FromArgb(0x38, Accent.R, Accent.G, Accent.B)), BorderBrush = new SolidColorBrush(Color.FromArgb(0x90, Accent.R, Accent.G, Accent.B)), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 11, 16, 11), Margin = new Thickness(0, 4, 0, 14), Child = tipTb };
+            sp.Children.Add(tipB);
+        }
+        sp.Children.Add(Sec(L.T("שולחן עבודה, תיקיות והתנהגות")));
+        string[] wsKeys = { "match", "small", "medium", "large", "custom" };
+        int wsSel = Math.Max(0, Array.IndexOf(wsKeys, string.IsNullOrEmpty(st.widgetSize) ? "match" : st.widgetSize));
+        string[] posKeys = { "mouse", "center", "folder" };
+        int posSel = Math.Max(0, Array.IndexOf(posKeys, string.IsNullOrEmpty(st.position) ? "center" : st.position));
+        int[] colOpts = { 0, 2, 3, 4, 5 };
+        var rows = new List<FrameworkElement>();
+        rows.Add(LangRow());
+        rows.Add(SRow(L.T("פתיחה בלחיצה אחת"), L.T("הגדרת Windows עצמה (אפשרויות תיקייה ← לחיצה אחת לפתיחת פריט). חלה על כל האייקונים בשולחן העבודה ובסייר הקבצים. כיבוי מחזיר בדיוק את המצב שהיה לפני."), Toggle(!Native.IsDoubleClick(), SetSingleClick), false));
+        rows.Add(SRow(L.T("מצב מארח (תוכנה קטנה ברקע)"), L.T("מציגה כל תיקייה כווידג׳ט על שולחן העבודה: לחיצה אחת פותחת מיד ואפשר לגרור אליה קבצים. כיבוי סוגר אותה."), Toggle(st.hostMode, SetHost), false));
+        rows.Add(SRow(L.T("השתלטות על שולחן העבודה") + (st.hostMode ? "" : L.T(" (דורש מצב מארח)")), L.T("כל האייקונים בשולחן העבודה מוצגים על ידי התוכנה ומתנהגים כמו התיקיות (לחיצה אחת, ריחוף, גרירה, תפריט מותאם). האייקונים של Windows מוסתרים באופן הפיך וחוזרים מיד בכיבוי, סגירה או קריסה. למקרה חירום: ״DeskPods RESTORE desktop.bat״ בתיקיית התוכנה."),
+            Toggle(st.hostMode && st.takeover, v => { if (!st.hostMode) { sysNote = L.T("השתלטות על שולחן העבודה זמינה רק כשמצב מארח פעיל."); BuildMain(); return; } st.takeover = v; SaveSt(); }), false));
+        rows.Add(SRow(L.T("הפעלה עם Windows"), L.T("התוכנה עולה אוטומטית כשנכנסים ל-Windows (רק במצב מארח)"), Toggle(st.autostart && Fx.AutostartOn(), v => { st.autostart = v; SaveSt(); try { Fx.SetAutostart(v && st.hostMode); } catch (Exception ex) { sysNote = L.T("שגיאה: ") + ex.Message; } BuildMain(); }), false));
+        rows.Add(SRow(L.T("גודל התיקיות על שולחן העבודה"), L.T("״כמו שולחן העבודה״ מתאים את עצמו לגודל ולרווחים של האייקונים של Windows (גם אחרי Ctrl+גלגלת)."),
+            Segmented(new[] { L.T("כמו שולחן העבודה"), L.T("קטן"), L.T("בינוני"), L.T("גדול"), L.T("מותאם") }, wsSel, i => { st.widgetSize = wsKeys[i]; SaveSt(); BuildMain(); }), false));
+        if (wsSel == 4) rows.Add(SliderRow(L.T("גודל מותאם"), L.T("בפיקסלים"), 24, 160, st.widgetCustom <= 0 ? 56 : st.widgetCustom, v => v + "px", v => { st.widgetCustom = v; SaveSt(); }, false));
+        rows.Add(SRow(L.T("הצג שמות אפליקציות"), L.T("בתוך חלונית התיקייה"), Toggle(st.showNames, v => { st.showNames = v; SaveSt(); }), false));
+        rows.Add(SRow(L.T("מספר עמודות"), L.T("אוטומטי: 3 עמודות, ו-4 כשיש יותר מ-9 אפליקציות"), Segmented(new[] { L.T("אוטומטי"), "2", "3", "4", "5" }, Math.Max(0, Array.IndexOf(colOpts, st.columns)), i => { st.columns = colOpts[i]; SaveSt(); }), false));
+        rows.Add(SliderRow(L.T("גודל אייקונים בתיקייה"), null, 48, 128, Math.Max(48, Math.Min(128, st.iconSize)), v => v + "px", v => { st.iconSize = v; SaveSt(); }, false));
+        rows.Add(SRow(L.T("מיקום פתיחה"), null, Segmented(new[] { L.T("ליד העכבר"), L.T("מרכז המסך"), L.T("ליד התיקייה") }, posSel, i => { st.position = posKeys[i]; SaveSt(); }), false));
+        rows.Add(SRow(L.T("צבע הדגשה"), L.T("כפתורים, בחירה, זוהר והדגשת אייקון בעת מעבר עכבר"), Swatches(), false));
+        {
+            var wb = UI.Btn(rd, L.T("＋  תיקיית Windows חדשה"), Color.FromArgb(0x2E, 255, 255, 255), Colors.White); wb.Padding = new Thickness(18, 8, 18, 8);
+            wb.Click += (s, e) => { Ipc.NewWinFolder(); sysNote = L.T("נוצרה תיקיית Windows חדשה בשולחן העבודה (") + Store.Desktop + ")."; BuildMain(); };
+            rows.Add(SRow(L.T("תיקיות Windows רגילות"), L.T("תיקייה רגילה נפתחת בסייר הקבצים. קליק ימני עליה ← ״הפוך לתיקיית אפליקציות״ הופך אותה לתיקייה של התוכנה, ומתפריט התיקייה אפשר להחזיר אותה לתיקייה רגילה."), wb, false));
+        }
+        {
+            var ob = UI.Btn(rd, L.T("פתח בסייר"), Color.FromArgb(0x2E, 255, 255, 255), Colors.White); ob.Padding = new Thickness(18, 8, 18, 8);
+            ob.Click += (s, e) => { try { Process.Start("explorer.exe", "\"" + Store.Desktop + "\""); } catch { } };
+            rows.Add(SRow(L.T("התיקיות אמיתיות"), L.T("כל תיקיית אפליקציות היא תיקייה אמיתית בתוך ") + Store.Desktop + L.T(" עם הקבצים והקיצורים עצמם. גרירה פנימה מעבירה את הקובץ לתיקייה, ״הסר מהתיקייה״ מחזיר אותו לשולחן העבודה, ומחיקה הולכת לסל המיחזור."), ob, true));
+        }
+        if (sysNote.Length > 0) { var n = UI.Lbl(sysNote, 12.5, false, 0.7); n.Margin = new Thickness(0, 0, 0, 14); rows.Add(n); }
+        sp.Children.Add(Card(rows.ToArray()));
+
+        // ===== reset
+        {
+            var rb = UI.Btn(rd, L.T("איפוס הגדרות לברירת מחדל"), Color.FromArgb(0x40, 0xFF, 0x45, 0x3A), Colors.White); rb.Padding = new Thickness(22, 10, 22, 10);
+            rb.HorizontalAlignment = HorizontalAlignment.Center; rb.Margin = new Thickness(0, 4, 0, 10);
+            rb.Click += (s, e) =>
+            {
+                int r = Dlg.Show(this, L.T("איפוס הגדרות"), L.T("להחזיר את כל הגדרות התצוגה והאנימציה לברירת המחדל?\nהתיקיות, האפליקציות שבהן, מצב המארח וההשתלטות על שולחן העבודה לא ישתנו."), new[] { L.T("אפס"), L.T("ביטול") }, -1, 0);
+                if (r != 0) return;
+                st = Fx.ResetVisual(st); Motion.Apply(st); SaveSt(); sysNote = L.T("הגדרות התצוגה והאנימציה אופסו לברירת המחדל."); BuildSide(); BuildMain();
+            };
+            sp.Children.Add(rb);
+        }
+        // ===== clean reset / uninstall
+        {
+            var ub = UI.Btn(rd, L.T("אפס והסר"), Color.FromArgb(0x40, 0xFF, 0x45, 0x3A), Colors.White); ub.Padding = new Thickness(18, 8, 18, 8);
+            ub.Click += (s, e) =>
+            {
+                int r = Dlg.Show(this, L.T("איפוס Windows והסרה נקייה"), L.T("הפעולה תחזיר את אייקוני שולחן העבודה של Windows, תחזיר את מצב הלחיצה המקורי (כפולה / אחת), תסיר את ההפעלה האוטומטית ותסגור את DeskPods.\nשום קובץ או תיקייה לא יימחקו, והתיקיות שלך יישארו בשולחן העבודה.\nלהמשיך?"), new[] { L.T("אפס והסר"), L.T("ביטול") }, -1, 0);
+                if (r != 0) return;
+                try { Process.Start(new ProcessStartInfo(Store.Exe, "--uninstall") { UseShellExecute = false }); }
+                catch (Exception ex) { sysNote = L.T("שגיאה: ") + ex.Message; BuildMain(); return; }
+                var qt = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) }; qt.Tick += (s2, e2) => Environment.Exit(0); qt.Start();
+            };
+            sp.Children.Add(Card(SRow(L.T("איפוס Windows והסרה נקייה"), L.T("מחזיר את אייקוני שולחן העבודה ואת מצב הלחיצה של Windows, מסיר את ההפעלה האוטומטית ועוצר את התוכנה. שום קובץ או תיקייה לא נמחקים."), ub, true)));
+        }
+        }
+
+        var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = sp };
+        paneScroll = sv;
+        double keep = settingsScroll[settingsPage];
+        if (keep > 0) sv.Loaded += (s, e) => sv.ScrollToVerticalOffset(keep);
+        var slide = new TranslateTransform(0, 0); sp.RenderTransform = slide;
+        paneBorder = new Border { Child = sv };
+        Grid.SetColumn(paneBorder, 1); outer.Children.Add(paneBorder);
+        mainHost.Child = outer;
+        if (animate)
+        {
+            Motion.From(paneBorder, UIElement.OpacityProperty, 0, 1, 220, Motion.Out);
+            Motion.From(slide, TranslateTransform.YProperty, 14, 0, 300, Motion.Out);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- clean reset / uninstall (never deletes files or folders)
+static class Uninstall
+{
+    public static readonly string[] LangKeys = {
+        "איפוס Windows והסרה נקייה",
+        "מחזיר את אייקוני שולחן העבודה ואת מצב הלחיצה של Windows, מסיר את ההפעלה האוטומטית ועוצר את התוכנה. שום קובץ או תיקייה לא נמחקים.",
+        "אפס והסר",
+        "הפעולה תחזיר את אייקוני שולחן העבודה של Windows, תחזיר את מצב הלחיצה המקורי (כפולה / אחת), תסיר את ההפעלה האוטומטית ותסגור את DeskPods.\nשום קובץ או תיקייה לא יימחקו, והתיקיות שלך יישארו בשולחן העבודה.\nלהמשיך?",
+        "Windows אופס: אייקוני שולחן העבודה חזרו, מצב הלחיצה שוחזר וההפעלה האוטומטית הוסרה. שום קובץ לא נמחק. אפשר למחוק את תיקיית DeskPods ידנית.",
+        "טיפ להתחלה: צור את התיקייה הראשונה שלך והפעל את ״מצב מארח״ כדי שהתיקיות יופיעו על שולחן העבודה." };
+    // --uninstall [--quiet]: desktop icons back (HideIcons=0), original click mode back, Run\DeskPods removed, host + guard stopped
+    public static int Run(bool quiet)
+    {
+        try { Take.MarkCleanExit(); } catch { }                                   // the guard must not restart the host
+        try
+        {
+            var s = Store.LoadSettings();
+            if (s.origDoubleClick >= 0) { Native.SetDoubleClick(s.origDoubleClick == 1); s.origDoubleClick = -1; Store.SaveSettings(s); }
+        }
+        catch { }
+        try { Store.SetHostMode(false); } catch { }                                // folder shortcuts back to the Desktop, Run key removed, host stopped (it restores the icons on exit)
+        for (int i = 0; i < 40 && Take.GuardAlive(); i++) Thread.Sleep(100);        // the guard restores the icons and exits by itself
+        try { if (Take.Applied) { Take.Restore(); if (Take.Applied) Take.Force(); } } catch { }
+        try { Fx.SetAutostart(false); } catch { }
+        if (!quiet)
+        {
+            try { MessageBox.Show(L.T("Windows אופס: אייקוני שולחן העבודה חזרו, מצב הלחיצה שוחזר וההפעלה האוטומטית הוסרה. שום קובץ לא נמחק. אפשר למחוק את תיקיית DeskPods ידנית."), "DeskPods", MessageBoxButton.OK, MessageBoxImage.Information, MessageBoxResult.OK, L.IsRtl ? MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign : MessageBoxOptions.None); } catch { }
+        }
+        return 0;
+    }
+}
+
+// ---------------------------------------------------------------- entry
+static class Program
+{
+    [STAThread]
+    static int Main(string[] a)
+    {
+        Perf.Init(a); Perf.Mark("main");
+        if (a.Length >= 2 && a[0] == "--regen") { var f = Store.Load(a[1]); if (f == null) return 1; Store.Regenerate(f); return 0; }
+        if (a.Length >= 1 && a[0] == "--migrate") { bool ch = RealFolders.SyncAll(); RealFolders.WriteLog(); return ch ? 0 : 2; }
+        if (a.Length >= 2 && a[0] == "--make-manager-icon") { Gfx.WriteIco(a[1], s => Gfx.RenderManagerIcon(s)); return 0; }
+
+        if (a.Length >= 1 && a[0] == "--selftest") return SelfTest.Run(a);
+        if (a.Length >= 1 && a[0] == "--restore-desktop") { Take.Force(); return 0; }
+        if (a.Length >= 1 && a[0] == "--uninstall") return Uninstall.Run(a.Contains("--quiet"));
+        if (a.Length >= 2 && a[0] == "--guard") { Take.Guard(a[1]); return 0; }
+        if (!(a.Length >= 1 && a[0] == "--host")) Take.Watchdog();
+        if (a.Length >= 2 && a[0] == "--sethost") { Store.SetHostMode(a[1] == "on"); return 0; }
+        if (a.Length >= 1 && a[0] == "--host")
+        {
+            bool created;
+            var m = new Mutex(true, "Local\\DeskPodsHost", out created);
+            if (!created) return 0;
+            try { File.WriteAllText(System.IO.Path.Combine(Store.Dir, "host.pid"), Process.GetCurrentProcess().Id.ToString()); } catch { }
+            Take.ClearExitMarker();
+            var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            Crash.Install(app);
+            var host = new HostApp(app);
+            var quit = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\DeskPodsHostQuit");
+            ThreadPool.RegisterWaitForSingleObject(quit, (o, to) => app.Dispatcher.BeginInvoke(new Action(() => app.Shutdown())), null, -1, true);
+            host.Start();
+            app.Run();
+            Environment.Exit(0); return 0;
+        }
+        if (a.Length >= 1 && a[0].StartsWith("--ui"))
+        {
+            var tapp = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            string mode = a[0];
+            tapp.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                var killer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(a.Length > 1 ? double.Parse(a[1]) : 12) }; killer.Tick += (s, e) => Environment.Exit(0); killer.Start();
+                if (mode == "--uimenu")
+                {
+                    var l = new List<MItem>();
+                    l.Add(new MItem(L.T("פתח"), "\uE8A7", null)); l.Add(new MItem(L.T("הפעל כמנהל"), "\uE7EF", null)); l.Add(MItem.Separator());
+                    l.Add(new MItem(L.T("שנה שם"), "\uE8AC", null)); l.Add(new MItem(L.T("שנה סמל"), "\uE91B", null)); l.Add(new MItem(L.T("פתח מיקום קובץ"), "\uE838", null));
+                    var mv = new MItem(L.T("העבר לתיקייה"), "\uE8DE", null) { Sub = new List<MItem> { new MItem(L.T("אפליקציות"), "\uE8B7", null), new MItem(L.T("משחקים"), "\uE8B7", null), new MItem(L.T("עבודה"), "\uE8B7", null) } };
+                    l.Add(mv); l.Add(new MItem(L.T("הוצא לשולחן העבודה"), "\uE7F4", null)); l.Add(MItem.Separator());
+                    l.Add(new MItem(L.T("הסר מהתיקייה"), "\uE74D", null) { Danger = true });
+                    var mw = MenuWindow.Open(l, () => Environment.Exit(0)); if (a.Length > 2 && a[2] == "sub") mw.OpenFirstSub();
+                }
+                else if (mode == "--uidlg") { Dlg.Show(null, L.T("מחיקת תיקייה"), L.T("למחוק את התיקייה \"אפליקציות\"?\nהאייקון שלה בשולחן העבודה יימחק. האפליקציות עצמן לא יושפעו."), new[] { L.T("מחק"), L.T("ביטול") }, -1, 0); Environment.Exit(0); }
+                else
+                {
+                    var f = Store.LoadAll().FirstOrDefault(); var g = new DragGhost(f != null && f.apps.Count > 0 ? IconCache.ForApp(f.apps[0]) : null, 96);
+                    g.Begin(); g.SetEffect(DragDropEffects.Copy);
+                }
+            }));
+            tapp.Run(); return 0;
+        }
+        if (a.Length >= 2 && a[0] == "--folder")
+        {
+            var cfg = Store.Load(a[1]); if (cfg == null) return 1;
+            var extra = a.Skip(2).Where(x => x != "--bench").ToList();
+            var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            if (extra.Count > 0)
+            {   // files dropped onto the desktop shortcut
+                var added = Items.AddPaths(cfg, extra);
+                if (added.Count > 0) { try { Store.Regenerate(cfg); } catch { } }
+                string msg = added.Count > 0 ? (L.T("נוספו ") + added.Count + L.T(" פריטים ל\"") + cfg.name + "\"") : L.T("הפריט כבר נמצא בתיקייה");
+                new ToastWindow(msg).Show();
+                app.Run();
+                Environment.Exit(0); return 0;
+            }
+            bool created;
+            var m = new Mutex(true, "Local\\DeskPods_" + a[1], out created);
+            if (!created) return 0;
+            var w = new FolderWindow(cfg, false); Perf.Mark("window");
+            w.ContentRendered += (s, e) => { Perf.Mark("firstframe"); Perf.Flush(); };
+            w.Present();
+            app.Run();
+            Environment.Exit(0); return 0;
+        }
+        else
+        {
+            if (Ipc.EnsureHostAndSignal()) return 0;
+            bool created;
+            var m = new Mutex(true, "Local\\DeskPodsManager", out created);
+            if (!created) { Ipc.SignalExisting(); return 0; }
+            var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+            var mw = new ManagerWindow(a.Length >= 1 && a[0] == "--settings");
+            Ipc.ListenManager(mw);
+            app.Run(mw);
+            Environment.Exit(0); return 0;
+        }
+    }
+}

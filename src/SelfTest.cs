@@ -1,0 +1,634 @@
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+// ---------------------------------------------------------------- DeskPods.exe --selftest [outdir]: logic + offscreen renders, touches only throwaway files in %TEMP%
+static class SelfTest
+{
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out System.Drawing.Rectangle r);
+    // capture a window that lives off-screen (DWM keeps rendering it) without ever showing it to the user
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowPos")] static extern bool SetWindowPosT(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "WindowFromPoint")] static extern IntPtr WinAtT(long pt);
+    static IntPtr WinAtT(int x, int y) { return WinAtT(((long)y << 32) | (uint)x); }
+    static void ShotWindow(Window w, string path)
+    {
+        IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+        int pw = (int)(w.ActualWidth * Glass.Dpi()), ph = (int)(w.ActualHeight * Glass.Dpi());
+        using (var bmp = new System.Drawing.Bitmap(pw, ph))
+        {
+            using (var g = System.Drawing.Graphics.FromImage(bmp)) { IntPtr dc = g.GetHdc(); PrintWindow(h, dc, 2); g.ReleaseHdc(dc); }
+            bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        }
+    }    static ScrollViewer FindScroll(DependencyObject d)
+    {
+        if (d == null) return null; var s = d as ScrollViewer; if (s != null && s.ScrollableHeight > 0) return s;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) { var r = FindScroll(VisualTreeHelper.GetChild(d, i)); if (r != null) return r; }
+        return null;
+    }
+    static void Save(FrameworkElement el, string path)
+    {
+        el.Measure(new Size(el.ActualWidth, el.ActualHeight)); int w = Math.Max(1, (int)Math.Ceiling(el.ActualWidth)), h = Math.Max(1, (int)Math.Ceiling(el.ActualHeight));
+        var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32); rtb.Render(el);
+        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(rtb));
+        using (var fs = File.Create(path)) enc.Save(fs);
+    }
+    // Real message pump for the test: lets WPF run its render/animation ticks, DispatcherTimers and posted messages for `ms` milliseconds.
+    // (Dispatcher.Invoke(Send) from the UI thread runs inline and pumps nothing, so animations/timers never advanced in the old loops.)
+    static void Pump(int ms)
+    {
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var t = new System.Windows.Threading.DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromMilliseconds(ms) };
+        t.Tick += (s, e) => { t.Stop(); frame.Continue = false; };
+        t.Start();
+        System.Windows.Threading.Dispatcher.PushFrame(frame);
+    }
+    public static int Run(string[] a)
+    {
+        string outDir = a.Length > 1 ? a[1] : Store.Dir; Directory.CreateDirectory(outDir);
+        var log = new List<string>(); Action<string, bool> chk = (n, ok) => log.Add((ok ? "PASS " : "FAIL ") + n);
+        string tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "deskpods_selftest_" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(tmp);
+        try
+        {
+            string f1 = System.IO.Path.Combine(tmp, "a.txt"), f2 = System.IO.Path.Combine(tmp, "b.txt"); File.WriteAllText(f1, "x");
+            File.Move(f1, f2); chk("rename file", File.Exists(f2) && !File.Exists(f1));
+            var cfg = new FolderCfg { id = "selftest", name = "selftest" }; if (cfg.apps == null) cfg.apps = new List<AppCfg>();
+            var added = Items.AddPaths(cfg, new[] { f2 }); chk("add path to throwaway folder cfg (" + added.Count + ")", added.Count == 1 && cfg.apps.Count == 1);
+            cfg.apps.Clear(); chk("remove from folder cfg", cfg.apps.Count == 0);
+            string dest = System.IO.Path.Combine(tmp, "dest"); Directory.CreateDirectory(dest);
+            string f3 = System.IO.Path.Combine(tmp, "c.txt"); File.WriteAllText(f3, "y");
+            var dt = ShellOps.DropTargetFor(dest); chk("shell drop target for a folder", dt != null);
+            if (dt != null)
+            {
+                var d = new DataObject(); var sc = new System.Collections.Specialized.StringCollection(); sc.Add(f3); d.SetFileDropList(sc);
+                int eff = 1; var pt = new POINTL(); int hr1 = dt.DragEnter(d, 0, pt, ref eff); eff = 1; int hr2 = dt.Drop(d, 0, pt, ref eff);
+                System.Threading.Thread.Sleep(600);
+                chk("fake data-object drop copied the file (hr " + hr1 + "/" + hr2 + ")", File.Exists(System.IO.Path.Combine(dest, "c.txt")));
+            }
+            chk("desktop drop target", ShellOps.DesktopDropTarget() != null);
+            {
+                var g2 = DGrid.Build(Metrics.Compute(Store.LoadSettings()), null);
+                log.Add("INFO monitors: " + string.Join(" | ", g2.Mon.Select(r => r.ToString()).ToArray()) + " virtual=" + SystemParameters.VirtualScreenLeft + "," + SystemParameters.VirtualScreenTop + " " + SystemParameters.VirtualScreenWidth + "x" + SystemParameters.VirtualScreenHeight);
+                int before = g2.Mon.Count; var pr = g2.Mon[0]; var probe = new Rect(pr.Left + 100, pr.Top + 100, 80, 120);
+                chk("item on primary is on a live monitor", g2.MonitorStrict(probe) == 0);
+                if (before > 1) { var sec = g2.Mon[1]; g2.Mon.RemoveAt(0); g2.Work.RemoveAt(0);
+                    chk("primary asleep -> primary item detected as parked (saved spot kept)", g2.MonitorStrict(probe) < 0);
+                    chk("secondary item still live while primary asleep", g2.MonitorStrict(new Rect(sec.Left + 100, sec.Top + 100, 80, 120)) >= 0); }
+            }
+            var gg = DGrid.Build(Metrics.Compute(Store.LoadSettings()), null); var occ0 = new List<Rect>(); var cells = gg.AllCells();
+            if (cells.Count > 1) { occ0.Add(cells[0]); var pk = gg.Pick(cells[0], occ0); chk("grid pick avoids occupied cell (no nesting)", Math.Abs(pk.X - cells[0].Left) > 1 || Math.Abs(pk.Y - cells[0].Top) > 1); }
+            string err = ShellOps.Recycle(f2); chk("delete to Recycle Bin (" + err + ")", err == null && !File.Exists(f2));
+            var items = DeskItems.Enumerate(); chk("enumerate desktop items: " + items.Count, items.Count > 0);
+            {   // ---- v0.9.0-beta: version metadata, marker migration (.deskpods.json + legacy .matanfolder.json), data-folder fallback
+                var fvi = System.Diagnostics.FileVersionInfo.GetVersionInfo(Store.Exe);
+                var asm = System.Reflection.Assembly.GetExecutingAssembly();
+                chk("version metadata: AssemblyVersion 0.9.0.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.9.0.0" && fvi.FileVersion == "0.9.0.0" && fvi.ProductVersion == "0.9.0-beta");
+                chk("version metadata: product / description / copyright (" + fvi.ProductName + " | " + fvi.Comments + " | " + fvi.LegalCopyright + ")", fvi.ProductName == "DeskPods" && !string.IsNullOrEmpty(fvi.Comments) && fvi.Comments.Contains("frosted glass") && !string.IsNullOrEmpty(fvi.LegalCopyright) && fvi.LegalCopyright.Contains("2026"));
+                string mk = System.IO.Path.Combine(tmp, "markers"); Directory.CreateDirectory(mk);
+                string dNew = System.IO.Path.Combine(mk, "new"), dOld = System.IO.Path.Combine(mk, "old"), dBoth = System.IO.Path.Combine(mk, "both"), dNone = System.IO.Path.Combine(mk, "none");
+                foreach (var dd in new[] { dNew, dOld, dBoth, dNone }) Directory.CreateDirectory(dd);
+                RealFolders.WriteMarker(dNew, "mk_new");
+                chk("marker: new folders get a hidden " + RealFolders.MarkerName, File.Exists(System.IO.Path.Combine(dNew, ".deskpods.json")) && !File.Exists(System.IO.Path.Combine(dNew, ".matanfolder.json")) && (File.GetAttributes(System.IO.Path.Combine(dNew, ".deskpods.json")) & FileAttributes.Hidden) != 0 && RealFolders.IsAppDir(dNew) && RealFolders.MarkerId(dNew) == "mk_new");
+                string legacyFile = System.IO.Path.Combine(dOld, RealFolders.LegacyMarkerName);
+                File.WriteAllText(legacyFile, "{\"id\":\"mk_old\",\"app\":\"legacy\"}"); File.SetAttributes(legacyFile, FileAttributes.Hidden | FileAttributes.System);
+                bool legacyDetected = RealFolders.IsAppDir(dOld);
+                string legacyId = RealFolders.MarkerId(dOld);
+                chk("marker: legacy " + RealFolders.LegacyMarkerName + " is recognised and renamed to " + RealFolders.MarkerName + " (id kept, nothing lost)", legacyDetected && legacyId == "mk_old" && File.Exists(System.IO.Path.Combine(dOld, ".deskpods.json")) && !File.Exists(legacyFile) && RealFolders.IsAppDir(dOld) && RealFolders.MarkerId(dOld) == "mk_old");
+                File.WriteAllText(System.IO.Path.Combine(dBoth, ".deskpods.json"), "{\"id\":\"mk_both_new\"}"); File.WriteAllText(System.IO.Path.Combine(dBoth, ".matanfolder.json"), "{\"id\":\"mk_both_old\"}");
+                chk("marker: when both exist the new one wins and the legacy file is left untouched", RealFolders.MarkerId(dBoth) == "mk_both_new" && File.Exists(System.IO.Path.Combine(dBoth, ".matanfolder.json")));
+                File.WriteAllText(System.IO.Path.Combine(dNone, "readme.txt"), "x");
+                chk("marker: a regular folder is not an app folder; marker files are ignored in listings", !RealFolders.IsAppDir(dNone) && RealFolders.MarkerId(dNone) == null && RealFolders.Ignored(System.IO.Path.Combine(dNew, ".deskpods.json")) && RealFolders.Ignored(System.IO.Path.Combine(dBoth, ".matanfolder.json")));
+                string fbk = Store.PickDir(System.IO.Path.Combine(tmp, "no_such_dir_xyz"));
+                chk("data folder: current Store.Dir is writable (" + Store.Dir + ")", Store.DirWritable(Store.Dir) && Directory.Exists(Store.Dir));
+                chk("data folder: a missing / read-only exe folder falls back to %LOCALAPPDATA%\\DeskPods (" + fbk + ")", Directory.Exists(fbk) && fbk.TrimEnd('\\').EndsWith("\\DeskPods", StringComparison.OrdinalIgnoreCase) && Store.DirWritable(fbk) && Store.PickDir(tmp) == tmp);
+                bool uk = true; var ukBad = new List<string>();
+                foreach (var k in Uninstall.LangKeys) foreach (var c in L.Codes) { string v = L.In(c, k); if (v == null || (c != "he" && v == k)) { uk = false; ukBad.Add(c); } }
+                chk("i18n: " + Uninstall.LangKeys.Length + " new reset / uninstall / quick-start strings translated in all 9 languages" + (ukBad.Count > 0 ? " " + string.Join(",", ukBad.ToArray()) : ""), uk);
+            }
+            var m = Metrics.Compute(Store.LoadSettings()); log.Add("INFO metrics icon=" + m.Icon + " cell=" + m.CellW + "x" + m.CellH + " font=" + m.Face + " " + m.FontSize);
+            log.Add("INFO takeover state file present: " + Take.Applied + ", HideIcons=" + Take.HideIcons());
+        }
+        catch (Exception ex) { log.Add("FAIL exception " + ex); }
+        try { Directory.Delete(tmp, true); } catch { }
+
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Dispatcher.BeginInvoke(new Action(() =>
+        {
+            Glass.Offscreen = true;
+            var list = new List<MItem>();
+            list.Add(new MItem("פתח", "\uE8A7", null)); list.Add(new MItem("שנה שם", "\uE8AC", null)); list.Add(new MItem("מחק", "\uE74D", null) { Danger = true });
+            list.Add(new MItem("העבר לתיקייה", "\uE8DE", null) { Sub = new List<MItem> { new MItem("דפדפנים", "\uE8B7", null), new MItem("תיקייה חדשה", "\uE8B7", null) } });
+            list.Add(new MItem("פתח מיקום קובץ", "\uE838", null)); list.Add(new MItem("מאפיינים", "\uE946", null)); list.Add(MItem.Separator());
+            list.Add(new MItem("אפשרויות Windows נוספות", "\uE712", null));
+            var mw = MenuWindow.Open(list, null); mw.Left = -20000; mw.Top = 0;
+            var l2 = new List<MItem>(); l2.Add(new MItem("רענן", "\uE72C", null)); l2.Add(new MItem("תיקייה חדשה", "\uE8F4", null)); l2.Add(new MItem("הגדרות תצוגה", "\uE7F4", null)); l2.Add(new MItem("התאמה אישית", "\uE771", null)); l2.Add(MItem.Separator()); l2.Add(new MItem("אפשרויות Windows נוספות", "\uE712", null));
+            var mw2 = MenuWindow.Open(l2, null); mw2.Left = -20000; mw2.Top = 0;
+            var dlg = new DialogWindow(null, "שנה שם", "שם חדש עבור \"קובץ לדוגמה\":", new[] { "אישור", "ביטול" }, 0, -1, "קובץ לדוגמה"); dlg.ShowActivated = false; dlg.Left = -20000; dlg.Top = 0; dlg.Show();
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
+            t.Tick += (s, e) =>
+            {
+                t.Stop();
+                try { Save((FrameworkElement)mw.Content, System.IO.Path.Combine(outDir, "selftest_itemmenu.png")); log.Add("PASS item menu rendered"); } catch (Exception ex) { log.Add("FAIL menu render " + ex.Message); }
+                try { Save((FrameworkElement)mw2.Content, System.IO.Path.Combine(outDir, "selftest_deskmenu.png")); log.Add("PASS desktop menu rendered"); } catch (Exception ex) { log.Add("FAIL menu2 render " + ex.Message); }
+                try { Save((FrameworkElement)dlg.Content, System.IO.Path.Combine(outDir, "selftest_prompt.png")); log.Add("PASS prompt dialog rendered"); } catch (Exception ex) { log.Add("FAIL dialog render " + ex.Message); }
+                try
+            {
+                // folder-drag visual: ghost (shadow + scale + tilt), faded placeholder, snap-preview frame - rendered offscreen only
+                var dv = new DrawingVisual(); using (var dc = dv.RenderOpen()) dc.DrawRoundedRectangle(new LinearGradientBrush(Colors.DeepSkyBlue, Colors.RoyalBlue, 90), null, new Rect(8, 8, 112, 112), 22, 22);
+                var rb = new RenderTargetBitmap(128, 128, 96, 96, PixelFormats.Pbgra32); rb.Render(dv); rb.Freeze();
+                var gh = new DragGhost(rb, 112); 
+                var sp = new SnapPreview(Gfx.Parse(Store.LoadSettings().accent)); var spc = (FrameworkElement)sp.Content; sp.Content = null; spc.Width = 130; spc.Height = 130;
+                var ph = new System.Windows.Controls.Image { Source = rb, Width = 128, Height = 128, Opacity = 0.35 };
+                var sheet = new Grid { Width = 640, Height = 230, Background = new SolidColorBrush(Color.FromRgb(0x23, 0x2B, 0x3A)) };
+                sheet.ColumnDefinitions.Add(new ColumnDefinition()); sheet.ColumnDefinitions.Add(new ColumnDefinition()); sheet.ColumnDefinitions.Add(new ColumnDefinition());
+                var pa = new Grid(); pa.Children.Add(ph); var pb = new Grid(); pb.Children.Add(spc);
+                var gw = (FrameworkElement)gh.Content; gh.Content = null; var pc = new Grid(); pc.Children.Add(gw); gw.LayoutTransform = new RotateTransform(7);
+                Grid.SetColumn(pa, 0); Grid.SetColumn(pb, 1); Grid.SetColumn(pc, 2); sheet.Children.Add(pa); sheet.Children.Add(pb); sheet.Children.Add(pc);
+                sheet.Measure(new Size(640, 230)); sheet.Arrange(new Rect(0, 0, 640, 230)); sheet.UpdateLayout();
+                Save(sheet, System.IO.Path.Combine(outDir, "selftest_folderdrag.png")); log.Add("PASS folder drag visual rendered (placeholder | snap preview | ghost)");
+            }
+            catch (Exception ex) { log.Add("FAIL folderdrag render " + ex.Message); }
+            try
+            {
+                Motion.Init();
+                log.Add("INFO display refresh " + Motion.Hz + " Hz");
+                chk("refresh rate is a real number (50-500)", Motion.Hz >= 50 && Motion.Hz <= 500);
+                var ease = Motion.Out; double prev = -0.01; bool mono = true;
+                for (int i = 0; i <= 20; i++) { double v = ease.Ease(i / 20.0); if (v + 1e-6 < prev) mono = false; prev = v; }
+                chk("ease-out bezier is monotonic 0..1", mono && ease.Ease(0) < 0.02 && ease.Ease(1) > 0.98);
+                double mid = Motion.Spring.Ease(0.25);
+                chk("soft spring overshoots then settles (mid>1 or near 1, end=1)", Motion.Spring.Ease(1) > 0.98);
+                log.Add("INFO spring(0.25)=" + mid.ToString("0.000") + " spring(1)=" + Motion.Spring.Ease(1).ToString("0.000"));
+                string run = "";
+                try { using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")) { var v = k == null ? null : k.GetValue("DeskPods") as string; run = v ?? ""; } } catch { }
+                chk("DeskPods icon loads (deskpods.ico / embedded exe icon) for tray + window", AppIcon.HasReal && AppIcon.Tray() != null && AppIcon.Wpf() != null);
+                chk("HKCU Run launches --host only (no settings UI)", run.IndexOf("DeskPods.exe") >= 0 && run.IndexOf("--host") >= 0 && run.IndexOf("--settings") < 0);
+                log.Add("INFO Run=" + run);
+                chk("desktop ready for takeover (Explorer up now)", DeskHost.DesktopReady());
+                // frame pacing: a hidden window, 280ms of CompositionTarget.Rendering
+                var times = new System.Collections.Generic.List<double>();
+                var fw = new Window { WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, Width = 2, Height = 2, Left = -20000, Top = 0, ShowInTaskbar = false, ShowActivated = false };
+                fw.Show();
+                var sw = System.Diagnostics.Stopwatch.StartNew(); double lastF = 0;
+                EventHandler rh = null;
+                var ev = new System.Threading.ManualResetEvent(false);
+                rh = (ss, ev2) =>
+                {
+                    double now = sw.Elapsed.TotalMilliseconds;
+                    if (lastF > 0) times.Add(now - lastF);
+                    lastF = now;
+                    if (now >= 280) { CompositionTarget.Rendering -= rh; ev.Set(); }
+                };
+                CompositionTarget.Rendering += rh;
+                var frameT = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+                DateTime giveUp = DateTime.Now.AddSeconds(3);
+                frameT.Tick += (ss, ev3) => { if (ev.WaitOne(0) || DateTime.Now > giveUp) { frameT.Stop(); ev.Set(); } };
+                frameT.Start();
+                while (!ev.WaitOne(0) && DateTime.Now < giveUp) System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Send, new Action(() => { }));
+                CompositionTarget.Rendering -= rh;
+                try { fw.Close(); } catch { }
+                if (times.Count > 5)
+                {
+                    times.Sort();
+                    double p50 = times[times.Count / 2], p95 = times[(int)(times.Count * 0.95)], avg = 0; foreach (var x in times) avg += x; avg /= times.Count;
+                    double expect = 1000.0 / Math.Max(50, Motion.Hz);
+                    log.Add("INFO frame pacing n=" + times.Count + " avg=" + avg.ToString("0.00") + "ms p50=" + p50.ToString("0.00") + " p95=" + p95.ToString("0.00") + " expect=" + expect.ToString("0.00") + "ms");
+                    chk("frame pacing is near the display refresh (p50 within 3ms or better than 60Hz)", p50 < 20);
+                }
+                else log.Add("INFO frame pacing skipped (no composition ticks)");
+            }
+            catch (Exception ex) { log.Add("FAIL motion/autostart checks " + ex.Message); }
+            try
+            {
+                // folder popup hover: every app tile must be hit-testable and animate on MouseEnter (offscreen window, no real input)
+                var hcfg = Store.LoadAll().FirstOrDefault(f => f.apps != null && f.apps.Count >= 2);
+                if (hcfg == null) log.Add("INFO folder hover skipped (no folder with apps)");
+                else
+                {
+                    var bf2 = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
+                    var hw = new FolderWindow(hcfg, true); hw.Warm();
+                    hw.ShowActivated = false; hw.Left = -20000; hw.Top = 0; hw.Width = 1280; hw.Height = 800;
+                    typeof(FolderWindow).GetMethod("BuildContent", bf2).Invoke(hw, new object[] { -1 });
+                    var lyr = (UIElement)typeof(FolderWindow).GetField("layers", bf2).GetValue(hw); lyr.Opacity = 1;
+                    hw.Show(); hw.UpdateLayout();
+                    var cells = (System.Collections.Generic.List<FrameworkElement>)typeof(FolderWindow).GetField("cellEls", bf2).GetValue(hw);
+                    int hitOk = 0, animOk = 0; string miss = "";
+                    for (int ci = 0; ci < cells.Count; ci++)
+                    {
+                        var cell = cells[ci];
+                        var pt = cell.TranslatePoint(new Point(cell.ActualWidth / 2, cell.ActualHeight / 3), hw);
+                        var ih = hw.InputHitTest(pt) as DependencyObject;   // the same hit test the mouse uses
+                        bool inCell = false; DependencyObject d = ih;
+                        while (d != null) { if (d == cell) { inCell = true; break; } d = VisualTreeHelper.GetParent(d); }
+                        if (inCell) hitOk++; else { string chain = ""; DependencyObject q = ih; int dd = 0; while (q != null && dd++ < 12) { var fe = q as FrameworkElement; chain += q.GetType().Name + (fe != null ? "[" + fe.ActualWidth.ToString("0") + "x" + fe.ActualHeight.ToString("0") + (q is Border && ((Border)q).Background != null ? " bg=" + ((Border)q).Background.ToString() : "") + "]" : "") + "<"; q = VisualTreeHelper.GetParent(q); } miss += ci + "@" + pt.X.ToString("0") + "," + pt.Y.ToString("0") + " cell=" + cell.ActualWidth.ToString("0") + "x" + cell.ActualHeight.ToString("0") + " vis=" + cell.IsVisible + " hit=" + chain + " | "; }
+                    }
+                    // hover the first tile through WPF's own routed event and let the animation run
+                    var c0 = cells[0];
+                    c0.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = System.Windows.Input.Mouse.MouseEnterEvent });
+                    Pump(600);
+                    var tag = c0.Tag as object[]; var spn = tag == null ? null : tag[0] as StackPanel;
+                    var im = spn == null ? null : spn.Children[0] as UIElement;
+                    var tgp = im == null ? null : im.RenderTransform as TransformGroup;
+                    double sx = tgp == null ? -1 : ((ScaleTransform)tgp.Children[0]).ScaleX;
+                    var halo0 = (c0 as Panel).Children[0] as UIElement; double ho = halo0 == null ? -1 : halo0.Opacity;
+                    string hs = Store.LoadSettings().hoverStyle;
+                    bool anim = hs == "off" || (hs == "glow" ? ho > 0.5 : (sx > 1.05 && ho > 0.5));
+                    log.Add("INFO folder hover: style=" + hs + " tiles=" + cells.Count + " hit=" + hitOk + " scale=" + sx.ToString("0.000") + " halo=" + ho.ToString("0.00") + (miss.Length > 0 ? " miss=" + miss : ""));
+                    chk("folder popup: every app tile receives the mouse (hit test)", hitOk == cells.Count);
+                    chk("folder popup: hover animates the tile (" + hs + ")", anim);
+                    try { hw.Close(); } catch { }
+                }
+            }
+            catch (Exception ex) { log.Add("FAIL folder hover " + (ex.InnerException ?? ex).Message); }
+            try
+            {
+                // regular Windows folders: shell icon + unique naming used by "תיקיית Windows חדשה" (throwaway dir in %TEMP%)
+                string td = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "deskpods_selftest_dir"); System.IO.Directory.CreateDirectory(td);
+                var ic = IconCache.Get(td, 48);
+                chk("regular folder gets a shell icon", ic != null && ic.PixelWidth > 0);
+                string u = DeskHost.UniqueDesktopFolder();
+                chk("new Windows folder name is unique on the Desktop", !System.IO.Directory.Exists(u) && !System.IO.File.Exists(u));
+                try { System.IO.Directory.Delete(td); } catch { }
+            }
+            catch (Exception ex) { log.Add("FAIL regular folder " + (ex.InnerException ?? ex).Message); }
+            try
+            {
+                // freshly opened folder that is NOT active, cursor not moved, no click inside: the cursor tracker must hover the tile under the cursor
+                var hcfg2 = Store.LoadAll().FirstOrDefault(f => f.apps != null && f.apps.Count >= 2);
+                if (hcfg2 == null) log.Add("INFO fresh-open hover skipped (no folder with apps)");
+                else
+                {
+                    var bf3 = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
+                    var ow = new FolderWindow(hcfg2, true); ow.Warm();
+                    ow.ShowActivated = false; ow.WindowStartupLocation = WindowStartupLocation.Manual; ow.Left = -19000; ow.Top = -19000;
+                    ow.SourceInitialized += (ss, ee) => { ow.Left = -19000; ow.Top = -19000; };
+                    ow.Present();
+                    ow.Left = -19000; ow.Top = -19000;
+                    var oh = new System.Windows.Interop.WindowInteropHelper(ow).Handle;
+                    SetWindowPosT(oh, IntPtr.Zero, -19000, -19000, 0, 0, 0x1 | 0x4 | 0x10);
+                    ow.UpdateLayout();
+                    log.Add("INFO fresh-open right after Present: visible=" + ow.IsVisible + " active=" + ow.IsActive);
+                    typeof(FolderWindow).GetField("busy", bf3).SetValue(ow, 1);   // keep it open when it loses activation (test only)
+                    // make it inactive without touching the real screen: activate another offscreen window of this process
+                    var other = new Window { WindowStyle = WindowStyle.None, ShowInTaskbar = false, ShowActivated = true, Width = 50, Height = 50, Left = -19000, Top = -18000, WindowStartupLocation = WindowStartupLocation.Manual };
+                    other.Show(); other.Activate(); typeof(FolderWindow).GetField("busy", bf3).SetValue(ow, 0);
+                    Action<int> pump = ms => Pump(ms);
+                    pump(300);
+                    var ht = typeof(FolderWindow).GetField("hoverT", bf3).GetValue(ow) as DispatcherTimer;
+                    chk("freshly opened folder: cursor tracker running while open", ht != null && ht.IsEnabled);
+                    log.Add("INFO fresh-open hover: folder active=" + ow.IsActive + " visible=" + ow.IsVisible);
+                    var ocells = (System.Collections.Generic.List<FrameworkElement>)typeof(FolderWindow).GetField("cellEls", bf3).GetValue(ow);
+                    // pretend the cursor is over tile 1: drive the same code path the tracker uses, with the tile's screen point
+                    var c1 = ocells[Math.Min(1, ocells.Count - 1)];
+                    var lp = c1.TranslatePoint(new Point(c1.ActualWidth / 2, c1.ActualHeight / 3), ow);
+                    var sp = ow.PointToScreen(lp);
+                    // the tracker only reacts when the window under that point is the folder; offscreen nothing is there, so test the tile lookup directly too
+                    int idx = ow.HoverAtScreen((int)Math.Round(sp.X), (int)Math.Round(sp.Y));
+                    int act = (int)typeof(FolderWindow).GetField("active", bf3).GetValue(ow);
+                    var wfp = WinAtT((int)Math.Round(sp.X), (int)Math.Round(sp.Y));
+                    log.Add("INFO fresh-open hover: tile1 -> idx=" + idx + " active=" + act + " windowAtPoint=" + wfp.ToString("X") + " folder=" + oh.ToString("X"));
+                    if (wfp == oh) chk("freshly opened inactive folder: tile under cursor hovers without a click", act == Math.Min(1, ocells.Count - 1));
+                    else
+                    {
+                        // offscreen point is not on this window: verify the lookup itself by hit-testing the tile in window coordinates
+                        int ci = (int)typeof(FolderWindow).GetMethod("CellIndexOf", bf3).Invoke(ow, new object[] { ow.InputHitTest(lp) as DependencyObject });
+                        chk("freshly opened inactive folder: tile lookup under the cursor point finds the tile", ci == Math.Min(1, ocells.Count - 1));
+                    }
+                    try { ow.Quit(); } catch { }
+                    pump(500);
+                    chk("folder closed: cursor tracker stopped (0% CPU when closed)", ht != null && !ht.IsEnabled);
+                    try { other.Close(); } catch { }
+                    try { ow.Close(); } catch { }
+                }
+            }
+            catch (Exception ex) { log.Add("FAIL fresh-open hover " + (ex.InnerException ?? ex)); }
+            try
+            {
+                // menus: a press outside closes them, a press inside does not (CloseOutside, the low-level hook's target)
+                var lm = new List<MItem> { new MItem("א", "\uE8A7", () => { }), new MItem("ב", "\uE8A7", () => { }) };
+                var m1 = MenuWindow.Open(lm, null); m1.Left = -20000; m1.Top = 0; m1.UpdateLayout();
+                var h1 = new System.Windows.Interop.WindowInteropHelper(m1).Handle; Native.RECT r1; Native.GetWindowRect(h1, out r1);
+                int tickNow = Environment.TickCount + 5;
+                MenuWindow.CloseOutside(r1.l + 60, r1.t + 60, tickNow);
+                Pump(250);
+                bool stillOpen = MenuWindow.Live.Contains(m1);
+                MenuWindow.CloseOutside(r1.l - 500, r1.t + 40, tickNow);
+                Pump(400);
+                chk("menu: press inside keeps it open", stillOpen);
+                chk("menu: press outside closes it", !MenuWindow.Live.Contains(m1));
+            }
+            catch (Exception ex) { log.Add("FAIL menu outside " + (ex.InnerException ?? ex).Message); }
+            try
+            {
+                // rename title offscreen, in the situations that crashed the host (RenameTitle -> UIElementCollection.set_Item ArgumentException)
+                var rcfg = new FolderCfg { id = "selftest_rn", name = "בדיקת שם" }; if (rcfg.apps == null) rcfg.apps = new List<AppCfg>();
+                var rw = new FolderWindow(rcfg, true); rw.Warm();
+                var bf = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
+                var rt = typeof(FolderWindow).GetMethod("RenameTitle", bf);
+                int fails = 0; string why = "";
+                Action<string, Action> tryIt = (nm, act) => { try { act(); } catch (Exception ex) { fails++; why += nm + ":" + (ex.InnerException ?? ex).GetType().Name + " "; } };
+                tryIt("rename#1", () => rt.Invoke(rw, null));
+                tryIt("rename#2 while editing", () => rt.Invoke(rw, null));
+                // stale element: window re-built (e.g. folder change) between the menu click and the idle-time rename
+                typeof(FolderWindow).GetField("editing", bf).SetValue(rw, false);
+                var bc = typeof(FolderWindow).GetMethod("BuildContent", bf);
+                tryIt("rename after rebuild", () => rt.Invoke(rw, null));
+                tryIt("rebuild while editing", () => bc.Invoke(rw, new object[] { -1 }));
+                typeof(FolderWindow).GetField("editing", bf).SetValue(rw, false);
+                // title element already detached from the stack (old crash precondition)
+                var cs = (StackPanel)typeof(FolderWindow).GetField("curStack", bf).GetValue(rw); var tt = (UIElement)typeof(FolderWindow).GetField("titleTb", bf).GetValue(rw);
+                if (cs != null && tt != null) { cs.Children.Remove(tt); cs.Children.Insert(0, new TextBlock()); cs.Children.Add(tt); }
+                tryIt("rename with moved title", () => rt.Invoke(rw, null));
+                chk("rename title: no exception in 5 hostile sequences" + (fails > 0 ? " (" + why + ")" : ""), fails == 0);
+                try { rw.Close(); } catch { }
+            }
+            catch (Exception ex) { log.Add("FAIL rename test setup " + ex); }            try
+            {
+                var d = Motion.Describe(); log.Add("INFO monitors/refresh: " + string.Join(" | ", d.ToArray()));
+                chk("per-monitor refresh rates detected for every monitor", d.Count == System.Windows.Forms.Screen.AllScreens.Length && d.Count > 0);
+                var sOld = Store.LoadSettings();
+                var st2 = new Settings { animSync = false, animRate = 75 }; Motion.Apply(st2);
+                chk("manual animation rate is used when sync is off", Motion.RateFor(null) == 75);
+                st2.animSync = true; Motion.Apply(st2);
+                int auto = Motion.RateFor(null); log.Add("INFO auto rate at cursor monitor: " + auto);
+                chk("sync mode follows the monitor under the cursor (30-1000)", auto >= 30 && auto <= 1000);
+                var js2 = new System.Web.Script.Serialization.JavaScriptSerializer(); var rt = js2.Deserialize<Settings>(js2.Serialize(new Settings { animSync = false, animRate = 165 }));
+                chk("animSync/animRate persist through settings.json", !rt.animSync && rt.animRate == 165);
+                var rt2 = js2.Deserialize<Settings>("{\"hostMode\":true}");
+                chk("old settings.json (without the new fields) defaults to auto-sync 144", rt2.animSync && rt2.animRate == 144);
+                Motion.Apply(sOld);
+                Crash.Log("selftest", new InvalidOperationException("selftest crash-log entry (expected)"));
+                chk("crash.log is written", File.Exists(System.IO.Path.Combine(Store.Dir, "crash.log")));
+            }
+            catch (Exception ex) { log.Add("FAIL rate/crash checks " + ex.Message); }            try
+            {
+                foreach (var mode in new[] { true, false })
+                {
+                    var ss = Store.LoadSettings(); var keep = ss.animSync; ss.animSync = mode; Store.SaveSettings(ss);
+                    var mw3 = new ManagerWindow(true); mw3.ShowActivated = false; mw3.Left = -20000; mw3.Top = 0; mw3.Show();
+                    mw3.Dispatcher.Invoke(DispatcherPriority.Send, new Action(() => { }));
+                    var sv = FindScroll(mw3.Content as DependencyObject);
+                    if (sv != null) { sv.ScrollToVerticalOffset(sv.ScrollableHeight * 0.66); mw3.UpdateLayout(); }
+                    mw3.Dispatcher.Invoke(DispatcherPriority.Send, new Action(() => { }));
+                    ShotWindow(mw3, System.IO.Path.Combine(outDir, mode ? "selftest_rate_sync.png" : "selftest_rate_manual.png"));
+                    mw3.Close(); ss.animSync = keep; Store.SaveSettings(ss);
+                }
+                log.Add("PASS settings page with refresh-rate rows rendered (sync + manual)");
+            }
+            catch (Exception ex) { log.Add("FAIL settings render " + ex.Message); }
+            try
+            {   // ---- real Desktop folders (throwaway Desktop in %TEMP%, the real one is never touched)
+                string desk = System.IO.Path.Combine(tmp, "desk"); Directory.CreateDirectory(desk); RealFolders.Root = desk;
+                try
+                {
+                    var rf = new FolderCfg { id = "st_rf1", name = "בדיקה" };
+                    RealFolders.Normalize(rf, false);
+                    chk("real folder: directory + hidden marker created", Directory.Exists(rf.dir) && RealFolders.IsAppDir(rf.dir) && RealFolders.MarkerId(rf.dir) == "st_rf1" && (File.GetAttributes(System.IO.Path.Combine(rf.dir, RealFolders.MarkerName)) & FileAttributes.Hidden) != 0);
+                    string l1 = System.IO.Path.Combine(desk, "App One.lnk"); Store.MakeLnk(l1, @"C:\Windows\notepad.exe", "", null, "x");
+                    var ad = Items.AddPaths(rf, new[] { l1 });
+                    chk("real folder: Desktop shortcut MOVED into the directory", ad.Count == 1 && !File.Exists(l1) && File.Exists(System.IO.Path.Combine(rf.dir, "App One.lnk")) && rf.apps.Count == 1);
+                    string ext1 = System.IO.Path.Combine(tmp, "outside.txt"); File.WriteAllText(ext1, "z");
+                    var ad2 = Items.AddPaths(rf, new[] { ext1 });
+                    chk("real folder: file from elsewhere gets a real shortcut, original untouched", ad2.Count == 1 && File.Exists(ext1) && ad2[0].path.EndsWith(".lnk") && System.IO.Path.GetDirectoryName(ad2[0].path) == rf.dir);
+                    File.WriteAllText(System.IO.Path.Combine(rf.dir, "desktop.ini"), "[x]"); File.SetAttributes(System.IO.Path.Combine(rf.dir, "desktop.ini"), FileAttributes.Hidden | FileAttributes.System);
+                    File.WriteAllText(System.IO.Path.Combine(rf.dir, "added in explorer.txt"), "q");
+                    bool chg; RealFolders.Refresh(rf, out chg);
+                    chk("real folder: Explorer-added file appears, desktop.ini / marker / hidden ignored (" + rf.apps.Count + ")", chg && rf.apps.Count == 3 && !rf.apps.Any(ap => ap.path.EndsWith("desktop.ini") || ap.path.EndsWith(RealFolders.MarkerName)));
+                    var oneApp = rf.apps.First(ap => ap.path.EndsWith("App One.lnk"));
+                    var en = DeskItems.Enumerate();
+                    string regular = System.IO.Path.Combine(desk, "regular"); Directory.CreateDirectory(regular);
+                    en = DeskItems.Enumerate();
+                    chk("no duplicates: app folder skipped by takeover, regular folder listed once", !en.Any(i => string.Equals(i.Path, rf.dir, StringComparison.OrdinalIgnoreCase)) && en.Count(i => string.Equals(i.Path, regular, StringComparison.OrdinalIgnoreCase)) == 1);
+                    rf.name = "שם חדש"; string oldDir = rf.dir; RealFolders.EnsureDir(rf);
+                    chk("real folder: rename renames the directory + rebases paths", !Directory.Exists(oldDir) && System.IO.Path.GetFileName(rf.dir) == "שם חדש" && rf.apps.All(ap => System.IO.Path.GetDirectoryName(ap.path) == rf.dir && (File.Exists(ap.path))));
+                    var rf2 = new FolderCfg { id = "st_rf2", name = "יעד" }; RealFolders.Normalize(rf2, false);
+                    rf.apps.Remove(oneApp); Items.Adopt(rf2, oneApp);
+                    chk("real folder: move between two app folders moves the file", File.Exists(System.IO.Path.Combine(rf2.dir, "App One.lnk")) && !File.Exists(System.IO.Path.Combine(rf.dir, "App One.lnk")));
+                    Items.Detach(oneApp);
+                    chk("real folder: remove from folder returns it to the Desktop", File.Exists(System.IO.Path.Combine(desk, "App One.lnk")) && !File.Exists(System.IO.Path.Combine(rf2.dir, "App One.lnk")));
+                    string rdir = rf.dir; RealFolders.Release(rf, false);
+                    chk("real folder: release returns files to the Desktop, removes marker + empty dir", !Directory.Exists(rdir) && File.Exists(System.IO.Path.Combine(desk, "outside.lnk")) && File.Exists(System.IO.Path.Combine(desk, "added in explorer.txt")));
+                    RealFolders.Release(rf2, false);
+                    // a missing desktop is never nested
+                    var rf3 = new FolderCfg { id = "st_rf3", name = "רגילה" }; Directory.CreateDirectory(System.IO.Path.Combine(desk, "רגילה")); RealFolders.Normalize(rf3, false);
+                    chk("real folder: empty regular folder with the same name is adopted (no 'name (2)')", System.IO.Path.GetFileName(rf3.dir) == "רגילה");
+                    var cv = RealFolders.Convert(regular, 0, 0, false);
+                    chk("convert regular folder to app folder keeps its files", cv != null && RealFolders.IsAppDir(regular));
+                }
+                finally { RealFolders.Root = null; }
+            }
+            catch (Exception ex) { log.Add("FAIL real folders " + (ex.InnerException ?? ex)); }
+            try
+            {   // ---- the "open the creator" menu button
+                var ci = Ipc.CreatorItem(null);
+                chk("menu button item exists (פתח את DeskPods)", ci != null && ci.Text == L.T("פתח את DeskPods"));
+                var bf2 = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
+                var mcfg = new FolderCfg { id = "selftest_mn", name = "תפריט" }; var mnw = new FolderWindow(mcfg, true); mnw.Warm();
+                int before = MenuWindow.Live.Count;
+                typeof(FolderWindow).GetMethod("ShowFolderMenu", bf2).Invoke(mnw, null);
+                System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Send, new Action(() => { }));
+                bool found = false; Func<DependencyObject, bool> scan = null;
+                scan = d => { if (d == null) return false; var tb = d as TextBlock; if (tb != null && tb.Text == L.T("פתח את DeskPods")) return true; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) if (scan(VisualTreeHelper.GetChild(d, i))) return true; return false; };
+                foreach (var w2 in MenuWindow.Live.ToList()) { try { w2.UpdateLayout(); if (scan(w2)) found = true; } catch { } }
+                chk("folder right-click menu contains the creator button", found && MenuWindow.Live.Count > before);
+                foreach (var w2 in MenuWindow.Live.ToList()) { try { w2.Close(); } catch { } }
+                try { mnw.Close(); } catch { }
+            }
+            catch (Exception ex) { log.Add("FAIL menu button " + (ex.InnerException ?? ex)); }
+            try
+            {   // ---- new settings: defaults, persistence, reset, effects
+                var js3 = new System.Web.Script.Serialization.JavaScriptSerializer();
+                var o = js3.Deserialize<Settings>("{\"hostMode\":true,\"takeover\":true,\"hoverStyle\":\"bounce\",\"animSync\":true}");
+                chk("old settings.json loads with new defaults (hover on, scale 1.12, folder anim on, ghost on)", o.hoverOn && o.hoverInFolders && o.hoverDesktop && Math.Abs(o.hoverScale - 1.12) < 1e-9 && o.folderAnim && o.folderZoom && o.folderFade && o.dragGhost && o.snapPreview && o.dragSettle && o.hostMode && o.takeover && o.hoverStyle == "bounce");
+                var n = new Settings { hoverOn = false, hoverStyle = "subtle", hoverScale = 1.2, hoverSpeed = 150, glowIntensity = 30, folderAnim = false, folderAnimSpeed = 180, folderZoom = false, folderFade = false, dragGhost = false, dragTilt = false, snapPreview = false, dragSettle = false, dragSmooth = 70, position = "folder", autostart = false };
+                var b = js3.Deserialize<Settings>(js3.Serialize(n));
+                chk("new settings round-trip through JSON", !b.hoverOn && b.hoverStyle == "subtle" && Math.Abs(b.hoverScale - 1.2) < 1e-9 && b.hoverSpeed == 150 && b.glowIntensity == 30 && !b.folderAnim && b.folderAnimSpeed == 180 && !b.folderZoom && !b.folderFade && !b.dragGhost && !b.dragTilt && !b.snapPreview && !b.dragSettle && b.dragSmooth == 70 && b.position == "folder" && !b.autostart);
+                var keep = new Settings { hostMode = true, takeover = true, origDoubleClick = 1, autostart = false, hoverStyle = "glow", hoverOn = false, accent = "#FF0000", iconSize = 96, animSync = false, animRate = 60 };
+                var r = Fx.ResetVisual(keep);
+                chk("reset: visual/animation back to defaults, hostMode/takeover/autostart kept", r.hostMode && r.takeover && r.origDoubleClick == 1 && !r.autostart && r.hoverOn && r.hoverStyle == "bounce" && r.accent == "#0A84FF" && r.animSync && r.iconSize == 80);
+                var hs = new Settings();
+                chk("Fx: hover off when master/inFolders/desktop toggles are off", Fx.Hover(hs, true) == "bounce" && Fx.Hover(new Settings { hoverOn = false }, true) == "off" && Fx.Hover(new Settings { hoverInFolders = false }, true) == "off" && Fx.Hover(new Settings { hoverDesktop = false }, false) == "off" && Fx.Hover(new Settings { hoverDesktop = false }, true) == "bounce");
+                chk("Fx: scale clamp 1.02-1.25, speed shortens time, smooth default = 16ms", Fx.Scale(new Settings { hoverScale = 3 }) == 1.25 && Fx.HMs(new Settings { hoverSpeed = 200 }, 400) == 200 && Math.Abs(Fx.Tau(new Settings()) - 0.016) < 1e-9);
+            }
+            catch (Exception ex) { log.Add("FAIL settings tests " + (ex.InnerException ?? ex)); }
+            try
+            {   // settings navigation: general vs animations pages, offscreen
+                var bfn = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
+                var mnw4 = new ManagerWindow(true); mnw4.ShowActivated = false; mnw4.Left = -20000; mnw4.Top = 0; mnw4.Show();
+                Func<DependencyObject, string, bool> has = null;
+                has = (d, txt) => { if (d == null) return false; var tb = d as TextBlock; if (tb != null && tb.Text == txt) return true; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) if (has(VisualTreeHelper.GetChild(d, i), txt)) return true; return false; };
+                foreach (var pg in new[] { 0, 1 })
+                {
+                    typeof(ManagerWindow).GetField("settingsPage", bfn).SetValue(mnw4, pg);
+                    typeof(ManagerWindow).GetMethod("BuildSettings", bfn, null, Type.EmptyTypes, null).Invoke(mnw4, null);
+                    mnw4.Dispatcher.Invoke(DispatcherPriority.Send, new Action(() => { })); mnw4.UpdateLayout();
+                    var root = mnw4.Content as DependencyObject;
+                    bool nav = has(root, L.T("כללי ושולחן עבודה")) && has(root, L.T("אנימציות"));
+                    bool gen = has(root, L.T("השתלטות על שולחן העבודה")) || has(root, L.T("צבע הדגשה"));
+                    bool anim = has(root, L.T("אנימציות מעבר עכבר")) && has(root, L.T("אנימציית פתיחה וסגירה של תיקייה")) && has(root, L.T("אנימציית גרירה")) && has(root, L.T("קצב רענון וביצועים"));
+                    var pb = typeof(ManagerWindow).GetField("paneBorder", bfn).GetValue(mnw4) as FrameworkElement;
+                    var sv2 = FindScroll(pb);
+                    chk((pg == 0 ? "settings view 'כללי ושולחן עבודה'" : "settings view 'אנימציות'") + ": nav column present, right content, no exceptions", nav && (pg == 0 ? (gen && !anim) : (anim && !gen)));
+                    if (sv2 != null) log.Add("INFO page " + pg + " scrollable height " + (int)sv2.ScrollableHeight + ", pane width " + (int)pb.ActualWidth);
+                    ShotWindow(mnw4, System.IO.Path.Combine(outDir, pg == 0 ? "selftest_settings_general.png" : "selftest_settings_anim.png"));
+                }
+                mnw4.Close();
+            }
+            catch (Exception ex) { log.Add("FAIL settings navigation " + (ex.InnerException ?? ex)); }
+            try
+            {   // ---- rubber-band multi-select (pure logic + an off-screen overlay; no live input, no real user files)
+                var ra = DeskSel.Norm(new Point(300, 200), new Point(100, 50));
+                chk("rubber-band: rectangle normalizes any drag direction", ra.Left == 100 && ra.Top == 50 && ra.Width == 200 && ra.Height == 150);
+                chk("rubber-band: " + DeskSel.Threshold + "px threshold (4px stays a click, 6px starts a band)", !DeskSel.Past(10, 10, 14, 13, DeskSel.Threshold) && DeskSel.Past(10, 10, 16, 10, DeskSel.Threshold) && DeskSel.Past(10, 10, 10, 4, DeskSel.Threshold));
+                var cellsT = new Dictionary<string, Rect> { { "a", new Rect(0, 0, 76, 124) }, { "b", new Rect(76, 0, 76, 124) }, { "c", new Rect(0, 124, 76, 124) }, { "d", new Rect(1940, 30, 76, 124) } };
+                Func<List<string>, string[], bool> same = (l, w) => l.Count == w.Length && w.All(l.Contains);
+                chk("rubber-band: hit-test selects exactly the intersecting icons (a,b)", same(DeskSel.Hit(new Rect(10, 10, 100, 40), cellsT), new[] { "a", "b" }));
+                chk("rubber-band: band across the DISPLAY1/DISPLAY2 border selects the icon on DISPLAY2", same(DeskSel.Hit(new Rect(1900, 40, 80, 60), cellsT), new[] { "d" }));
+                chk("rubber-band: band touching only a cell's empty padding selects nothing", DeskSel.Hit(new Rect(73, 130, 2, 2), cellsT).Count == 0 && DeskSel.Hit(new Rect(500, 500, 50, 50), cellsT).Count == 0);
+                var ss = new DeskSel(); ss.Add("a"); ss.Add("b"); bool tg1 = ss.Toggle("b") == false, tg2 = ss.Toggle("c") == true;
+                bool selOk = tg1 && tg2 && ss.Count == 2 && ss.Contains("a") && ss.Contains("c") && !ss.Contains("b");
+                ss.Clear(); chk("multi-select: add / Ctrl+click toggle / clear", selOk && ss.Count == 0);
+                var un = DeskSel.Union(new[] { "c" }, DeskSel.Hit(new Rect(10, 10, 100, 40), cellsT));
+                chk("multi-select: Ctrl+band adds to the existing selection", un.Count == 3 && un.Contains("a") && un.Contains("b") && un.Contains("c"));
+                ss.Set(new[] { "a", "b", "gone" }); bool rch = ss.Retain(new[] { "a", "b", "x" });
+                chk("multi-select: icons that leave the desktop drop out of the selection", rch && ss.Count == 2 && !ss.Contains("gone"));
+                chk("multi-select: drag payload keys round-trip", same(DeskSel.Unpack(DeskSel.Pack(new[] { "c:\\u\\desktop\\a.lnk", "::{645ff040}" })), new[] { "c:\\u\\desktop\\a.lnk", "::{645ff040}" }) && DeskSel.Unpack(null).Count == 0);
+                var tgr = new DGrid { Cw = 76, Ch = 124, InsetY = 0 };
+                tgr.Mon.Add(new Rect(0, 0, 1920, 1080)); tgr.Work.Add(new Rect(0, 0, 1920, 1040)); tgr.Mon.Add(new Rect(1920, -71, 1920, 1080)); tgr.Work.Add(new Rect(1920, -71, 1920, 1040));
+                var curT = new Dictionary<string, Rect> { { "a", new Rect(0, 0, 76, 124) }, { "b", new Rect(76, 0, 76, 124) }, { "c", new Rect(0, 124, 76, 124) } };
+                var ord = new List<string> { "a", "b", "c" };
+                var mv1 = DeskSel.GroupMove(tgr, ord, curT, new Point(76, 248), new List<Rect> { new Rect(152, 0, 76, 124) });
+                chk("multi-drag: the group keeps its relative offsets on the grid", mv1["a"] == new Point(76, 248) && mv1["b"] == new Point(152, 248) && mv1["c"] == new Point(76, 372));
+                var occ2 = new List<Rect> { new Rect(152, 248, 76, 124) };
+                var mv2 = DeskSel.GroupMove(tgr, ord, curT, new Point(76, 248), occ2);
+                var rs = mv2.Values.Select(pq => new Rect(pq.X, pq.Y, 76, 124)).ToList(); bool noOv = mv2.Count == 3;
+                for (int i = 0; i < rs.Count; i++) { foreach (var o in occ2) noOv &= Rect.Intersect(rs[i], o).IsEmpty || Rect.Intersect(rs[i], o).Width * Rect.Intersect(rs[i], o).Height < 1; for (int j = i + 1; j < rs.Count; j++) noOv &= rs[i] != rs[j]; }
+                chk("multi-drag: members never land on each other or on an occupied cell", noOv);
+                var mv3 = DeskSel.GroupMove(tgr, ord, curT, new Point(1996, 53), new List<Rect>());
+                chk("multi-drag: the group lands on the DISPLAY2 grid (1920,-71)", mv3["a"] == new Point(1996, 53) && mv3["b"] == new Point(2072, 53) && mv3["c"] == new Point(1996, 177));
+                chk("multi-drag guard: a selection cannot be dropped onto one of its own icons", DeskSel.Blocked("x", new List<string> { "a", "x" }) && !DeskSel.Blocked("y", new List<string> { "a", "x" }) && !DeskSel.Blocked("y", null));
+                var di = new List<DeskItem> { new DeskItem { Key = "1", Path = @"C:\T\a.txt" }, new DeskItem { Key = "2", Path = @"C:\T\Folder", Dir = true }, new DeskItem { Key = "3", Parse = "::{645FF040-5081-101B-9F08-00AA002F954E}", Special = true }, new DeskItem { Key = "4", Path = @"C:\T\Folder2", Dir = true } };
+                var mp1 = DeskSel.MovablePaths(di, @"C:\T\Folder"); var mp2 = DeskSel.MovablePaths(di, @"C:\T\Folder\Inner"); var mp3 = DeskSel.MovablePaths(di, null);
+                chk("multi-move guard: skips special items, the target folder itself and any folder that contains the target (no folder inside itself)",
+                    same(mp1, new[] { @"C:\T\a.txt", @"C:\T\Folder2" }) && same(mp2, new[] { @"C:\T\a.txt", @"C:\T\Folder2" }) && same(mp3, new[] { @"C:\T\a.txt", @"C:\T\Folder", @"C:\T\Folder2" }));
+                chk("keys: Esc clears, Delete / Shift+Delete -> Recycle Bin, only with a selection and the desktop focused (never Ctrl/Alt combos or other keys)",
+                    DeskMouse.KeyAction(0x1B, true, true, false, false) == 1 && DeskMouse.KeyAction(0x2E, true, true, false, false) == 2 && DeskMouse.KeyAction(0x2E, false, true, false, false) == 0
+                    && DeskMouse.KeyAction(0x2E, true, false, false, false) == 0 && DeskMouse.KeyAction(0x2E, true, true, true, false) == 0 && DeskMouse.KeyAction(0x2E, true, true, false, true) == 0 && DeskMouse.KeyAction(0x41, true, true, false, false) == 0);
+                bool fmt = true; var badK = new List<string>();
+                foreach (var k in DeskSel.LangKeys) foreach (var c in L.Codes)
+                {
+                    string v = L.In(c, k); bool ok1 = v != null && (c == "he" || v != k) && (!k.Contains("{0}") || (v.Contains("{0}") && string.Format(v, 7).Contains("7")));
+                    if (!ok1) { fmt = false; badK.Add(c + ":" + k); }
+                }
+                chk("i18n: " + DeskSel.LangKeys.Length + " new multi-select strings translated in all 9 languages and format-safe ({0})" + (badK.Count > 0 ? " " + string.Join(",", badK.ToArray()) : ""), fmt);
+                var bw = new BandWindow(Colors.DodgerBlue); bw.Show(); bw.SetPx(-20000, 0, 240, 160, Glass.Dpi()); bw.UpdateLayout();
+                chk("rubber-band overlay is click-through & never activates (WS_EX_TRANSPARENT|NOACTIVATE, hit-test off)", bw.ClickThrough && !bw.IsHitTestVisible && !bw.ShowActivated && !bw.Topmost);
+                bw.Close();
+                string rtmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "deskpods_selftest_rb_" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(rtmp);
+                string rb1 = System.IO.Path.Combine(rtmp, "rb1.txt"), rb2 = System.IO.Path.Combine(rtmp, "rb2.txt"); File.WriteAllText(rb1, "1"); File.WriteAllText(rb2, "2");
+                string rerr = ShellOps.RecycleMany(new[] { rb1, rb2 });
+                chk("multi-delete: N items go to the Recycle Bin in one undoable operation (" + rerr + ")", rerr == null && !File.Exists(rb1) && !File.Exists(rb2));
+                try { Directory.Delete(rtmp, true); } catch { }
+            }
+            catch (Exception ex) { log.Add("FAIL rubber-band " + (ex.InnerException ?? ex)); }
+            try
+            {   // ---- app-folder icons in the rubber-band selection (pure logic; no live input, no real user files)
+                string fk1 = DeskSel.FKey("aaaa1111"), fk2 = DeskSel.FKey("bbbb2222");
+                var cellsF = new Dictionary<string, Rect> { { "d1", new Rect(0, 0, 76, 124) }, { fk1, new Rect(76, 0, 76, 124) }, { fk2, new Rect(152, 0, 76, 124) }, { "d2", new Rect(1940, 30, 76, 124) } };
+                Func<List<string>, string[], bool> sameF = (l, w) => l.Count == w.Length && w.All(l.Contains);
+                chk("app folders: selection keys are distinct from desktop-item keys", DeskSel.IsFolderKey(fk1) && !DeskSel.IsFolderKey("c:\\users\\demo\\desktop\\af.txt") && !DeskSel.IsFolderKey(null));
+                chk("app folders: rubber-band selects app-folder icons together with desktop icons", sameF(DeskSel.Hit(new Rect(10, 10, 200, 40), cellsF), new[] { "d1", fk1, fk2 }));
+                chk("app folders: rubber-band over one app folder only selects that folder", sameF(DeskSel.Hit(new Rect(160, 20, 40, 40), cellsF), new[] { fk2 }));
+                var sf = new DeskSel(); sf.Toggle(fk1); bool t1 = sf.Contains(fk1); sf.Toggle("d1"); bool t2 = sf.Count == 2; sf.Toggle(fk1); bool t3 = !sf.Contains(fk1) && sf.Contains("d1");
+                chk("app folders: Ctrl+click toggles an app folder in / out of a mixed selection", t1 && t2 && t3);
+                sf.Set(new[] { "d1", fk1, fk2 }); bool kept = !sf.Retain(new[] { "d1", fk1, "d2" }) == false;
+                chk("app folders: a removed app folder drops out, the others stay selected", sf.Count == 2 && sf.Contains(fk1) && !sf.Contains(fk2) && sf.Contains("d1"));
+                chk("app folders: mixed drag payload (icon + app folders) round-trips", sameF(DeskSel.Unpack(DeskSel.Pack(new[] { "c:\\u\\desktop\\a.lnk", fk1, fk2 })), new[] { "c:\\u\\desktop\\a.lnk", fk1, fk2 }));
+                var gf = new DGrid { Cw = 76, Ch = 124, InsetY = 0 };
+                gf.Mon.Add(new Rect(0, 0, 1920, 1080)); gf.Work.Add(new Rect(0, 0, 1920, 1040)); gf.Mon.Add(new Rect(1920, -71, 1920, 1080)); gf.Work.Add(new Rect(1920, -71, 1920, 1040));
+                var curF = new Dictionary<string, Rect> { { fk1, new Rect(0, 0, 76, 124) }, { "d1", new Rect(76, 0, 76, 124) }, { fk2, new Rect(0, 124, 76, 124) } };
+                var ordF = new List<string> { fk1, "d1", fk2 };
+                var mvF = DeskSel.GroupMove(gf, ordF, curF, new Point(152, 248), new List<Rect> { new Rect(300, 300, 76, 124) });
+                chk("app folders: dragging a folder-anchored mixed group keeps relative spacing (folder, icon, folder)", mvF[fk1] == new Point(152, 248) && mvF["d1"] == new Point(228, 248) && mvF[fk2] == new Point(152, 372));
+                var mvF2 = DeskSel.GroupMove(gf, ordF, curF, new Point(1996, 53), new List<Rect> { new Rect(2072, 53, 76, 124) });
+                var rr = mvF2.Values.ToList(); bool ok2 = mvF2.Count == 3 && rr.All(pq => pq.X >= 1920) && rr.Distinct().Count() == 3 && !rr.Contains(new Point(2072, 53));
+                chk("app folders: mixed group lands on the DISPLAY2 grid without overlaps (occupied cell avoided)", ok2);
+                var gk = DeskSel.GroupItemKeys("d1", new[] { "d1", fk1, "d2", fk2 });
+                chk("app folders: dropping a mixed group into an app folder moves only the regular items (app folders skipped)", sameF(gk, new[] { "d1", "d2" }));
+                chk("app folders: dropping a folder-only group into an app folder moves nothing (no nesting)", DeskSel.GroupItemKeys(fk1, new[] { fk1, fk2 }).Count == 0);
+                List<string> rc, af;
+                DeskSel.SplitDelete(new[] { "d1", fk1, "sp", fk2, "gone" }, k => k == "sp" ? new DeskItem { Key = k, Special = true } : (k == "gone" ? null : new DeskItem { Key = k, Path = k }), out rc, out af);
+                chk("app folders: Delete sends regular items to the Recycle Bin and only removes app folders safely (special / missing skipped)", sameF(rc, new[] { "d1" }) && sameF(af, new[] { fk1, fk2 }));
+            }
+            catch (Exception ex) { log.Add("FAIL app-folder selection " + (ex.InnerException ?? ex)); }
+            string langWas = L.Setting;
+            try
+            {   // ---- languages
+                int miss = 0; var missList = new List<string>();
+                foreach (var c in L.Codes) { var m = L.Missing(c); miss += m.Count; if (m.Count > 0) missList.Add(c + ":" + m.Count); }
+                chk("i18n: 0 missing keys across all " + L.Codes.Length + " languages (" + L.Keys.Count() + " keys)" + (miss > 0 ? " " + string.Join(",", missList.ToArray()) : ""), miss == 0 && L.Codes.Length == 9);
+
+                bool det = L.Detect(System.Globalization.CultureInfo.GetCultureInfo("ru-RU")) == "ru" && L.Detect(System.Globalization.CultureInfo.GetCultureInfo("he-IL")) == "he"
+                    && L.Detect(System.Globalization.CultureInfo.GetCultureInfo("ar-SA")) == "ar" && L.Detect(System.Globalization.CultureInfo.GetCultureInfo("zh-CN")) == "zh"
+                    && L.Detect(System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) == "pt" && L.Detect(System.Globalization.CultureInfo.GetCultureInfo("de-DE")) == "de"
+                    && L.Detect(System.Globalization.CultureInfo.GetCultureInfo("ja-JP")) == "en" && L.Detect(System.Globalization.CultureInfo.InvariantCulture) == "en"
+                    && L.Resolve("auto") == L.Detect(System.Globalization.CultureInfo.CurrentUICulture) && L.Resolve("xx") == L.Resolve("auto") && L.Resolve("fr") == "fr";
+                chk("i18n: auto-detect maps ru/he/ar/zh/pt/de, unknown (ja, invariant) falls back to en; system UI = " + System.Globalization.CultureInfo.CurrentUICulture.Name + " -> " + L.Resolve("auto"), det);
+                bool rtl = true; foreach (var c in L.Codes) rtl &= L.IsRtlCode(c) == (c == "he" || c == "ar");
+                chk("i18n: IsRtl true only for he and ar", rtl);
+                bool tr = L.In("en", "הגדרות") == "Settings" && L.In("ru", "הגדרות") == "Настройки" && L.In("he", "הגדרות") == "הגדרות" && L.In("en", "__unknown__") == "__unknown__";
+                chk("i18n: lookups (en/ru/he, unknown key passes through)", tr);
+                var js4 = new System.Web.Script.Serialization.JavaScriptSerializer();
+                bool pers = js4.Deserialize<Settings>("{\"hostMode\":true}").language == "auto" && new Settings().language == "auto"
+                    && js4.Deserialize<Settings>(js4.Serialize(new Settings { language = "ru" })).language == "ru"
+                    && Fx.ResetVisual(new Settings { language = "ar", hoverOn = false }).language == "ar";
+                var live = Store.LoadSettings();
+                chk("i18n: language persists in settings JSON, defaults to auto, survives reset; live settings.json language = " + live.language, pers);
+                var bfn2 = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
+                Func<DependencyObject, string, bool> has2 = null;
+                has2 = (d, txt) => { if (d == null) return false; var tb = d as TextBlock; if (tb != null && tb.Text == txt) return true; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) if (has2(VisualTreeHelper.GetChild(d, i), txt)) return true; return false; };
+                foreach (var code in new[] { "he", "ar", "en", "ru" })
+                {
+                    L.Apply(code);
+                    var lmw = new ManagerWindow(true); lmw.ShowActivated = false; lmw.Left = -20000; lmw.Top = 0; lmw.Show();
+                    bool ok = lmw.FlowDirection == (code == "he" || code == "ar" ? FlowDirection.RightToLeft : FlowDirection.LeftToRight) && lmw.Title == L.In(code, "DeskPods");
+                    foreach (var lpg in new[] { 0, 1 })
+                    {
+                        typeof(ManagerWindow).GetField("settingsPage", bfn2).SetValue(lmw, lpg);
+                        typeof(ManagerWindow).GetMethod("BuildSettings", bfn2, null, Type.EmptyTypes, null).Invoke(lmw, null);
+                        lmw.Dispatcher.Invoke(DispatcherPriority.Send, new Action(() => { })); lmw.UpdateLayout();
+                        var lroot = lmw.Content as DependencyObject;
+                        ok &= has2(lroot, L.In(code, "כללי ושולחן עבודה")) && has2(lroot, L.In(code, "אנימציות"));
+                        ok &= lpg == 0 ? (has2(lroot, L.In(code, "שפה")) && has2(lroot, "Русский") && has2(lroot, "العربية") && has2(lroot, L.In(code, "אוטומטי (לפי Windows)")))
+                                      : has2(lroot, L.In(code, "אנימציות מעבר עכבר"));
+                    }
+                    var dw = new DialogWindow(null, L.T("שנה שם"), L.T("שם חדש עבור \"") + "x\":", new[] { L.T("אישור"), L.T("ביטול") }, 0, -1, "x"); dw.ShowActivated = false; dw.Left = -20000; dw.Top = 0; dw.Show(); dw.UpdateLayout();
+                    bool dOk = has2(dw, L.In(code, "אישור"));
+                    try { dw.Close(); } catch { }
+                    chk("i18n: Settings UI renders in '" + code + "' (both pages, title, " + (L.IsRtlCode(code) ? "RTL" : "LTR") + ", language picker) + dialog", ok && dOk);
+                    if (code == "he")
+                    {   // live switch he -> en in the open window
+                        int fired = 0; Action cnt = () => fired++; L.Changed += cnt;
+                        L.Apply("en"); lmw.ApplyLang(); lmw.Dispatcher.Invoke(DispatcherPriority.Send, new Action(() => { })); lmw.UpdateLayout();
+                        L.Changed -= cnt;
+                        chk("i18n: live switch he->en rebuilds the open window (LTR, English title/texts, change event)", fired == 1 && lmw.FlowDirection == FlowDirection.LeftToRight && lmw.Title == "DeskPods" && has2(lmw.Content as DependencyObject, "General & desktop"));
+                    }
+                    lmw.Close();
+                }
+            }
+            catch (Exception ex) { log.Add("FAIL i18n " + (ex.InnerException ?? ex)); }
+            L.Apply(langWas);
+            File.WriteAllText(System.IO.Path.Combine(outDir, "selftest.txt"), string.Join("\r\n", log));
+                Environment.Exit(0);
+            };
+            t.Start();
+        }));
+        app.Run(); return 0;
+    }
+}

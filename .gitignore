@@ -1,0 +1,23 @@
+# --- per-user runtime data (never commit) ---
+settings.json
+takeover.json
+takeover.state
+host.pid
+host.exit
+folders/
+hostlnk/
+icons/
+items/
+customicons/
+legacy_bak/
+
+# --- logs, self-test output, backups, build output ---
+*.log
+selftest*.png
+selftest.txt
+*.old_*.exe
+backup*/
+DeskPods.exe
+DeskPods.new.exe
+release/
+_stage/
