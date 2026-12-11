@@ -2279,7 +2279,7 @@ class ManagerWindow : Window
         g.Children.Add(UI.Lbl(L.T("שפה"), 15.5, true, 1));
         var d = UI.Lbl(L.T("שפת התוכנה. אוטומטי בוחר לפי שפת התצוגה של Windows."), 12.5, false, 0.55); d.Margin = new Thickness(0, 3, 24, 10); g.Children.Add(d);
         var wrap = new WrapPanel();
-        var codes = new List<string> { "auto" }; codes.AddRange(L.Codes);
+        var codes = new List<string> { "auto", "en" }; foreach (var lc in L.Codes) if (lc != "en") codes.Add(lc);   // picker order: Auto, English, Hebrew, then the rest (L.Codes stays the translation index)
         string curSet = L.Norm(st.language);
         foreach (var code in codes)
         {
