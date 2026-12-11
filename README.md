@@ -15,6 +15,10 @@
 
 > **Beta:** DeskPods `v0.9.0-beta` is feature-complete but young. It never deletes your files, and one click restores your normal Windows desktop (see [Clean uninstall & emergency restore](#clean-uninstall--emergency-restore)).
 
+## Why I built this
+
+I got tired of how ugly default Windows folders look and how hard it is to put together a clean, modern-looking desktop. I looked around for existing projects that did something like this, and nothing really felt quite like what I wanted — so I built my own.
+
 ## Screenshots
 
 <p align="center">
