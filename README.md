@@ -5,7 +5,7 @@
 <h1 align="center">DeskPods</h1>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-v0.9.3--beta-orange">
+  <img alt="version" src="https://img.shields.io/badge/version-v0.9.4--beta-orange">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2011-0A84FF">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-green">
   <a href="https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml"><img alt="build" src="https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml/badge.svg"></a>
@@ -16,7 +16,7 @@
 
 <p align="center"><b>Featherweight:</b> ~0% CPU while idle · ~35 MB of RAM · one small native <code>.exe</code> (no Electron, no hidden browser)</p>
 
-> **Beta:** DeskPods `v0.9.3-beta` is feature-complete but young. It never deletes your files, and one click restores your normal Windows desktop (see [Clean uninstall & emergency restore](#clean-uninstall--emergency-restore)).
+> **Beta:** DeskPods `v0.9.4-beta` is feature-complete but young. It never deletes your files, and one click restores your normal Windows desktop (see [Clean uninstall & emergency restore](#clean-uninstall--emergency-restore)).
 
 ## Why I built this
 
@@ -39,6 +39,7 @@ If you run into any bugs or have ideas for new features, I'd love to hear them �
 ## Key features
 
 - **Barely uses your PC** – measured on a real Windows 11 desktop (16 threads, two monitors, 8 folders): the idle desktop process sits at **~0% CPU (0.02%)** and **~35 MB of RAM** (working set), and the small watchdog next to it uses about **1.4 MB**. See [Resource usage](#resource-usage).
+- **Fast cold start** – your folders appear on the desktop right away; their popup windows, the Desktop scan and the sync warm up quietly in the background, and .NET multi-core JIT (a tiny `deskpods-startup.profile` file next to `DeskPods.exe`) compiles the startup code in parallel from the second start on.
 - **Modern frosted glass folders** – tap a folder on your desktop and its apps open in a smooth, translucent glass panel.
 - **Real folders, real files** – every DeskPods folder is an ordinary folder on your Desktop. Nothing is hidden away in a database; removing an app from a folder just moves the file back to the desktop.
 - **Dual-monitor rubber-band multi-select** – drag a selection box across the desktop (and across both monitors) to select, move or delete many icons and folders at once.
@@ -60,6 +61,8 @@ DeskPods is built to stay out of your way. These are real numbers read with `Get
 
 Why so light? DeskPods is a native .NET Framework 4.8 app (WPF + WinForms/GDI+) that already ships with Windows: no Electron, no Chromium, no bundled runtime and no background services. When nothing moves, nothing redraws – animations only run while you hover, drag or open a folder.
 
+Faster at every start: DeskPods shows your folders first and loads everything else after, in the background. .NET reuses the same startup recipe on the next start through the standard .NET multi-core JIT profile (`deskpods-startup.profile`, a few KB, stored next to the app; deleting it is harmless).
+
 ## Requirements
 
 - Windows 11
@@ -67,7 +70,7 @@ Why so light? DeskPods is a native .NET Framework 4.8 app (WPF + WinForms/GDI+) 
 
 ## Quick start (portable ZIP)
 
-1. Download `DeskPods-v0.9.3-beta.zip` from the [Releases](../../releases) page and extract it to **any writable folder** (for example `Documents\DeskPods`).
+1. Download `DeskPods-v0.9.4-beta.zip` from the [Releases](../../releases) page and extract it to **any writable folder** (for example `Documents\DeskPods`).
 2. Run `DeskPods.exe`. On the first start a short welcome screen explains DeskPods and lets you pick the language, your accent color, and whether DeskPods may check GitHub for updates (off by default).
 3. Create your first folder, then turn on **Desktop / Host Mode** in *Settings* so your folders appear on the desktop.
 

@@ -88,7 +88,7 @@ static class SelfTest
             {   // ---- v0.9.2-beta: version metadata, marker migration (.deskpods.json + legacy .matanfolder.json), data-folder fallback
                 var fvi = System.Diagnostics.FileVersionInfo.GetVersionInfo(Store.Exe);
                 var asm = System.Reflection.Assembly.GetExecutingAssembly();
-                chk("version metadata: AssemblyVersion 0.9.3.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.9.3.0" && fvi.FileVersion == "0.9.3.0" && fvi.ProductVersion == "0.9.3-beta" && Updater.Current == fvi.ProductVersion);
+                chk("version metadata: AssemblyVersion 0.9.4.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.9.4.0" && fvi.FileVersion == "0.9.4.0" && fvi.ProductVersion == "0.9.4-beta" && Updater.Current == fvi.ProductVersion);
                 chk("version metadata: product / description / copyright (" + fvi.ProductName + " | " + fvi.Comments + " | " + fvi.LegalCopyright + ")", fvi.ProductName == "DeskPods" && !string.IsNullOrEmpty(fvi.Comments) && fvi.Comments.Contains("frosted glass") && !string.IsNullOrEmpty(fvi.LegalCopyright) && fvi.LegalCopyright.Contains("2026"));
                 {   // Unicode shortcuts (IShellLinkW / IPersistFile): non-ASCII folder + file names must round-trip on any Windows locale
                     string uni = System.IO.Path.Combine(tmp, "uni_\u05D1\u05D3\u05D9\u05E7\u05D4_\u0627\u062E\u062A\u0628\u0627\u0631_\u0442\u0435\u0441\u0442_\u6D4B\u8BD5");
@@ -212,6 +212,38 @@ static class SelfTest
                     foreach (var k in UpdateNotice.LangKeys) { if (!lk.Contains(k)) missNew += 9; else foreach (var c in L.Codes) if (c != "he" && L.In(c, k) == k) missNew++; }
                     if (!lk.Contains("צבע הדגשה") || !lk.Contains("שמור")) missNew++;
                     chk("i18n: every v0.9.3 string (banner, Info, Welcome, What's new, GitHub, about, accent) translated in all 9 languages (missing " + missNew + ")", missNew == 0);
+                }
+                {   // ---- v0.9.4-beta: faster cold start (offline, nothing shown on screen)
+                    string jd = System.IO.Path.Combine(tmp, "jit"); Directory.CreateDirectory(jd);
+                    string jf = System.IO.Path.Combine(tmp, "jit-file.txt"); File.WriteAllText(jf, "x");
+                    bool jitThrew = false; bool r1 = true, r2 = true, r3 = true, r4 = true, r5 = true;
+                    try
+                    {
+                        r1 = StartupBoost.EnableJit(null, StartupBoost.HostProfile);
+                        r2 = StartupBoost.EnableJit(System.IO.Path.Combine(tmp, "does", "not", "exist"), StartupBoost.HostProfile);
+                        r3 = StartupBoost.EnableJit(@"Z:\\no\\such\\drive\\<>|?*", StartupBoost.HostProfile);
+                        r4 = StartupBoost.EnableJit(jf, StartupBoost.HostProfile);                      // a file, not a folder
+                        r5 = StartupBoost.EnableJit(jd, "bad\\name?.profile") | StartupBoost.EnableJit(jd, "");
+                        StartupBoost.EnableJit(jd, "deskpods-selftest.profile");                        // a real writable folder: must not throw either
+                    }
+                    catch { jitThrew = true; }
+                    chk("startup: multi-core JIT helper never throws and refuses null / missing / invalid / non-folder paths and bad profile names", !jitThrew && !r1 && !r2 && !r3 && !r4 && !r5);
+                    chk("startup: profile file names are plain file names (host + ui)", StartupBoost.HostProfile == "deskpods-startup.profile" && StartupBoost.UiProfile.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) < 0);
+                    int made = 0; var made2 = new List<string>();
+                    var lm = new LazyMap<object>(id => { if (id == "gone") return null; made++; made2.Add(id); return new object(); });
+                    object o1 = lm.Ensure("a"), o2 = lm.Ensure("a"), o3 = lm.Ensure("b"), og = lm.Ensure("gone");
+                    chk("popups (EnsurePopup): created lazily and only once per folder (idempotent) -> " + made + " builds", made == 2 && ReferenceEquals(o1, o2) && !ReferenceEquals(o1, o3) && lm.Count == 2 && lm.Builds == 2);
+                    object ot; chk("popups: nothing is built before the first request; a folder with no widget gives null and caches nothing", new LazyMap<object>(id => new object()).Count == 0 && og == null && !lm.Contains("gone") && !lm.TryGetValue("zzz", out ot) && lm.Ensure(null) == null);
+                    lm.Remove("a"); object o4 = lm.Ensure("a");
+                    chk("popups: after a folder is removed its popup is dropped and a new one is created on demand; Values is a safe copy", !ReferenceEquals(o1, o4) && made == 3 && lm.Values.Count == 2 && lm.Remove("nope") == false);
+                    var hm = typeof(HostApp).GetMethod("EnsurePopup", new[] { typeof(string) });
+                    chk("popups: HostApp.EnsurePopup(string) -> FolderWindow and HasPopup(string) exist (Open / warm-up use them)", hm != null && hm.ReturnType == typeof(FolderWindow) && typeof(HostApp).GetMethod("HasPopup", new[] { typeof(string) }) != null);
+                    int miss4 = 0; var lk4 = new HashSet<string>(L.Keys);
+                    foreach (var k in StartupBoost.LangKeys) { if (!lk4.Contains(k)) { miss4 += 9; continue; } foreach (var c in L.Codes) { string v = L.In(c, k); if (string.IsNullOrEmpty(v) || (c != "he" && v == k)) miss4++; } }
+                    chk("i18n: every v0.9.4 string (faster startup, multi-core JIT, background sync) translated in all 9 languages (missing " + miss4 + ")", miss4 == 0 && StartupBoost.LangKeys.Length == 3);
+                    int missAll = 0; foreach (var k in L.Keys) foreach (var c in L.Codes) { if (string.IsNullOrEmpty(L.In(c, k))) missAll++; }
+                    chk("i18n: all " + lk4.Count + " keys have a non-empty text in all 9 languages (missing " + missAll + ")", missAll == 0 && lk4.Count > 200);
+                    chk("what's new: v0.9.4 highlights (faster startup) are the first lines", UpdateNotice.Highlights.Length == 4 && UpdateNotice.Highlights[0] == StartupBoost.LangKeys[0] && UpdateNotice.Highlights[1] == StartupBoost.LangKeys[1] && UpdateNotice.Highlights[2] == StartupBoost.LangKeys[2]);
                 }
                 {
                     string vdir = System.IO.Path.Combine(tmp, "upd"); Directory.CreateDirectory(vdir); string why;

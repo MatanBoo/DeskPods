@@ -23,9 +23,9 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("DeskPods")]
 [assembly: AssemblyProduct("DeskPods")]
-[assembly: AssemblyVersion("0.9.3.0")]
-[assembly: AssemblyFileVersion("0.9.3.0")]
-[assembly: AssemblyInformationalVersion("0.9.3-beta")]
+[assembly: AssemblyVersion("0.9.4.0")]
+[assembly: AssemblyFileVersion("0.9.4.0")]
+[assembly: AssemblyInformationalVersion("0.9.4-beta")]
 [assembly: AssemblyDescription("Modern frosted glass desktop folders for Windows 11")]
 [assembly: AssemblyCopyright("Copyright \u00A9 2026 Matan Agai")]
 
@@ -1902,17 +1902,66 @@ class Widget : Window
     }
 }
 
+// ---------------------------------------------------------------- v0.9.4-beta: faster cold start
+// (1) multi-core JIT: .NET records which methods the start needed and compiles them in parallel on the next start
+// (2) one lazy map: a folder's popup window is built the first time it is needed (idle warm-up or first click), never twice
+static class StartupBoost
+{
+    public const string HostProfile = "deskpods-startup.profile";
+    public const string UiProfile = "deskpods-ui.profile";
+    // never throws: a missing / read-only / invalid folder simply means "no multi-core JIT this time"
+    public static bool EnableJit(string root, string name)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(root) || string.IsNullOrEmpty(name)) return false;
+            if (name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) return false;
+            if (!Directory.Exists(root)) return false;
+            System.Runtime.ProfileOptimization.SetProfileRoot(root);
+            System.Runtime.ProfileOptimization.StartProfile(name);
+            return true;
+        }
+        catch { return false; }
+    }
+    public static readonly string[] LangKeys = {
+        "הפעלה מהירה יותר: התיקיות מופיעות על שולחן העבודה מיד, והחלונות הפנימיים נטענים בשקט ברקע.",
+        "טעינה מקבילית על כמה ליבות (Multi-core JIT) מקצרת את זמן העלייה בכל הפעלה של Windows.",
+        "סריקת שולחן העבודה והסנכרון רצים ברקע, אחרי שהתיקיות כבר מוצגות.",
+    };
+}
+// creates a value on first request only; later requests return the same object (idempotent); a factory that returns null caches nothing
+class LazyMap<T> where T : class
+{
+    readonly Dictionary<string, T> d = new Dictionary<string, T>();
+    readonly Func<string, T> make;
+    public int Builds;
+    public LazyMap(Func<string, T> make) { this.make = make; }
+    public bool TryGetValue(string id, out T v) { return d.TryGetValue(id, out v); }
+    public bool Contains(string id) { return id != null && d.ContainsKey(id); }
+    public int Count { get { return d.Count; } }
+    public T Ensure(string id)
+    {
+        if (id == null) return null;
+        T v; if (d.TryGetValue(id, out v)) return v;
+        v = make(id); if (v == null) return null;
+        d[id] = v; Builds++; return v;
+    }
+    public bool Remove(string id) { return id != null && d.Remove(id); }
+    public List<T> Values { get { return d.Values.ToList(); } }
+}
+
 class HostApp
 {
     public readonly Application App;
     public Settings Settings = Store.LoadSettings();
     readonly Dictionary<string, Widget> widgets = new Dictionary<string, Widget>();
-    readonly Dictionary<string, FolderWindow> popups = new Dictionary<string, FolderWindow>();
+    readonly LazyMap<FolderWindow> popups;   // v0.9.4: built on demand (EnsurePopup), not for every folder before the desktop shows
+    readonly HashSet<string> warmed = new HashSet<string>();
     FileSystemWatcher fsw, dfw; DispatcherTimer deb, trimT, rdeb;
     IntPtr hook; Native.WinEventDelegate hookProc; bool fsHidden;
 
     public readonly DeskHost Desk;
-    public HostApp(Application app) { App = app; Desk = new DeskHost(this); }
+    public HostApp(Application app) { App = app; Desk = new DeskHost(this); popups = new LazyMap<FolderWindow>(MakePopup); }
     public IEnumerable<Widget> Widgets { get { return widgets.Values.ToList(); } }
     public void ReloadNow() { Reload(); }
     public void FolderChanged(FolderCfg f) { Widget w; if (widgets.TryGetValue(f.id, out w)) w.Refresh(f); FolderWindow p; if (popups.TryGetValue(f.id, out p)) p.Cfg = f; }
@@ -1923,11 +1972,10 @@ class HostApp
         FolderWindow.DropOnOtherFolder = DropOnFolderUnderMouse;
         FolderWindow.AnchorOf = id => { Widget aw; return widgets.TryGetValue(id, out aw) ? (Point?)aw.CenterPx() : null; };
         if (!Glass.Offscreen) { DeskMouse.ButtonDown = MenuWindow.CloseOutside; DeskMouse.Start(App.Dispatcher); }
-        try { RealFolders.SyncAll(); } catch (Exception ex) { Crash.Log("RealFolders.SyncAll(start)", ex); }
-        RealFolders.WriteLog();
+        // v0.9.4: show the cached folders right away (one PlaceAll for all of them); the desktop scan / sync / restore .bat run just after, in the background
         int i = 0;
-        foreach (var c in Store.LoadAll()) Add(c, i++);
-        Take.EnsureBat();
+        foreach (var c in Store.LoadAll()) Add(c, i++, false);
+        if (i > 0) Desk.PlaceAll();
         Ipc.ListenHost(this);
         if (Settings.hostMode && Settings.takeover) Desk.EnableWhenReady(); else { Take.Restore(); Desk.Reflow(true); }
         fsw = new FileSystemWatcher(Store.FDir, "*.json") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size, EnableRaisingEvents = true };
@@ -1960,38 +2008,69 @@ class HostApp
         trimT = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) }; trimT.Tick += (s, e) => { trimT.Stop(); Native.Trim(); };
         hookProc = OnForeground;
         hook = Native.SetWinEventHook(3, 3, IntPtr.Zero, hookProc, 0, 0, 0);   // EVENT_SYSTEM_FOREGROUND, out of context
-        App.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
-        {
-            foreach (var p in popups.Values) p.Warm();
-            trimT.Start();
-        }));
+        App.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(DeferredSync));
+        WarmPopups();
         if (Perf.On)
         {   // --bench only: open + close the first folder twice after warm-up so the open latency lands in hostperf.log
             var bt = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2500) }; int n = 0;
             bt.Tick += (s, e) =>
             {
-                var first = popups.Values.FirstOrDefault(); if (first == null || n >= 4) { bt.Stop(); return; }
-                if (n % 2 == 0) Open(first.Cfg.id); else first.Quit();
+                var firstId = widgets.Keys.FirstOrDefault(); if (firstId == null || n >= 4) { bt.Stop(); return; }
+                if (n % 2 == 0) Open(firstId); else { FolderWindow fp; if (popups.TryGetValue(firstId, out fp)) fp.Quit(); }
                 n++;
             };
             bt.Start();
         }
     }
-    void Add(FolderCfg c, int idx)
+    // v0.9.4: runs right after the desktop is visible (Background priority): restore .bat + real Desktop folders scan; a real change made while DeskPods was closed reloads the widgets
+    void DeferredSync()
     {
-        var w = new Widget(this, c, idx); widgets[c.id] = w; w.Show(); Desk.PlaceAll();
+        try { Take.EnsureBat(); } catch (Exception ex) { Crash.Log("Take.EnsureBat", ex); }
+        bool ch = false;
+        try { ch = RealFolders.SyncAll(); } catch (Exception ex) { Crash.Log("RealFolders.SyncAll(start)", ex); }
+        try { RealFolders.WriteLog(); } catch (Exception ex) { Crash.Log("RealFolders.WriteLog", ex); }
+        if (ch) { try { Reload(); } catch (Exception ex) { Crash.Log("Reload(after start sync)", ex); } }
+    }
+    // v0.9.4: popups warm up one by one when the dispatcher is idle; the user can click a folder at any moment (Open -> EnsurePopup builds it then)
+    void WarmPopups()
+    {
+        var ids = widgets.Keys.ToList(); int k = 0; Action step = null;
+        step = () =>
+        {
+            while (k < ids.Count)
+            {
+                string id = ids[k++]; if (!widgets.ContainsKey(id)) continue;
+                try { var p = EnsurePopup(id); if (p != null && !p.IsVisible && warmed.Add(id)) p.Warm(); } catch (Exception ex) { Crash.Log("popup warm-up", ex); }
+                break;
+            }
+            if (k < ids.Count) App.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, step);
+            else if (trimT != null) trimT.Start();
+        };
+        App.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, step);
+    }
+    public bool HasPopup(string id) { return popups.Contains(id); }
+    // the popup window of a folder, created on first use (idempotent). null when the folder has no widget (anymore)
+    public FolderWindow EnsurePopup(string id) { return popups.Ensure(id); }
+    FolderWindow MakePopup(string id)
+    {
+        Widget w; if (!widgets.TryGetValue(id, out w)) return null;
+        var c = w.Cfg;
         var p = new FolderWindow(c, true); p.Changed += cc => { Widget ww; if (widgets.TryGetValue(cc.id, out ww)) ww.Refresh(cc); };
         p.Hidden += () => { trimT.Stop(); trimT.Start(); };
         p.OtherChanged += c2 => { Widget w2; if (widgets.TryGetValue(c2.id, out w2)) w2.Refresh(c2); FolderWindow p2; if (popups.TryGetValue(c2.id, out p2)) p2.Cfg = c2; };
         p.Deleted += id2 => App.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => Reload()));
-        popups[c.id] = p;
+        return p;
+    }
+    void Add(FolderCfg c, int idx, bool place)
+    {
+        var w = new Widget(this, c, idx); widgets[c.id] = w; w.Show(); if (place) Desk.PlaceAll();
     }
     void Reload()
     {
         Settings = Store.LoadSettings();
         var all = Store.LoadAll(); var ids = new HashSet<string>(all.Select(c => c.id));
         foreach (var id in widgets.Keys.ToList())
-            if (!ids.Contains(id)) { widgets[id].Close(); widgets.Remove(id); popups[id].Close(); popups.Remove(id); }
+            if (!ids.Contains(id)) { widgets[id].Close(); widgets.Remove(id); warmed.Remove(id); FolderWindow gp; if (popups.TryGetValue(id, out gp)) { gp.Close(); popups.Remove(id); } }
         int idx = widgets.Count;
         foreach (var c in all)
         {
@@ -1999,9 +2078,9 @@ class HostApp
             if (widgets.TryGetValue(c.id, out w))
             {
                 if (w.Cfg.hasPos && !c.hasPos) { c.hasPos = true; c.px = w.Cfg.px; c.py = w.Cfg.py; }
-                popups[c.id].Cfg = c; w.Refresh(c);
+                w.Refresh(c); FolderWindow rp; if (popups.TryGetValue(c.id, out rp)) rp.Cfg = c;
             }
-            else Add(c, idx++);
+            else Add(c, idx++, true);
         }
         Desk.Reflow(false);
         Native.Trim();
@@ -2041,8 +2120,8 @@ class HostApp
     }
     public void Open(string id, bool rename = false)
     {
-        FolderWindow p;
-        if (!popups.TryGetValue(id, out p)) return;
+        var p = EnsurePopup(id);
+        if (p == null) return;
         p.RenameOnShow = rename;
         var sw = Stopwatch.StartNew();
         p.Present();
@@ -3186,6 +3265,9 @@ static class Program
     static int Main(string[] a)
     {
         Perf.Init(a); Perf.Mark("main");
+        // v0.9.4: multi-core JIT for the long-running modes (never in the one-shot / test modes; never throws)
+        if (!(a.Length >= 1 && (a[0] == "--selftest" || a[0] == "--uninstall" || a[0] == "--restore-desktop" || a[0] == "--guard" || a[0] == "--regen" || a[0] == "--migrate" || a[0] == "--make-manager-icon" || a[0] == "--sethost")))
+            StartupBoost.EnableJit(Store.Dir, (a.Length >= 1 && a[0] == "--host") ? StartupBoost.HostProfile : StartupBoost.UiProfile);
         if (a.Length >= 2 && a[0] == "--regen") { var f = Store.Load(a[1]); if (f == null) return 1; Store.Regenerate(f); return 0; }
         if (a.Length >= 1 && a[0] == "--migrate") { bool ch = RealFolders.SyncAll(); RealFolders.WriteLog(); return ch ? 0 : 2; }
         if (a.Length >= 2 && a[0] == "--make-manager-icon") { Gfx.WriteIco(a[1], s => Gfx.RenderManagerIcon(s)); return 0; }

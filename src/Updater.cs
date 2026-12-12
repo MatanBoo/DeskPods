@@ -17,8 +17,8 @@ using System.Windows.Threading;
 // clicks "Check for updates" in Settings or turned on "Automatic updates" (Settings.autoUpdate, off by default).
 public class UpdateInfo
 {
-    public string Version;     // "0.9.3-beta"
-    public string Tag;         // "v0.9.3-beta"
+    public string Version;     // "0.9.4-beta"
+    public string Tag;         // "v0.9.4-beta"
     public string HtmlUrl;     // release page
     public string ZipUrl;      // DeskPods-*.zip asset
     public string ZipName;
@@ -29,7 +29,7 @@ public class UpdateInfo
 
 static class Updater
 {
-    public const string Current = "0.9.3-beta";
+    public const string Current = "0.9.4-beta";
     public const string ApiUrl = "https://api.github.com/repos/MatanBoo/DeskPods/releases";
     public const string ReleasesPage = "https://github.com/MatanBoo/DeskPods/releases";
     public const int CheckHours = 12;
