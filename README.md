@@ -5,7 +5,7 @@
 <h1 align="center">DeskPods</h1>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-v0.9.4--beta-orange">
+  <img alt="version" src="https://img.shields.io/badge/version-v0.9.5--beta-orange">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2011-0A84FF">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-green">
   <a href="https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml"><img alt="build" src="https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml/badge.svg"></a>
@@ -16,7 +16,7 @@
 
 <p align="center"><b>Featherweight:</b> ~0% CPU while idle · ~35 MB of RAM · one small native <code>.exe</code> (no Electron, no hidden browser)</p>
 
-> **Beta:** DeskPods `v0.9.4-beta` is feature-complete but young. It never deletes your files, and one click restores your normal Windows desktop (see [Clean uninstall & emergency restore](#clean-uninstall--emergency-restore)).
+> **Beta:** DeskPods `v0.9.5-beta` is feature-complete but young. It never deletes your files, and one click restores your normal Windows desktop (see [Clean uninstall & emergency restore](#clean-uninstall--emergency-restore)).
 
 ## Why I built this
 
@@ -47,7 +47,7 @@ If you run into any bugs or have ideas for new features, I'd love to hear them �
 - **9 languages with full RTL** – English, Hebrew, Russian, Arabic, Spanish, French, German, Portuguese and Chinese. Hebrew and Arabic switch the whole UI to right-to-left. Follows the Windows display language automatically.
 - **Zero external dependencies** – a single `.exe` built on the .NET Framework that already ships with Windows. No installer, no runtime to download.
 - **Drag out exactly where you drop** – drag an app out of a folder and it lands right under the mouse, on any monitor. Drop it on another folder and it moves straight into that folder.
-- **"Update succeeded" notice + What's new** – after an update DeskPods opens as usual and shows a small notice in your accent color, with an **Info** button (what's new, plus a button to this GitHub page) and a **Welcome** button that reopens the setup screen.
+- **"Update succeeded" notice + What's new** – after an update DeskPods opens as usual and shows a small notice in your accent color, with an **Info** button (what's new, plus a button to this GitHub page) and a **Welcome** button that reopens the setup screen. The same welcome screen is also one click away at the very bottom of *Settings* (**Open welcome screen**), and anything you change there (language, accent color, automatic updates) shows up in *Settings* right away.
 - **Offline by default – zero telemetry, no accounts** – DeskPods never connects to the internet unless you click **Check for updates** in *Settings* or turn on **Automatic updates** (off by default; the first-run welcome screen asks). Even then it only contacts `api.github.com/repos/MatanBoo/DeskPods/releases` and GitHub's release downloads, and nothing about you or your PC is sent.
 
 ## Resource usage
@@ -70,7 +70,7 @@ Faster at every start: DeskPods shows your folders first and loads everything el
 
 ## Quick start (portable ZIP)
 
-1. Download `DeskPods-v0.9.4-beta.zip` from the [Releases](../../releases) page and extract it to **any writable folder** (for example `Documents\DeskPods`).
+1. Download `DeskPods-v0.9.5-beta.zip` from the [Releases](../../releases) page and extract it to **any writable folder** (for example `Documents\DeskPods`).
 2. Run `DeskPods.exe`. On the first start a short welcome screen explains DeskPods and lets you pick the language, your accent color, and whether DeskPods may check GitHub for updates (off by default).
 3. Create your first folder, then turn on **Desktop / Host Mode** in *Settings* so your folders appear on the desktop.
 

@@ -23,9 +23,9 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("DeskPods")]
 [assembly: AssemblyProduct("DeskPods")]
-[assembly: AssemblyVersion("0.9.4.0")]
-[assembly: AssemblyFileVersion("0.9.4.0")]
-[assembly: AssemblyInformationalVersion("0.9.4-beta")]
+[assembly: AssemblyVersion("0.9.5.0")]
+[assembly: AssemblyFileVersion("0.9.5.0")]
+[assembly: AssemblyInformationalVersion("0.9.5-beta")]
 [assembly: AssemblyDescription("Modern frosted glass desktop folders for Windows 11")]
 [assembly: AssemblyCopyright("Copyright \u00A9 2026 Matan Agai")]
 
@@ -2456,6 +2456,22 @@ class ManagerWindow : Window
         Action onLang = () => Dispatcher.BeginInvoke(new Action(ApplyLang));
         L.Changed += onLang; Closed += (s, e) => L.Changed -= onLang;
     }
+    // ---- v0.9.5: "Open welcome screen" at the bottom of Settings. What is saved in the welcome screen shows up here right away.
+    public Button welcomeBtn;
+    public Settings CurrentSettings { get { return st; } }
+    public WelcomeWindow OpenWelcome()
+    {
+        return WelcomeWindow.OpenFrom(this, () => RefreshFromStore(true), () => RefreshFromStore(false));
+    }
+    // re-read settings.json (written by the welcome screen) and rebuild: st = Store.LoadSettings(); L.Apply(st.language); BuildSide(); BuildMain();
+    // applyLang is false while the welcome screen is still open (it previews a language that is not saved yet; that language must stay)
+    public void RefreshFromStore(bool applyLang)
+    {
+        try { st = Store.LoadSettings(); } catch { return; }
+        if (applyLang) { L.Apply(st.language); FlowDirection = L.Flow; Title = L.T("DeskPods"); if (sideHd != null) sideHd.Text = L.T("התיקיות שלי"); if (newBtn != null) newBtn.Content = L.T("＋  תיקייה חדשה"); if (settingsBtn != null) settingsBtn.Content = L.T("הגדרות"); }
+        if (newBtn != null) newBtn.Background = new SolidColorBrush(Accent);
+        BuildSide(); BuildMain();
+    }
     // language switched: new texts + reading direction, rebuilt in place (keeps the open page)
     public void ApplyLang()
     {
@@ -3207,6 +3223,14 @@ class ManagerWindow : Window
             };
             sp.Children.Add(Card(SRow(L.T("איפוס Windows והסרה נקייה"), L.T("מחזיר את אייקוני שולחן העבודה ואת מצב הלחיצה של Windows, מסיר את ההפעלה האוטומטית ועוצר את התוכנה. שום קובץ או תיקייה לא נמחקים."), ub, true)));
         }
+        }
+        // ===== v0.9.5: the very bottom of Settings (every page): opens the welcome screen again
+        {
+            var wlb = UI.Btn(rd, L.T("פתח מסך פתיחה"), Color.FromArgb(0x2E, 255, 255, 255), Colors.White); wlb.Padding = new Thickness(18, 8, 18, 8);
+            wlb.Tag = "welcome-open"; welcomeBtn = wlb;
+            wlb.Click += (s, e) => OpenWelcome();
+            var wlc = Card(SRow(L.T("מסך פתיחה"), L.T("הצג שוב את מסך הפתיחה: הסבר קצר על DeskPods, שפה, צבע הדגשה ועדכונים אוטומטיים."), wlb, true));
+            wlc.Margin = new Thickness(0, 10, 0, 6); sp.Children.Add(wlc);
         }
 
         var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = sp };

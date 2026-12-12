@@ -35,8 +35,8 @@ static class UpdateNotice
         "אפשר לפתוח שוב את מסך הפתיחה מההודעה ולשנות שפה, צבע ועדכונים בכל רגע.",
         "קל במיוחד על המחשב: כמעט 0% מעבד במנוחה, בלי Electron ובלי דפדפן מוסתר.",
     };
-    // v0.9.4-beta highlights (faster cold start) + the always-true "featherweight" line
-    public static readonly string[] Highlights = { StartupBoost.LangKeys[0], StartupBoost.LangKeys[1], StartupBoost.LangKeys[2], LangKeys[13] };
+    // v0.9.5-beta highlights (Welcome button in Settings, live refresh) + the faster startup from v0.9.4 + the always-true "featherweight" line
+    public static readonly string[] Highlights = { WelcomeLink.LangKeys[2], WelcomeLink.LangKeys[3], StartupBoost.LangKeys[0], LangKeys[13] };
 
     // pure decision (self-tested):
     //  * same lastSeenVersion as this build            -> no notice

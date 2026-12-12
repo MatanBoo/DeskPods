@@ -88,7 +88,7 @@ static class SelfTest
             {   // ---- v0.9.2-beta: version metadata, marker migration (.deskpods.json + legacy .matanfolder.json), data-folder fallback
                 var fvi = System.Diagnostics.FileVersionInfo.GetVersionInfo(Store.Exe);
                 var asm = System.Reflection.Assembly.GetExecutingAssembly();
-                chk("version metadata: AssemblyVersion 0.9.4.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.9.4.0" && fvi.FileVersion == "0.9.4.0" && fvi.ProductVersion == "0.9.4-beta" && Updater.Current == fvi.ProductVersion);
+                chk("version metadata: AssemblyVersion 0.9.5.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.9.5.0" && fvi.FileVersion == "0.9.5.0" && fvi.ProductVersion == "0.9.5-beta" && Updater.Current == fvi.ProductVersion);
                 chk("version metadata: product / description / copyright (" + fvi.ProductName + " | " + fvi.Comments + " | " + fvi.LegalCopyright + ")", fvi.ProductName == "DeskPods" && !string.IsNullOrEmpty(fvi.Comments) && fvi.Comments.Contains("frosted glass") && !string.IsNullOrEmpty(fvi.LegalCopyright) && fvi.LegalCopyright.Contains("2026"));
                 {   // Unicode shortcuts (IShellLinkW / IPersistFile): non-ASCII folder + file names must round-trip on any Windows locale
                     string uni = System.IO.Path.Combine(tmp, "uni_\u05D1\u05D3\u05D9\u05E7\u05D4_\u0627\u062E\u062A\u0628\u0627\u0631_\u0442\u0435\u0441\u0442_\u6D4B\u8BD5");
@@ -243,7 +243,7 @@ static class SelfTest
                     chk("i18n: every v0.9.4 string (faster startup, multi-core JIT, background sync) translated in all 9 languages (missing " + miss4 + ")", miss4 == 0 && StartupBoost.LangKeys.Length == 3);
                     int missAll = 0; foreach (var k in L.Keys) foreach (var c in L.Codes) { if (string.IsNullOrEmpty(L.In(c, k))) missAll++; }
                     chk("i18n: all " + lk4.Count + " keys have a non-empty text in all 9 languages (missing " + missAll + ")", missAll == 0 && lk4.Count > 200);
-                    chk("what's new: v0.9.4 highlights (faster startup) are the first lines", UpdateNotice.Highlights.Length == 4 && UpdateNotice.Highlights[0] == StartupBoost.LangKeys[0] && UpdateNotice.Highlights[1] == StartupBoost.LangKeys[1] && UpdateNotice.Highlights[2] == StartupBoost.LangKeys[2]);
+                    chk("what's new: v0.9.5 highlights (welcome button in Settings, live refresh) are the first lines, then faster startup", UpdateNotice.Highlights.Length == 4 && UpdateNotice.Highlights[0] == WelcomeLink.LangKeys[2] && UpdateNotice.Highlights[1] == WelcomeLink.LangKeys[3] && UpdateNotice.Highlights[2] == StartupBoost.LangKeys[0]);
                 }
                 {
                     string vdir = System.IO.Path.Combine(tmp, "upd"); Directory.CreateDirectory(vdir); string why;
@@ -837,6 +837,40 @@ static class SelfTest
                 try { ww.Close(); } catch { }
             }
             catch (Exception ex) { log.Add("FAIL welcome " + (ex.InnerException ?? ex)); }
+            Settings v5Keep = null;
+            try
+            {   // ---- v0.9.5-beta: "Open welcome screen" button at the bottom of Settings (offscreen; the settings file is restored afterwards)
+                v5Keep = Store.LoadSettings();
+                var v5s = Store.LoadSettings(); v5s.language = "en"; v5s.accent = "#0A84FF"; v5s.autoUpdate = false; v5s.firstRunDone = true; Store.SaveSettings(v5s);
+                L.Apply("en");
+                var v5mw = new ManagerWindow(true); v5mw.ShowActivated = false; v5mw.Left = -20000; v5mw.Top = 0; v5mw.Show(); v5mw.UpdateLayout();
+                Pump(50);
+                var v5b = v5mw.welcomeBtn;
+                chk("settings: 'Open welcome screen' button exists and is localized (" + (v5b == null ? "none" : (string)v5b.Content) + ")", v5b != null && (string)v5b.Tag == "welcome-open" && (string)v5b.Content == "Open welcome screen");
+                var v5sv = FindScroll(v5mw.Content as DependencyObject); var v5sp = v5sv == null ? null : v5sv.Content as StackPanel;
+                var v5last = v5sp == null || v5sp.Children.Count == 0 ? null : v5sp.Children[v5sp.Children.Count - 1] as FrameworkElement;
+                chk("settings: the welcome button is the very last item at the bottom of Settings", v5b != null && v5last != null && (v5last == v5b || v5last.IsAncestorOf(v5b)));
+                v5b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(50);
+                var v5w = Application.Current.Windows.OfType<WelcomeWindow>().ToList();
+                chk("settings: clicking it opens the welcome screen (one window, non-modal, owned by Settings, no errors)", v5w.Count == 1 && v5w[0].Reopened && v5w[0].IsVisible && v5w[0].Owner == v5mw);
+                v5b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(50);
+                chk("settings: clicking it again does not open a second welcome screen", Application.Current.Windows.OfType<WelcomeWindow>().Count() == 1);
+                var v5ww = v5w[0];
+                v5ww.SelectAccent("#FF375F"); Pump(50);
+                chk("settings: an accent picked in the welcome screen is applied to Settings immediately", v5mw.CurrentSettings.accent == "#FF375F" && v5mw.CurrentSettings.language == "en");
+                v5ww.SelectLanguage("de"); v5ww.SetAutoUpdate(true); v5ww.Finish(); Pump(100);
+                chk("settings: Save in the welcome screen refreshes Settings (language, accent, automatic updates) and closes it",
+                    v5mw.CurrentSettings.language == "de" && v5mw.CurrentSettings.accent == "#FF375F" && v5mw.CurrentSettings.autoUpdate && L.Code == "de"
+                    && v5mw.welcomeBtn != null && (string)v5mw.welcomeBtn.Content == "Willkommensbildschirm öffnen" && !Application.Current.Windows.OfType<WelcomeWindow>().Any());
+                v5mw.Close();
+                int v5miss = 0; var v5lk = new HashSet<string>(L.Keys);
+                foreach (var k in WelcomeLink.LangKeys) { if (!v5lk.Contains(k)) { v5miss += 9; continue; } foreach (var c in L.Codes) { string v = L.In(c, k); if (string.IsNullOrEmpty(v) || (c != "he" && v == k)) v5miss++; } }
+                chk("i18n: every v0.9.5 string (welcome button, highlights) translated in all 9 languages (missing " + v5miss + ")", v5miss == 0 && WelcomeLink.LangKeys.Length == 4);
+                int v5all = 0; foreach (var k in L.Keys) foreach (var c in L.Codes) { if (string.IsNullOrEmpty(L.In(c, k))) v5all++; }
+                chk("i18n: all " + v5lk.Count + " keys have text in all 9 languages, 0 missing (missing " + v5all + ")", v5all == 0);
+            }
+            catch (Exception ex) { log.Add("FAIL v0.9.5 welcome button " + (ex.InnerException ?? ex)); }
+            finally { try { if (v5Keep != null) Store.SaveSettings(v5Keep); } catch { } }
             L.Apply(langWas);
             File.WriteAllText(System.IO.Path.Combine(outDir, "selftest.txt"), string.Join("\r\n", log));
                 Environment.Exit(0);

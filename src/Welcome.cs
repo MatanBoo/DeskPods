@@ -13,7 +13,10 @@ class WelcomeWindow : Window
     public readonly Settings St;
     public Action<Settings> Saver = s => Store.SaveSettings(s);
     public bool Done;
-    public bool Reopened;   // opened again from the "update succeeded" banner (firstRunDone already true)
+    public bool Reopened;   // opened again from the "update succeeded" banner or from Settings (firstRunDone already true)
+    public Action Saved;    // v0.9.5: Save was clicked and the choices are in settings.json (Settings refreshes itself)
+    public Action AccentChanged;   // v0.9.5: an accent swatch was picked and saved (Settings repaints with it right away)
+    static WelcomeWindow openOne;  // v0.9.5: at most one reopened welcome window at a time
     // the same accent swatches as Settings
     public static readonly string[] Accents = { "#0A84FF", "#BF5AF2", "#FF375F", "#FF9F0A", "#30D158", "#64D2FF" };
     public Color CurrentAccent { get { return Accent; } }
@@ -43,6 +46,17 @@ class WelcomeWindow : Window
     public static WelcomeWindow OpenFromBanner()
     {
         var w = new WelcomeWindow(Store.LoadSettings(), true);
+        if (Glass.Offscreen) { w.ShowActivated = false; w.Show(); } else { w.Show(); w.Activate(); }
+        return w;
+    }
+    // v0.9.5: from the bottom of Settings (non-modal, centered on the Settings window). A second click just brings the open one to the front.
+    public static WelcomeWindow OpenFrom(Window owner, Action saved, Action accentChanged)
+    {
+        if (openOne != null && openOne.IsLoaded) { try { openOne.Saved = saved; openOne.AccentChanged = accentChanged; openOne.Activate(); } catch { } return openOne; }
+        var w = new WelcomeWindow(Store.LoadSettings(), true);
+        w.Saved = saved; w.AccentChanged = accentChanged; openOne = w;
+        w.Closed += (o, e) => { if (openOne == w) openOne = null; };
+        try { if (owner != null && owner.IsVisible) { w.Owner = owner; w.WindowStartupLocation = WindowStartupLocation.CenterOwner; } } catch { }
         if (Glass.Offscreen) { w.ShowActivated = false; w.Show(); } else { w.Show(); w.Activate(); }
         return w;
     }
@@ -83,6 +97,7 @@ class WelcomeWindow : Window
         if (Reopened) { try { var cur = Store.LoadSettings(); cur.accent = hex; Saver(cur); } catch { } }
         else { try { Saver(St); } catch { } }
         Build();
+        if (Reopened && AccentChanged != null) { try { AccentChanged(); } catch { } }
     }
     public void Finish()
     {
@@ -93,6 +108,7 @@ class WelcomeWindow : Window
             try { L.Apply(St.language); } catch { }
         }
         else { try { Saver(St); } catch { } }
+        if (Saved != null) { try { Saved(); } catch (Exception ex) { Crash.Log("Welcome(saved)", ex); } }
         try { if (IsVisible) Close(); } catch { }
     }
     void Build()
@@ -176,4 +192,15 @@ class WelcomeWindow : Window
         track.MouseLeftButtonUp += (o, e) => { on = !on; paint(); cb(on); };
         return track;
     }
+}
+
+// ---------------------------------------------------------------- v0.9.5-beta: "Open welcome screen" button at the bottom of Settings
+static class WelcomeLink
+{
+    public static readonly string[] LangKeys = {
+        "פתח מסך פתיחה",
+        "הצג שוב את מסך הפתיחה: הסבר קצר על DeskPods, שפה, צבע הדגשה ועדכונים אוטומטיים.",
+        "כפתור חדש בתחתית ההגדרות פותח את מסך הפתיחה בכל רגע.",
+        "שינויים במסך הפתיחה (שפה, צבע, עדכונים) מופיעים מיד גם בהגדרות.",
+    };
 }
