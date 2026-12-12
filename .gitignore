@@ -21,3 +21,5 @@ DeskPods.exe
 DeskPods.new.exe
 release/
 _stage/
+installer/DeskPodsSetup/obj/
+DeskPods-Setup.exe

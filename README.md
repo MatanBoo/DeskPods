@@ -10,9 +10,12 @@
   <img alt="license" src="https://img.shields.io/badge/license-MIT-green">
   <a href="https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml"><img alt="build" src="https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml/badge.svg"></a>
   <a href="https://ko-fi.com/pizzaboo"><img alt="Ko-fi" src="https://img.shields.io/badge/Support%20on-Ko--fi-FF5E5B?logo=ko-fi&logoColor=white"></a>
+  <a href="https://x.com/MatanBoo1"><img alt="X (Twitter)" src="https://img.shields.io/badge/Follow-%40MatanBoo1-000000?logo=x&logoColor=white"></a>
 </p>
 
 <p align="center"><b>Modern frosted glass folders for your Windows 11 desktop.</b></p>
+
+<p align="center"><a href="https://github.com/MatanBoo/DeskPods/releases/latest/download/DeskPods-Setup.exe"><b>⬇️ Download DeskPods – one-click installer (always the latest version)</b></a><br><sub><a href="https://github.com/MatanBoo/DeskPods/releases/latest/download/DeskPods-Setup.exe">https://github.com/MatanBoo/DeskPods/releases/latest/download/DeskPods-Setup.exe</a><br>Windows 11 · no admin rights needed · portable ZIP on the <a href="../../releases/latest">Releases</a> page · news &amp; updates on X: <a href="https://x.com/MatanBoo1">@MatanBoo1</a></sub></p>
 
 <p align="center"><b>Featherweight:</b> ~0% CPU while idle · ~35 MB of RAM · one small native <code>.exe</code> (no Electron, no hidden browser)</p>
 
@@ -74,7 +77,18 @@ Faster at every start: DeskPods shows your folders first and loads everything el
 - Windows 11
 - .NET Framework 4.8 (already built into Windows 11 – nothing to install)
 
-## Quick start (portable ZIP)
+## Quick start
+
+### Option 1 – One-click installer (recommended)
+
+1. Download [**DeskPods-Setup.exe**](https://github.com/MatanBoo/DeskPods/releases/latest/download/DeskPods-Setup.exe) – this link always gives you the newest version – and double-click it.
+2. Click **Install DeskPods**. It installs for **your user only** into `%LOCALAPPDATA%\DeskPods` – **no administrator rights and no UAC prompt**. You can choose *Start DeskPods with Windows* (on by default) and an optional desktop shortcut; it adds a Start Menu shortcut and an entry in *Windows Settings → Apps → Installed apps*.
+3. Updating? Run the new `DeskPods-Setup.exe` (the button says **Update DeskPods**): it closes a running DeskPods, replaces the program and keeps your settings and folders.
+4. To remove it: *Settings → Apps → DeskPods → Uninstall*, or run `DeskPods-Setup.exe --uninstall`. It first gives you back your normal Windows desktop, then removes the program. Your settings and folders are kept.
+
+The installer is a single file with `DeskPods.exe` inside (checked against its SHA-256 before it is written). It is unsigned like the app, so SmartScreen may say *"Windows protected your PC"* – click **More info → Run anyway** (see [Transparency & security note](#transparency--security-note)). Its source is in [`installer/DeskPodsSetup`](installer/DeskPodsSetup); unattended mode: `DeskPods-Setup.exe --silent [--no-startup] [--desktop-shortcut] [--no-launch] [--dir "C:\path"]`.
+
+### Option 2 – Portable ZIP
 
 1. Download `DeskPods-v0.9.5-beta.zip` from the [Releases](../../releases) page and extract it to **any writable folder** (for example `Documents\DeskPods`).
 2. Run `DeskPods.exe`. On the first start a short welcome screen explains DeskPods and lets you pick the language, your accent color, and whether DeskPods may check GitHub for updates (off by default).
@@ -126,6 +140,8 @@ Pick one in *Settings → Language*, or leave it on *Auto* to follow Windows.
 ## Support
 
 DeskPods is free and open source. If you enjoy using it and want to support development, you can buy me a coffee on [Ko-fi](https://ko-fi.com/pizzaboo).
+
+Follow the project's news and updates on X: [@MatanBoo1](https://x.com/MatanBoo1).
 
 ## License
 
