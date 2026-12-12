@@ -8,6 +8,7 @@
   <img alt="version" src="https://img.shields.io/badge/version-v0.9.0--beta-orange">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2011-0A84FF">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-green">
+  <a href="https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml"><img alt="build" src="https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml/badge.svg"></a>
   <a href="https://ko-fi.com/pizzaboo"><img alt="Ko-fi" src="https://img.shields.io/badge/Support%20on-Ko--fi-FF5E5B?logo=ko-fi&logoColor=white"></a>
 </p>
 
