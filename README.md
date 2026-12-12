@@ -40,6 +40,12 @@ If you run into any bugs or have ideas for new features, I'd love to hear them �
 
 - **Barely uses your PC** – measured on a real Windows 11 desktop (16 threads, two monitors, 8 folders): the idle desktop process sits at **~0% CPU (0.02%)** and **~35 MB of RAM** (working set), and the small watchdog next to it uses about **1.4 MB**. See [Resource usage](#resource-usage).
 - **Fast cold start** – your folders appear on the desktop right away; their popup windows, the Desktop scan and the sync warm up quietly in the background, and .NET multi-core JIT (a tiny `deskpods-startup.profile` file next to `DeskPods.exe`) compiles the startup code in parallel from the second start on.
+- **Instant folder open & close** – the backdrop is captured in the background the moment you press a folder, so the animation starts ~10 ms after the click (open ~170 ms, close ~120 ms), with no live full-screen blur.
+- **Smooth on mixed-refresh-rate monitors** – animations stay smooth on every screen even when you mix, for example, a 144 Hz and a 75 Hz display.
+- **Type to search inside a folder** – open a folder and just type (Hebrew, English and any other language). A floating search bubble appears above the folder card; **Enter** launches the top match, **Esc** clears the search and closes it.
+- **Smart Sort** – order the apps in a folder **A–Z** or by **Most Used**, from Settings or the right-click menu.
+- **Custom folder colors & symbols** – pick any color with the full hue / saturation / brightness picker (or a **#RRGGBB** code) and one of 24 folder symbols, with an instant live preview on the desktop.
+- **Export / Import settings** – back up your settings to a single file and restore them any time.
 - **Modern frosted glass folders** – tap a folder on your desktop and its apps open in a smooth, translucent glass panel.
 - **Real folders, real files** – every DeskPods folder is an ordinary folder on your Desktop. Nothing is hidden away in a database; removing an app from a folder just moves the file back to the desktop.
 - **Dual-monitor rubber-band multi-select** – drag a selection box across the desktop (and across both monitors) to select, move or delete many icons and folders at once.
