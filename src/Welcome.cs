@@ -76,7 +76,8 @@ class WelcomeWindow : Window
         card.BorderBrush = new SolidColorBrush(W(0x22));
         card.Background = new LinearGradientBrush(Color.FromRgb(0x24, 0x24, 0x2E), Color.FromRgb(0x14, 0x14, 0x19), 90);
         card.Effect = new DropShadowEffect { BlurRadius = 28, ShadowDepth = 0, Opacity = 0.55 };
-        card.MouseLeftButtonDown += (o, e) => { try { if (e.ButtonState == MouseButtonState.Pressed && !Glass.Offscreen) DragMove(); } catch { } };
+        // v0.9.5 fix: only drag when the press was not on a clickable control (a DragMove move-loop would swallow the click)
+        card.MouseLeftButtonDown += (o, e) => { try { if (!e.Handled && e.ChangedButton == MouseButton.Left && e.ButtonState == MouseButtonState.Pressed && !Glass.Offscreen) DragMove(); } catch { } };
         Content = card;
         PreviewKeyDown += (o, e) => { if (e.Key == Key.Enter) { e.Handled = true; Finish(); } else if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
         Build();
@@ -111,6 +112,13 @@ class WelcomeWindow : Window
         if (Saved != null) { try { Saved(); } catch (Exception ex) { Crash.Log("Welcome(saved)", ex); } }
         try { if (IsVisible) Close(); } catch { }
     }
+    // v0.9.5 fix: act on the press and mark it handled, so the card's drag handler never starts a window move that eats the click.
+    // (acting on the press also keeps the click even if the mouse moves a pixel before it is released)
+    public static void Clickable(Border b, Action act)
+    {
+        b.MouseLeftButtonDown += (o, e) => { e.Handled = true; try { if (act != null) act(); } catch (Exception ex) { Crash.Log("Welcome(click)", ex); } };
+        b.MouseLeftButtonUp += (o, e) => { e.Handled = true; };
+    }
     void Build()
     {
         FlowDirection = L.Flow;
@@ -143,7 +151,7 @@ class WelcomeWindow : Window
             if (cd != "auto") lbl.FlowDirection = L.IsRtlCode(cd) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
             var c = new Border { CornerRadius = new CornerRadius(9), Padding = new Thickness(12, 7, 12, 7), Margin = new Thickness(0, 0, 6, 6), Cursor = Cursors.Hand, Child = lbl, Tag = "lang:" + cd,
                 Background = on ? new SolidColorBrush(Accent) : new SolidColorBrush(W(0x1C)) };
-            c.MouseLeftButtonUp += (o, e) => SelectLanguage(cd);
+            Clickable(c, () => SelectLanguage(cd));
             wrap.Children.Add(c);
         }
         sp.Children.Add(wrap);
@@ -158,7 +166,7 @@ class WelcomeWindow : Window
             var o = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(17), BorderThickness = new Thickness(2.5), Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.Hand, Padding = new Thickness(2.5),
                 BorderBrush = on ? Brushes.White : Brushes.Transparent, Tag = "accent:" + hx,
                 Child = new Border { CornerRadius = new CornerRadius(14), Background = new SolidColorBrush(Gfx.Parse(hx)) } };
-            o.MouseLeftButtonUp += (s2, e2) => SelectAccent(hx);
+            Clickable(o, () => SelectAccent(hx));
             sw.Children.Add(o);
         }
         sp.Children.Add(sw);
@@ -180,7 +188,17 @@ class WelcomeWindow : Window
         var go = UI.Btn(rd, Reopened ? L.T("שמור") : L.T("בואו נתחיל"), Accent, Colors.White); GoButton = go; go.Padding = new Thickness(30, 11, 30, 11); go.FontSize = 15; go.FontWeight = FontWeights.SemiBold;
         go.HorizontalAlignment = HorizontalAlignment.Stretch; go.IsDefault = true; go.Click += (o, e) => Finish();
         sp.Children.Add(go);
-        card.Child = sp;
+        if (Reopened)
+        {   // v0.9.5 fix: a clickable close x (same as Esc: closes without saving the unsaved choices)
+            var root = new Grid(); root.Children.Add(sp);
+            var x = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Background = new SolidColorBrush(W(0x14)), Cursor = Cursors.Hand, Tag = "close",
+                HorizontalAlignment = L.IsRtl ? HorizontalAlignment.Left : HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(12),
+                Child = new TextBlock { Text = "\u00D7", Foreground = new SolidColorBrush(W(0xCC)), FontSize = 17, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -2, 0, 0) } };
+            x.MouseEnter += (o, e) => x.Background = new SolidColorBrush(W(0x30)); x.MouseLeave += (o, e) => x.Background = new SolidColorBrush(W(0x14));
+            Clickable(x, () => Close());
+            root.Children.Add(x); card.Child = root;
+        }
+        else card.Child = sp;
     }
     FrameworkElement Toggle(bool on, Action<bool> cb)
     {
@@ -189,7 +207,7 @@ class WelcomeWindow : Window
         track.Child = knob;
         Action paint = () => { track.Background = new SolidColorBrush(on ? Accent : W(0x40)); knob.HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left; };
         paint();
-        track.MouseLeftButtonUp += (o, e) => { on = !on; paint(); cb(on); };
+        Clickable(track, () => { on = !on; paint(); cb(on); });
         return track;
     }
 }

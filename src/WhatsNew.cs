@@ -147,7 +147,9 @@ class UpdateBanner : Window
         var x = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Background = new SolidColorBrush(W(0x14)), Cursor = Cursors.Hand, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, Tag = "close",
             Child = new TextBlock { Text = "\u00D7", Foreground = new SolidColorBrush(W(0xCC)), FontSize = 16, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -2, 0, 0) } };
         x.MouseEnter += (s, e) => x.Background = new SolidColorBrush(W(0x30)); x.MouseLeave += (s, e) => x.Background = new SolidColorBrush(W(0x14));
-        x.MouseLeftButtonUp += (s, e) => Dismiss();
+        // v0.9.5 fix: the banner itself is not draggable, but handle the press anyway so the x closes on the press
+        x.MouseLeftButtonDown += (s, e) => { e.Handled = true; Dismiss(); };
+        x.MouseLeftButtonUp += (s, e) => { e.Handled = true; };
         Grid.SetColumn(x, 2); g.Children.Add(x);
 
         Card = new Border
@@ -200,7 +202,7 @@ class WhatsNewWindow : Window
         var card = new Border { CornerRadius = new CornerRadius(22), Margin = new Thickness(24), BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(W(0x22)),
             Background = new LinearGradientBrush(Color.FromArgb(0xF5, 0x26, 0x26, 0x30), Color.FromArgb(0xF7, 0x14, 0x14, 0x19), 90),
             Effect = new DropShadowEffect { BlurRadius = 28, ShadowDepth = 0, Opacity = 0.55 } };
-        card.MouseLeftButtonDown += (o, e) => { try { if (e.ButtonState == MouseButtonState.Pressed && !Glass.Offscreen) DragMove(); } catch { } };
+        card.MouseLeftButtonDown += (o, e) => { try { if (!e.Handled && e.ChangedButton == MouseButton.Left && e.ButtonState == MouseButtonState.Pressed && !Glass.Offscreen) DragMove(); } catch { } };
         var sp = new StackPanel { Margin = new Thickness(32, 28, 32, 26) };
         var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 16) };
         try { var src = AppIcon.Wpf(); if (src != null) { var img = new System.Windows.Controls.Image { Source = src, Width = 44, Height = 44, Margin = new Thickness(0, 0, 14, 0) }; RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality); head.Children.Add(img); } } catch { }

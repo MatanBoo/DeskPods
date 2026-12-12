@@ -837,6 +837,38 @@ static class SelfTest
                 try { ww.Close(); } catch { }
             }
             catch (Exception ex) { log.Add("FAIL welcome " + (ex.InnerException ?? ex)); }
+            try
+            {   // ---- v0.9.5 fix: the welcome controls were unclickable (the card's DragMove swallowed the press). Press = MouseLeftButtonDown raised on the control (offscreen, throwaway settings)
+                Func<DependencyObject, string, Border> byTag = null;
+                byTag = (d, tag) => { if (d == null) return null; var b = d as Border; if (b != null && (b.Tag as string) == tag) return b; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) { var f = byTag(VisualTreeHelper.GetChild(d, i), tag); if (f != null) return f; } return null; };
+                Func<Border, bool> press = b => { if (b == null) return false; var mba = new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent }; b.RaiseEvent(mba); return mba.Handled; };
+                L.Apply("en");
+                Settings ckSaved = null; var ckS = new Settings { firstRunDone = false, language = "en", accent = "#0A84FF", autoUpdate = false };
+                var ck = new WelcomeWindow(ckS); ck.Saver = x => ckSaved = x; ck.ShowActivated = false; ck.WindowStartupLocation = WindowStartupLocation.Manual; ck.Left = -20000; ck.Top = 0; ck.Show(); ck.UpdateLayout();
+                bool hLang = press(byTag(ck, "lang:de")); ck.UpdateLayout();
+                chk("welcome click fix: pressing a language pill is handled (no window drag) and picks the language (" + ck.St.language + ")", hLang && ck.St.language == "de" && L.Code == "de");
+                bool hAcc = press(byTag(ck, "accent:#30D158")); ck.UpdateLayout();
+                chk("welcome click fix: pressing an accent swatch is handled and applies + saves the accent (" + ck.St.accent + ")", hAcc && ck.St.accent == "#30D158" && ckSaved != null && ckSaved.accent == "#30D158");
+                bool hTog = press(byTag(ck, "autoUpdate")); ck.UpdateLayout();
+                bool togOn = ck.St.autoUpdate;
+                bool hTog2 = press(byTag(ck, "autoUpdate")); ck.UpdateLayout();
+                chk("welcome click fix: pressing the automatic-updates switch is handled and flips it (on, then off again)", hTog && togOn && hTog2 && !ck.St.autoUpdate);
+                chk("welcome (first run): no close x in the corner (unchanged look)", byTag(ck, "close") == null);
+                try { ck.Close(); } catch { }
+                var ckR = new WelcomeWindow(new Settings { firstRunDone = true, language = "en", accent = "#0A84FF" }, true); ckR.Saver = x => { }; ckR.ShowActivated = false; ckR.WindowStartupLocation = WindowStartupLocation.Manual; ckR.Left = -20000; ckR.Top = 0; ckR.Show(); ckR.UpdateLayout();
+                var ckX = byTag(ckR, "close");
+                bool hX = press(ckX); Pump(50);
+                chk("welcome (reopened): the corner x exists, its press is handled, and it closes the window", ckX != null && hX && !ckR.IsVisible && !ckR.Done);
+                Func<DependencyObject, string, Border> byTagL = null;   // logical tree (the banner is never shown here)
+                byTagL = (d, tag) => { if (d == null) return null; var b = d as Border; if (b != null && (b.Tag as string) == tag) return b; foreach (var ch in LogicalTreeHelper.GetChildren(d)) { var f = byTagL(ch as DependencyObject, tag); if (f != null) return f; } return null; };
+                var ckB = new UpdateBanner(Updater.Current);
+                var ckBx = byTagL(ckB, "close");
+                bool hBx = press(ckBx);
+                chk("update banner: pressing the close x is handled (" + hBx + ")", ckBx != null && hBx);
+                try { ckB.Close(); } catch { }
+                L.Apply(Store.LoadSettings().language);
+            }
+            catch (Exception ex) { log.Add("FAIL welcome click fix " + (ex.InnerException ?? ex)); }
             Settings v5Keep = null;
             try
             {   // ---- v0.9.5-beta: "Open welcome screen" button at the bottom of Settings (offscreen; the settings file is restored afterwards)
