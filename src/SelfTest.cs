@@ -243,7 +243,7 @@ static class SelfTest
                     chk("i18n: every v0.9.4 string (faster startup, multi-core JIT, background sync) translated in all 9 languages (missing " + miss4 + ")", miss4 == 0 && StartupBoost.LangKeys.Length == 3);
                     int missAll = 0; foreach (var k in L.Keys) foreach (var c in L.Codes) { if (string.IsNullOrEmpty(L.In(c, k))) missAll++; }
                     chk("i18n: all " + lk4.Count + " keys have a non-empty text in all 9 languages (missing " + missAll + ")", missAll == 0 && lk4.Count > 200);
-                    chk("what's new: v0.9.5 highlights (welcome button in Settings, live refresh) are the first lines, then faster startup", UpdateNotice.Highlights.Length == 4 && UpdateNotice.Highlights[0] == WelcomeLink.LangKeys[2] && UpdateNotice.Highlights[1] == WelcomeLink.LangKeys[3] && UpdateNotice.Highlights[2] == StartupBoost.LangKeys[0]);
+                    chk("what's new: v0.9.5 highlights (search, smart sort, folder look, settings backup, mixed-Hz smoothness)", UpdateNotice.Highlights.Length == 5 && UpdateNotice.Highlights[0] == Features095.LangKeys[27] && UpdateNotice.Highlights[4] == Features095.LangKeys[31]);
                 }
                 {
                     string vdir = System.IO.Path.Combine(tmp, "upd"); Directory.CreateDirectory(vdir); string why;
@@ -997,6 +997,123 @@ static class SelfTest
             }
             catch (Exception ex) { log.Add("FAIL v0.9.5 welcome button " + (ex.InnerException ?? ex)); }
             finally { try { if (v5Keep != null) Store.SaveSettings(v5Keep); } catch { } }
+            Settings f5Keep = null; string f5Lang = L.Setting;
+            try
+            {   // ---- v0.9.5-beta features (offline, throwaway data only; settings.json is restored afterwards)
+                f5Keep = Store.LoadSettings();
+                L.Apply("en");
+                var jsF = new System.Web.Script.Serialization.JavaScriptSerializer();
+                // ---- type-to-search: pure filter
+                var sa = new List<AppCfg> { new AppCfg { name = "Chrome", path = "c:\\x\\chrome.lnk" }, new AppCfg { name = "Steam", path = "c:\\x\\steam.lnk" }, new AppCfg { name = "כרום עבודה", path = "c:\\x\\w.lnk" }, new AppCfg { name = "Spotify", path = "c:\\x\\spotify.lnk" }, new AppCfg { name = "Discord", path = "c:\\x\\discord.lnk" } };
+                chk("search: English, case-insensitive substring (\"CHR\" -> Chrome)", FolderSearch.Filter(sa, "CHR").Select(x => x.name).SequenceEqual(new[] { "Chrome" }));
+                chk("search: keeps the folder order (\"s\" -> Steam, Spotify, Discord)", FolderSearch.Filter(sa, "s").Select(x => x.name).SequenceEqual(new[] { "Steam", "Spotify", "Discord" }));
+                chk("search: Hebrew substring (\"עבו\" -> כרום עבודה)", FolderSearch.Filter(sa, "עבו").Select(x => x.name).SequenceEqual(new[] { "כרום עבודה" }));
+                chk("search: empty / spaces show everything, no match -> nothing", FolderSearch.Filter(sa, "").Count == 5 && FolderSearch.Filter(sa, "   ").Count == 5 && FolderSearch.Filter(sa, "zzz").Count == 0 && FolderSearch.Filter(null, "a").Count == 0);
+                chk("search: only printable characters are typed, Backspace removes the last one, capped at 64", FolderSearch.Append("ab", "c\u0008\r") == "abc" && FolderSearch.Back("abc") == "ab" && FolderSearch.Back("") == "" && FolderSearch.Append(new string('x', 70), "y").Length == 64);
+                // ---- type-to-search inside a real (offscreen, never shown) folder window
+                var scfg = new FolderCfg { id = "selftest_search", name = "Search test" }; foreach (var x in sa) scfg.apps.Add(new AppCfg { name = x.name, path = x.path });
+                var sw5 = new FolderWindow(scfg, true); sw5.Warm();
+                bool typed = sw5.TypeSearch("S") & sw5.TypeSearch("t");
+                chk("folder search: typing filters live (\"St\" -> Steam), the search pill shows the query, the first match is highlighted",
+                    typed && sw5.SearchQuery == "St" && sw5.VisibleApps.Count == 1 && sw5.VisibleApps[0].name == "Steam" && sw5.SearchPill.Visibility == Visibility.Visible && sw5.ActiveIndex == 0);
+                var pick5 = sw5.SearchPick(); bool back5 = sw5.SearchBack();
+                chk("folder search: Enter picks the highlighted match, Backspace removes the last letter (\"S\" -> 3 apps)", pick5 != null && pick5.name == "Steam" && back5 && sw5.SearchQuery == "S" && sw5.VisibleApps.Count == 3);
+                bool esc1 = sw5.SearchEscape(), esc2 = sw5.SearchEscape();
+                chk("folder search: Esc clears the search first (pill hidden, all apps back); Esc on an empty search closes as usual", esc1 && !esc2 && sw5.SearchQuery == "" && sw5.VisibleApps.Count == 5 && sw5.SearchPill.Visibility == Visibility.Collapsed);
+                sw5.TypeSearch("כ");
+                chk("folder search: Hebrew typing (\"כ\" -> כרום עבודה)", sw5.VisibleApps.Count == 1 && sw5.VisibleApps[0].name == "כרום עבודה");
+                sw5.TypeSearch("zz");
+                chk("folder search: no match -> empty list, Enter picks nothing", sw5.VisibleApps.Count == 0 && sw5.SearchPick() == null);
+                chk("folder search: a leading space / control text is ignored", new FolderWindow(scfg, true).TypeSearch(" ") == false);
+                typeof(FolderWindow).GetField("st", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(sw5, new Settings { folderAnim = false });
+                sw5.Quit(); Pump(100);
+                chk("folder search: closing the folder resets the search (next open starts fresh)", sw5.SearchQuery == "" && sw5.SearchPill.Visibility == Visibility.Collapsed);
+                try { sw5.Close(); } catch { }
+                // ---- smart sort + launch counts
+                var so = new FolderCfg { id = "selftest_sort", name = "Sort" };
+                so.apps.Add(new AppCfg { name = "zeta", path = "p1", uses = 2 }); so.apps.Add(new AppCfg { name = "Alpha", path = "p2", uses = 9 }); so.apps.Add(new AppCfg { name = "beta", path = "p3", uses = 2 }); so.apps.Add(new AppCfg { name = "Gamma", path = "p4" });
+                FolderSort.ByName(so);
+                chk("smart sort: A-Z, case-insensitive (Alpha, beta, Gamma, zeta)", so.apps.Select(x => x.name).SequenceEqual(new[] { "Alpha", "beta", "Gamma", "zeta" }));
+                FolderSort.ByMostUsed(so);
+                chk("smart sort: most used first, ties by name (Alpha 9, beta 2, zeta 2, Gamma 0)", so.apps.Select(x => x.name).SequenceEqual(new[] { "Alpha", "beta", "zeta", "Gamma" }));
+                var g0 = so.apps.First(x => x.name == "Gamma"); for (int k = 0; k < 3; k++) FolderSort.CountLaunch(so, g0, false);
+                FolderSort.ByMostUsed(so);
+                chk("smart sort: 3 launches move Gamma above the 2-use apps", so.apps[0].name == "Alpha" && so.apps[1].name == "Gamma" && g0.uses == 3);
+                var rtF = jsF.Deserialize<FolderCfg>(jsF.Serialize(so));
+                var oldF = jsF.Deserialize<FolderCfg>("{\"id\":\"o1\",\"name\":\"Old\",\"apps\":[{\"name\":\"A\",\"path\":\"p\"}]}");
+                chk("folder json: 'uses' persists; an old json without uses / tint / badge loads as 0 / \"\" / \"\"", rtF.apps.First(x => x.name == "Gamma").uses == 3 && oldF.apps[0].uses == 0 && oldF.tint == "" && oldF.badge == "");
+                var mgT = new FolderCfg { id = "m" }; mgT.apps.Add(new AppCfg { name = "A", path = "P1" }); var mgS = new FolderCfg { id = "m" }; mgS.apps.Add(new AppCfg { name = "A", path = "p1", uses = 7 });
+                FolderSort.MergeUses(mgT, mgS);
+                chk("smart sort: the settings window keeps launch counts saved by the host", mgT.apps[0].uses == 7);
+                // ---- folder look (tint + badge)
+                var lk = new FolderCfg { id = "selftest_look", name = "Look", tint = "#bf5af2", badge = "\uE7FC" };
+                var rtL = jsF.Deserialize<FolderCfg>(jsF.Serialize(lk));
+                chk("folder look: tint + badge persist and normalize (#BF5AF2, game symbol); bad values fall back to the default look",
+                    FolderLook.NormTint(rtL.tint) == "#BF5AF2" && FolderLook.NormBadge(rtL.badge) == "\uE7FC" && FolderLook.NormTint("red") == "" && FolderLook.NormTint("#12345") == "" && FolderLook.NormBadge("X") == "" && FolderLook.Tints.Length == 6 && FolderLook.Badges.Length == 8);
+                Func<BitmapSource, int, int, Color> px = (b, x, y) => { var buf = new byte[4]; b.CopyPixels(new Int32Rect(x, y, 1, 1), buf, 4, 0); return Color.FromArgb(buf[3], buf[2], buf[1], buf[0]); };
+                var plain = FolderLook.Render(160, new FolderCfg { id = "p", name = "p" }, "#0A84FF"); var tinted = FolderLook.Render(160, lk, "#0A84FF");
+                var pb = px(plain, 80, 140); var tb5 = px(tinted, 80, 140); var bdg = px(tinted, 132, 48); var nob = px(plain, 132, 48);
+                log.Add("INFO folder look pixels: plain " + pb + " tinted " + tb5 + " badge " + bdg);
+                chk("folder look: the tile is tinted (purple glass) and the default tile stays neutral", tb5.B - tb5.G > 15 && Math.Abs(pb.B - pb.G) < 14);
+                chk("folder look: a round badge in the tint color is drawn in the top corner (none without a badge)", Math.Abs(bdg.R - 0xBF) < 40 && Math.Abs(bdg.B - 0xF2) < 40 && Math.Abs(nob.R - 0xBF) > 40);
+                var plcfg = new FolderCfg { id = "selftest_look2", name = "Look", tint = "#30D158", badge = "\uE943" }; plcfg.apps.Add(new AppCfg { name = "A", path = "c:\\x\\a.lnk" });
+                var lw = new FolderWindow(plcfg, true); lw.Warm();
+                var bfx = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                var ttb = typeof(FolderWindow).GetField("titleTb", bfx).GetValue(lw) as TextBlock;
+                chk("folder look: the open folder shows the symbol right next to its title and builds without errors", ttb != null && ttb.Inlines.OfType<System.Windows.Documents.InlineUIContainer>().Count() == 1 && ttb.Inlines.OfType<System.Windows.Documents.Run>().Any(x => x.Text == "Look"));
+                if (ttb != null) log.Add("INFO folder title inlines: " + string.Join(",", ttb.Inlines.Select(x => x.GetType().Name).ToArray()));
+                try { lw.Close(); } catch { }
+                foreach (var bg in FolderLook.Badges) { var ico = Gfx.RenderBitmap(32, new List<BitmapSource>(), "#FF375F", bg, Colors.Blue); if (ico == null) throw new Exception("badge render"); }
+                log.Add("PASS folder look: every badge renders at icon sizes (32px) without errors");
+                // ---- settings backup (pure helpers)
+                string bdir = System.IO.Path.Combine(tmp, "backup"); Directory.CreateDirectory(bdir);
+                string bf1 = System.IO.Path.Combine(bdir, SettingsBackup.DefaultFileName), bf2 = System.IO.Path.Combine(bdir, "bad.json");
+                var bs = new Settings { accent = "#FF9F0A", language = "de", iconSize = 96, hoverStyle = "glow", columns = 4, animSync = false, animRate = 120 };
+                SettingsBackup.ExportTo(bf1, bs);
+                var back = SettingsBackup.ReadFrom(bf1);
+                chk("settings backup: export -> import round-trip keeps the settings", File.Exists(bf1) && back.accent == "#FF9F0A" && back.language == "de" && back.iconSize == 96 && back.hoverStyle == "glow" && back.columns == 4 && !back.animSync && back.animRate == 120);
+                int rej = 0; var bads = new[] { "{not json", "", "[1,2,3]", "{\"foo\":1,\"bar\":2}", "\"text\"", "null" };
+                foreach (var bad in bads) { File.WriteAllText(bf2, bad); try { SettingsBackup.ReadFrom(bf2); } catch (InvalidDataException) { rej++; } }
+                chk("settings backup: invalid / foreign JSON is rejected (" + rej + "/" + bads.Length + ")", rej == bads.Length);
+                string sp5 = System.IO.Path.Combine(Store.Dir, "settings.json");
+                Store.SaveSettings(Store.LoadSettings()); byte[] before5 = File.ReadAllBytes(sp5);
+                File.WriteAllText(bf2, "{broken"); bool threw5 = false; try { SettingsBackup.ImportFrom(bf2); } catch (InvalidDataException) { threw5 = true; }
+                chk("settings backup: a rejected import never touches settings.json", threw5 && File.ReadAllBytes(sp5).SequenceEqual(before5));
+                var cur5 = Store.LoadSettings(); SettingsBackup.ImportFrom(bf1); var re5 = Store.LoadSettings();
+                chk("settings backup: a valid import is saved; this PC's system switches (host mode, takeover, autostart, click mode) stay",
+                    re5.accent == "#FF9F0A" && re5.language == "de" && re5.hostMode == cur5.hostMode && re5.takeover == cur5.takeover && re5.autostart == cur5.autostart && re5.origDoubleClick == cur5.origDoubleClick);
+                // ---- settings backup in the Settings window (offscreen, no file dialogs)
+                Store.SaveSettings(f5Keep); var en5 = Store.LoadSettings(); en5.language = "en"; Store.SaveSettings(en5); L.Apply("en");
+                var bmw = new ManagerWindow(true); bmw.ShowActivated = false; bmw.Left = -20000; bmw.Top = 0; bmw.Show(); bmw.UpdateLayout(); Pump(50);
+                chk("settings: Export / Import buttons exist and are localized", bmw.exportBtn != null && bmw.importBtn != null && (string)bmw.exportBtn.Content == "Export settings" && (string)bmw.importBtn.Content == "Import settings");
+                string bf3 = System.IO.Path.Combine(bdir, "from-window.json");
+                chk("settings: Export writes the current settings with an inline confirmation", bmw.ExportSettingsTo(bf3) && File.Exists(bf3) && bmw.BackupStatus != null && bmw.BackupStatus.Visibility == Visibility.Visible);
+                bool badImp = bmw.ImportSettingsFrom(bf2);
+                chk("settings: importing a broken file shows an error and changes nothing", !badImp && bmw.BackupStatus.Text.StartsWith("Import failed") && Store.LoadSettings().language == "en");
+                bool goodImp = bmw.ImportSettingsFrom(bf1); Pump(50);
+                chk("settings: a valid import is applied at once (language, accent) and confirmed", goodImp && bmw.CurrentSettings.accent == "#FF9F0A" && L.Code == "de" && bmw.BackupStatus != null && bmw.BackupStatus.Visibility == Visibility.Visible);
+                bmw.Close(); Pump(50);
+                // ---- mixed refresh rates: universal (any count / any combination), never down-throttled to the slower monitor
+                int[][] combos = { new[] { 144, 75 }, new[] { 75, 144 }, new[] { 60, 75 }, new[] { 60, 120 }, new[] { 165, 60, 75 }, new[] { 240, 144 }, new[] { 360, 60, 240 }, new[] { 60, 60, 60 }, new[] { 120 }, new[] { 59, 100, 75, 165 } };
+                int badC = 0; foreach (var cmb in combos) if (Motion.PaceRate(cmb) != cmb.Max()) badC++;
+                chk("mixed refresh rates: animations pace at the fastest monitor for every combination (" + combos.Length + " setups, 1-4 monitors, 59-360Hz; e.g. 144+75 -> 144)", badC == 0 && Motion.PaceRate(new[] { 144, 75 }) == 144);
+                chk("mixed refresh rates: no detected rate falls back to a sane value (30-1000)", Motion.PaceRate(new int[0]) >= 30 && Motion.PaceRate(null) <= 1000 && Motion.PaceRate(new[] { 0, 1 }) >= 30);
+                bool syncWas = Motion.Sync; int manWas = Motion.Manual;
+                Motion.Sync = true; int rf = Motion.RateFor(null); double fg = Motion.FrameGap();
+                log.Add("INFO monitors: " + string.Join(" | ", Motion.Describe().ToArray()) + "  -> animation pace " + rf + "Hz on every monitor");
+                chk("auto sync: every animation and frame-driven effect uses the fastest monitor's rate (" + rf + "Hz), on every monitor", rf == Motion.MaxRate() && Math.Abs(fg - 1.0 / rf) < 1e-9);
+                Motion.Sync = false; Motion.Manual = 75;
+                chk("manual rate is still honored exactly when sync is off (75Hz)", Motion.RateFor(null) == 75);
+                Motion.Sync = syncWas; Motion.Manual = manWas;
+                // ---- i18n
+                int f5miss = 0; var f5lk = new HashSet<string>(L.Keys);
+                foreach (var k in Features095.LangKeys) { if (!f5lk.Contains(k)) { f5miss += 9; continue; } foreach (var c in L.Codes) { string v = L.In(c, k); if (string.IsNullOrEmpty(v) || (c != "he" && v == k)) f5miss++; } }
+                chk("i18n: every new v0.9.5 string (search, sort, folder look, backup, refresh rate) in all 9 languages (missing " + f5miss + ")", f5miss == 0 && Features095.LangKeys.Length == 32);
+                int f5all = 0; foreach (var c in L.Codes) f5all += L.Missing(c).Count;
+                chk("i18n: all " + f5lk.Count + " keys translated in all 9 languages, 0 missing (missing " + f5all + ")", f5all == 0);
+            }
+            catch (Exception ex) { log.Add("FAIL v0.9.5 features " + (ex.InnerException ?? ex)); }
+            finally { try { if (f5Keep != null) Store.SaveSettings(f5Keep); } catch { } try { L.Apply(f5Lang); } catch { } }
             L.Apply(langWas);
             File.WriteAllText(System.IO.Path.Combine(outDir, "selftest.txt"), string.Join("\r\n", log));
                 Environment.Exit(0);

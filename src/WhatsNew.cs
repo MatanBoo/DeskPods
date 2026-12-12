@@ -36,7 +36,8 @@ static class UpdateNotice
         "קל במיוחד על המחשב: כמעט 0% מעבד במנוחה, בלי Electron ובלי דפדפן מוסתר.",
     };
     // v0.9.5-beta highlights (Welcome button in Settings, live refresh) + the faster startup from v0.9.4 + the always-true "featherweight" line
-    public static readonly string[] Highlights = { WelcomeLink.LangKeys[2], WelcomeLink.LangKeys[3], StartupBoost.LangKeys[0], LangKeys[13] };
+    // v0.9.5: type-to-search, smart sort, folder color + symbol, settings backup, smooth mixed-refresh-rate animations
+    public static readonly string[] Highlights = Features095.Highlights;
 
     // pure decision (self-tested):
     //  * same lastSeenVersion as this build            -> no notice

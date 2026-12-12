@@ -57,10 +57,26 @@ static class Motion
         catch { }
         return l;
     }
-    // the rate an animation on t should run at: manual value, or the refresh rate of the monitor the element lives on (cursor monitor for transforms/effects, which have no window)
+    // v0.9.5: mixed refresh rates (e.g. 144Hz + 75Hz). WPF renders every window on ONE composition clock (DWM, driven by the fastest
+    // monitor). Capping an animation on the 75Hz monitor to DesiredFrameRate=75 makes WPF skip every ~2nd tick at an irregular beat
+    // (144/75 = 1.92), which is exactly the stutter seen on the slower monitor. Pacing every animation at the FASTEST detected rate keeps
+    // WPF on the composition clock, and DWM presents each monitor's own VSync cleanly (75Hz gets a fresh frame on every refresh).
+    public static int PaceRate(IEnumerable<int> monitorRates)
+    {
+        int m = 0;
+        if (monitorRates != null) foreach (var r in monitorRates) if (r > m && r <= 1000) m = r;
+        return m >= 30 ? m : Math.Max(30, Math.Min(1000, Hz));
+    }
+    public static int MaxRate() { try { return PaceRate(Rates().Values); } catch { return Math.Max(30, Hz); } }
+    // the rate an animation should run at: the manual value, or (auto sync) the fastest monitor's refresh rate on every monitor (see PaceRate)
     public static int RateFor(IAnimatable t)
     {
         if (!Sync) return Manual;
+        return MaxRate();
+    }
+    // the refresh rate of the monitor an element lives on (display only; animations use RateFor)
+    public static int MonitorRateFor(IAnimatable t)
+    {
         System.Windows.Forms.Screen scr = null;
         try
         {
@@ -75,7 +91,8 @@ static class Motion
         catch { }
         return Math.Max(30, Math.Min(1000, RateOf(scr)));
     }
-    public static double FrameGap() { try { System.Drawing.Point p; GetCursorPos(out p); return 1.0 / (Sync ? Math.Max(30, RateOf(System.Windows.Forms.Screen.FromPoint(p))) : Manual); } catch { return 1.0 / Hz; } }
+    // frame-driven code (CompositionTarget.Rendering): never throttle below the composition clock in auto sync (no 144/75 beat on the slower monitor)
+    public static double FrameGap() { try { return 1.0 / (Sync ? MaxRate() : Manual); } catch { return 1.0 / Math.Max(30, Hz); } }
     static IEasingFunction outEase, springEase;
     public static IEasingFunction Out { get { Init(); return outEase; } }
     public static IEasingFunction Spring { get { Init(); return springEase; } }

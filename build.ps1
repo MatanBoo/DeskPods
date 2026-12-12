@@ -6,6 +6,6 @@ $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 $w='C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\'
 $icoArg=@(); if(Test-Path .\deskpods.ico){ $icoArg=@('/win32icon:deskpods.ico') }
-& C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /optimize+ /win32manifest:app.manifest @icoArg "/out:$Out" "/r:${w}PresentationFramework.dll" "/r:${w}PresentationCore.dll" "/r:${w}WindowsBase.dll" /r:System.Xaml.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /r:Microsoft.CSharp.dll /r:System.Core.dll /r:System.IO.Compression.dll src\DeskPods.cs src\Glass.cs src\Desktop1.cs src\Desktop2.cs src\SelfTest.cs src\Motion.cs src\DeskMouse.cs src\RealFolders.cs src\Lang.cs src\AppIcon.cs src\Updater.cs src\Welcome.cs src\DropPlace.cs src\WhatsNew.cs
+& C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /optimize+ /win32manifest:app.manifest @icoArg "/out:$Out" "/r:${w}PresentationFramework.dll" "/r:${w}PresentationCore.dll" "/r:${w}WindowsBase.dll" /r:System.Xaml.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /r:Microsoft.CSharp.dll /r:System.Core.dll /r:System.IO.Compression.dll src\DeskPods.cs src\Glass.cs src\Desktop1.cs src\Desktop2.cs src\SelfTest.cs src\Motion.cs src\DeskMouse.cs src\RealFolders.cs src\Lang.cs src\AppIcon.cs src\Updater.cs src\Welcome.cs src\DropPlace.cs src\WhatsNew.cs src\Features095.cs
 if ($LASTEXITCODE -ne 0) { Write-Host "BUILD FAILED ($LASTEXITCODE)"; exit $LASTEXITCODE }
 Write-Host "Built $Out"
