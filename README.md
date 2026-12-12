@@ -17,7 +17,7 @@
 
 <p align="center"><a href="https://github.com/MatanBoo/DeskPods/releases/latest/download/DeskPods-Setup.exe"><b>⬇️ Download DeskPods – one-click installer (always the latest version)</b></a><br><sub><a href="https://github.com/MatanBoo/DeskPods/releases/latest/download/DeskPods-Setup.exe">https://github.com/MatanBoo/DeskPods/releases/latest/download/DeskPods-Setup.exe</a><br>Windows 11 · no admin rights needed · portable ZIP on the <a href="../../releases/latest">Releases</a> page · news &amp; updates on X: <a href="https://x.com/MatanBoo1">@MatanBoo1</a></sub></p>
 
-<p align="center"><a href="https://github.com/MatanBoo/DeskPods/releases/latest/download/deskpods-promo.mp4"><img src="docs/deskpods-demo.gif" alt="DeskPods in action – click to watch the full promo video" width="720"></a><br><sub>▶ <a href="https://github.com/MatanBoo/DeskPods/releases/latest/download/deskpods-promo.mp4">Watch the full 1080p60 promo video with sound</a></sub></p>
+<p align="center"><img src="docs/deskpods-demo.gif" alt="DeskPods in action" width="720"></p>
 
 <p align="center"><b>Featherweight:</b> ~0% CPU while idle · ~35 MB of RAM · one small native <code>.exe</code> (no Electron, no hidden browser)</p>
 
