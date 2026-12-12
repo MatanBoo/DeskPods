@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -11,6 +12,14 @@ using System.Windows.Threading;
 // ---------------------------------------------------------------- DeskPods.exe --selftest [outdir]: logic + offscreen renders, touches only throwaway files in %TEMP%
 static class SelfTest
 {
+    static Button FindSaveBtn(DependencyObject d, string text)
+    {
+        if (d == null) return null;
+        var b = d as Button; if (b != null && (b.Content as string) == text) return b;
+        int n = VisualTreeHelper.GetChildrenCount(d);
+        for (int i = 0; i < n; i++) { var r = FindSaveBtn(VisualTreeHelper.GetChild(d, i), text); if (r != null) return r; }
+        return null;
+    }
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out System.Drawing.Rectangle r);
     // capture a window that lives off-screen (DWM keeps rendering it) without ever showing it to the user
@@ -1186,6 +1195,41 @@ static class SelfTest
             }
             catch (Exception ex) { log.Add("FAIL v0.9.5 polish " + (ex.InnerException ?? ex)); }
             L.Apply(langWas);
+            try
+            {   // ---- v0.9.5 scroll fix: the folder settings pane scrolls vertically
+                var bfS = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                var smw = new ManagerWindow(false); smw.ShowActivated = false; smw.Left = -20000; smw.Top = 0; smw.Show(); smw.UpdateLayout(); Pump(80);
+                {   // in-memory test folder only (never saved to disk)
+                    var flS = (List<FolderCfg>)typeof(ManagerWindow).GetField("folders", bfS).GetValue(smw);
+                    var fcS = new FolderCfg { id = "selftest-scroll", name = "Scroll", apps = new List<AppCfg>() };
+                    for (int k = 0; k < 6; k++) fcS.apps.Add(new AppCfg { name = "App " + k });
+                    flS.Add(fcS);
+                    typeof(ManagerWindow).GetMethod("Select", bfS).Invoke(smw, new object[] { fcS });
+                    smw.UpdateLayout(); Pump(80);
+                }
+                var fs = smw.folderScroll;
+                chk("folder settings scroll: the whole folder pane sits in a ScrollViewer with a vertical scrollbar when needed (Auto)",
+                    fs != null && fs.VerticalScrollBarVisibility == ScrollBarVisibility.Auto && fs.HorizontalScrollBarVisibility == ScrollBarVisibility.Disabled
+                    && ReferenceEquals((typeof(ManagerWindow).GetField("mainHost", bfS).GetValue(smw) as Border).Child, fs));
+                smw.UpdateLayout(); Pump(40);
+                double ext = fs == null ? 0 : fs.ExtentHeight, vp = fs == null ? 0 : fs.ViewportHeight;
+                chk("folder settings scroll: content taller than the window can be scrolled (extent " + Math.Round(ext) + " > viewport " + Math.Round(vp) + ")", fs != null && fs.ScrollableHeight > 0);
+                if (fs != null && fs.ScrollableHeight > 0)
+                {
+                    var src = System.Windows.PresentationSource.FromVisual(smw);
+                    var we = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120) { RoutedEvent = UIElement.PreviewMouseWheelEvent };
+                    fs.RaiseEvent(we); Pump(40);
+                    chk("folder settings scroll: mouse wheel over the pane scrolls it down (offset " + Math.Round(fs.VerticalOffset) + ", handled " + we.Handled + ")", fs.VerticalOffset > 0 && we.Handled);
+                    fs.ScrollToVerticalOffset(fs.ScrollableHeight); smw.UpdateLayout(); Pump(30);
+                    var saveBtn = FindSaveBtn(fs, L.T("שמור"));
+                    bool saveVisible = false;
+                    if (saveBtn != null) { var pt = saveBtn.TransformToAncestor(fs).Transform(new Point(0, 0)); saveVisible = pt.Y >= -1 && pt.Y + saveBtn.ActualHeight <= fs.ViewportHeight + 1; }
+                    chk("folder settings scroll: scrolled to the bottom, the Save button is reachable", saveVisible);
+                }
+                try { smw.Close(); } catch { }
+            }
+            catch (Exception ex) { log.Add("FAIL folder settings scroll " + (ex.InnerException ?? ex)); }
+
             File.WriteAllText(System.IO.Path.Combine(outDir, "selftest.txt"), string.Join("\r\n", log));
                 Environment.Exit(0);
             };

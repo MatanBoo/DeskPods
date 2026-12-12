@@ -2953,7 +2953,8 @@ class ManagerWindow : Window
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        // v0.9.5 scroll fix: the whole folder pane scrolls, so the apps row takes its natural height (a Star row inside a ScrollViewer would be squeezed to 0)
+        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         var head = new Grid(); head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -2987,8 +2988,7 @@ class ManagerWindow : Window
         Grid.SetRow(tools, 2); g.Children.Add(tools);
 
         appsPanel = new StackPanel();
-        var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = appsPanel };
-        Grid.SetRow(sv, 3); g.Children.Add(sv);
+        Grid.SetRow(appsPanel, 3); g.Children.Add(appsPanel);
 
         var foot = new Grid { Margin = new Thickness(0, 16, 0, 0) };
         foot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -3000,7 +3000,16 @@ class ManagerWindow : Window
         foot.Children.Add(del); Grid.SetColumn(statusTxt, 1); foot.Children.Add(statusTxt); Grid.SetColumn(save, 2); foot.Children.Add(save);
         Grid.SetRow(foot, 4); g.Children.Add(foot);
 
-        mainHost.Child = g;
+        // v0.9.5 scroll fix: the appearance card (24 symbols + custom color picker) made the fixed rows taller than the window,
+        // which squeezed the apps row to nothing and left nothing scrollable. Host the entire pane in one vertical ScrollViewer.
+        folderScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = g, Focusable = false };
+        folderScroll.PreviewMouseWheel += (s, e) =>
+        {   // wheel anywhere over the folder pane (including over the color tracks / hex box) scrolls the pane
+            if (folderScroll.ScrollableHeight <= 0) return;
+            folderScroll.ScrollToVerticalOffset(folderScroll.VerticalOffset - e.Delta * 0.6);
+            e.Handled = true;
+        };
+        mainHost.Child = folderScroll;
         BuildApps();
         if (dirty) MarkDirty();
     }
@@ -3587,6 +3596,7 @@ class ManagerWindow : Window
         return b;
     }
     ScrollViewer paneScroll;
+    public ScrollViewer folderScroll;   // v0.9.5: scrolls the whole folder settings pane
 
     void BuildSettings() { BuildSettings(false); }
     void BuildSettings(bool animate)
