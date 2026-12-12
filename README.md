@@ -52,7 +52,7 @@ If you run into any bugs or have ideas for new features, I'd love to hear them �
 - **Custom folder colors & symbols** – pick any color with the full hue / saturation / brightness picker (or a **#RRGGBB** code) and one of 24 folder symbols, with an instant live preview on the desktop.
 - **Export / Import settings** – back up your settings to a single file and restore them any time.
 - **Modern frosted glass folders** – tap a folder on your desktop and its apps open in a smooth, translucent glass panel.
-- **Real folders, real files** – every DeskPods folder is an ordinary folder on your Desktop. Nothing is hidden away in a database; removing an app from a folder just moves the file back to the desktop.
+- **Real folders, real files (alongside normal folders)** – every DeskPods folder is a completely ordinary Windows folder on your Desktop (nothing is hidden in a database, and removing an app just moves it back to the desktop). You can also keep and open regular Windows folders without the frosted-glass effect right alongside your DeskPods folders.
 - **Dual-monitor rubber-band multi-select** – drag a selection box across the desktop (and across both monitors) to select, move or delete many icons and folders at once.
 - **Smooth, monitor-synced animations** – hover, open/close and drag animations follow each monitor's refresh rate, or a manual rate from 30 up to **360 Hz**, with ~0 % idle CPU.
 - **9 languages with full RTL** – English, Hebrew, Russian, Arabic, Spanish, French, German, Portuguese and Chinese. Hebrew and Arabic switch the whole UI to right-to-left. Follows the Windows display language automatically.
