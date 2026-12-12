@@ -869,6 +869,66 @@ static class SelfTest
                 L.Apply(Store.LoadSettings().language);
             }
             catch (Exception ex) { log.Add("FAIL welcome click fix " + (ex.InnerException ?? ex)); }
+            Settings ibKeep = null; string ibPendWas = null;
+            try
+            {   // ---- v0.9.5: "update succeeded" is an in-app banner inside the DeskPods window, not a floating corner popup (offscreen; settings restored afterwards)
+                ibKeep = Store.LoadSettings(); ibPendWas = Store.PendingNotice;
+                string cv6 = Updater.Current;
+                chk("in-app notice: pendingUpdateNotice defaults \"\" and is \"\" (not null) for old settings.json; round-trips",
+                    new Settings().pendingUpdateNotice == "" && Store.ParseSettings("{\"firstRunDone\":true}").pendingUpdateNotice == ""
+                    && Store.ParseSettings(new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new Settings { pendingUpdateNotice = cv6 })).pendingUpdateNotice == cv6);
+                chk("in-app notice: reset to defaults keeps pendingUpdateNotice", Fx.ResetVisual(new Settings { pendingUpdateNotice = cv6 }).pendingUpdateNotice == cv6);
+                // Decide writes settings.json next to the test exe (throwaway build folder); simulate an updated user
+                var ibS = Store.LoadSettings(); ibS.firstRunDone = true; ibS.language = "en"; ibS.lastSeenVersion = "0.9.4-beta"; ibS.pendingUpdateNotice = ""; Store.PendingNotice = null; Store.SeenVersion = null; Store.SaveSettings(ibS);
+                bool d1 = UpdateNotice.Decide(false);
+                var ibA = Store.LoadSettings();
+                chk("in-app notice: Decide after an update (older lastSeenVersion) -> notice, pendingUpdateNotice = " + ibA.pendingUpdateNotice + ", lastSeenVersion stamped", d1 && ibA.pendingUpdateNotice == cv6 && ibA.lastSeenVersion == cv6);
+                bool d2 = UpdateNotice.Decide(false);
+                chk("in-app notice: next start (same version) keeps the pending notice until the user closes it", !d2 && Store.LoadSettings().pendingUpdateNotice == cv6);
+                L.Apply("en");
+                var ibMw = new ManagerWindow(true); ibMw.ShowActivated = false; ibMw.Left = -20000; ibMw.Top = 0; ibMw.Show(); ibMw.UpdateLayout(); Pump(80);
+                var ibB = ibMw.UpdateBanner;
+                chk("in-app notice: ManagerWindow shows the banner at the top of its content when pendingUpdateNotice is set", ibB != null && ibMw.UpdateBannerHost.Visibility == Visibility.Visible && ibB.Version == cv6);
+                var ibBr = ibB == null ? null : ibB.BorderBrush as SolidColorBrush;
+                chk("in-app notice: banner uses the accent color, localized text, Info + Welcome side by side, close x", ibB != null && ibBr != null && ibBr.Color == Gfx.Parse(ibMw.CurrentSettings.accent)
+                    && ibB.InfoBtn.Parent == ibB.WelcomeBtn.Parent && (string)ibB.WelcomeBtn.Content == L.T("מסך פתיחה") && ibB.CloseBtn != null);
+                if (ibB != null)
+                {
+                    ibB.InfoBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(80);
+                    var ibWn = Application.Current.Windows.OfType<WhatsNewWindow>().ToList();
+                    chk("in-app notice: Info opens What's new (with Open on GitHub) and the banner stays so Welcome can be clicked too", ibWn.Count == 1 && ibMw.UpdateBannerHost.Visibility == Visibility.Visible);
+                    foreach (var x in ibWn) { try { x.Close(); } catch { } }
+                    ibB.WelcomeBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(80);
+                    var ibWl = Application.Current.Windows.OfType<WelcomeWindow>().ToList();
+                    chk("in-app notice: Welcome opens the welcome screen attached to the DeskPods window, banner stays", ibWl.Count == 1 && ibWl[0].Owner == ibMw && ibMw.UpdateBannerHost.Visibility == Visibility.Visible);
+                    foreach (var x in ibWl) { try { x.Close(); } catch { } }
+                    Pump(50);
+                    var mba = new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent };
+                    ibB.CloseBtn.RaiseEvent(mba); Pump(400);
+                    chk("in-app notice: pressing x clears pendingUpdateNotice in settings.json and hides the banner", mba.Handled && Store.LoadSettings().pendingUpdateNotice == "" && ibMw.UpdateBannerHost.Visibility == Visibility.Collapsed);
+                }
+                ibMw.Close(); Pump(50);
+                // fresh install / same version: nothing pending
+                var ibF = new Settings(); Store.PendingNotice = null; Store.SeenVersion = null; Store.SaveSettings(ibF);
+                try { File.Delete(System.IO.Path.Combine(Store.Dir, "settings.json")); } catch { }
+                bool d3 = UpdateNotice.Decide(false);
+                chk("in-app notice: fresh install -> no notice and nothing pending", !d3 && string.IsNullOrEmpty(Store.LoadSettings().pendingUpdateNotice));
+                var ibSame = Store.LoadSettings(); ibSame.firstRunDone = true; ibSame.lastSeenVersion = cv6; ibSame.pendingUpdateNotice = ""; Store.PendingNotice = null; Store.SeenVersion = null; Store.SaveSettings(ibSame);
+                bool d4 = UpdateNotice.Decide(true);
+                var ibMw2 = new ManagerWindow(false); ibMw2.ShowActivated = false;
+                chk("in-app notice: same version -> no notice, no banner in the DeskPods window", !d4 && Store.LoadSettings().pendingUpdateNotice == "" && ibMw2.UpdateBannerHost.Visibility == Visibility.Collapsed);
+                try { ibMw2.Close(); } catch { }
+                var ibOld = Store.LoadSettings(); ibOld.firstRunDone = true; ibOld.lastSeenVersion = "0.9.3-beta"; ibOld.pendingUpdateNotice = ""; Store.PendingNotice = null; Store.SeenVersion = null; Store.SaveSettings(ibOld);
+                bool d5 = UpdateNotice.Decide(true);
+                var ibMw3 = new ManagerWindow(true); ibMw3.ShowActivated = false;
+                chk("in-app notice: --just-updated after an older version -> pending notice set and shown in the DeskPods window", d5 && Store.LoadSettings().pendingUpdateNotice == cv6 && ibMw3.UpdateBanner != null && ibMw3.UpdateBannerHost.Visibility == Visibility.Visible);
+                try { ibMw3.Close(); } catch { }
+                // a Settings object loaded earlier (e.g. the host's) must not bring a dismissed notice back
+                var ibStale = Store.LoadSettings(); Store.ClearPendingNotice(); Store.SaveSettings(ibStale);
+                chk("in-app notice: saving an older Settings object after the x does not restore the dismissed notice", Store.LoadSettings().pendingUpdateNotice == "");
+            }
+            catch (Exception ex) { log.Add("FAIL in-app update notice " + (ex.InnerException ?? ex)); }
+            finally { try { Store.PendingNotice = ibPendWas; if (ibKeep != null) Store.SaveSettings(ibKeep); } catch { } }
             Settings v5Keep = null;
             try
             {   // ---- v0.9.5-beta: "Open welcome screen" button at the bottom of Settings (offscreen; the settings file is restored afterwards)

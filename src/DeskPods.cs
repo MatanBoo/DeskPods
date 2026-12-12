@@ -87,9 +87,10 @@ public class Settings
     public bool firstRunDone { get; set; }        // the welcome dialog was shown (an existing settings.json without it counts as done)
     public string lastUpdateCheckUtc { get; set; } // ISO-8601 UTC of the last update check, "" = never
     public string lastSeenVersion { get; set; }    // v0.9.3: the DeskPods version that already showed its "update succeeded" banner, "" = none yet
+    public string pendingUpdateNotice { get; set; } // v0.9.5: version whose "update succeeded" notice waits as an in-app banner in the DeskPods window, "" = none
     public Settings()
     {
-        autoUpdate = false; firstRunDone = false; lastUpdateCheckUtc = ""; lastSeenVersion = "";
+        autoUpdate = false; firstRunDone = false; lastUpdateCheckUtc = ""; lastSeenVersion = ""; pendingUpdateNotice = "";
         hoverOn = true; hoverInFolders = true; hoverDesktop = true; hoverScale = 1.12; hoverSpeed = 100; glowIntensity = 100;
         folderAnim = true; folderAnimSpeed = 100; folderZoom = true; folderFade = true;
         dragGhost = true; dragTilt = true; snapPreview = true; dragSettle = true; dragSmooth = 15; autostart = true; language = "auto";
@@ -120,7 +121,7 @@ static class Fx
     {
         var d = new Settings();
         d.hostMode = cur.hostMode; d.takeover = cur.takeover; d.origDoubleClick = cur.origDoubleClick; d.autostart = cur.autostart; d.language = string.IsNullOrEmpty(cur.language) ? "auto" : cur.language;
-        d.autoUpdate = cur.autoUpdate; d.firstRunDone = cur.firstRunDone; d.lastUpdateCheckUtc = cur.lastUpdateCheckUtc ?? ""; d.lastSeenVersion = cur.lastSeenVersion ?? "";
+        d.autoUpdate = cur.autoUpdate; d.firstRunDone = cur.firstRunDone; d.lastUpdateCheckUtc = cur.lastUpdateCheckUtc ?? ""; d.lastSeenVersion = cur.lastSeenVersion ?? ""; d.pendingUpdateNotice = cur.pendingUpdateNotice ?? "";
         return d;
     }
     public static void SetAutostart(bool on)
@@ -439,11 +440,16 @@ static class Store
         if (json != null && json.IndexOf("\"firstRunDone\"", StringComparison.Ordinal) < 0) s.firstRunDone = true;
         if (s.lastUpdateCheckUtc == null) s.lastUpdateCheckUtc = "";
         if (s.lastSeenVersion == null) s.lastSeenVersion = "";
+        if (s.pendingUpdateNotice == null) s.pendingUpdateNotice = "";
         return s;
     }
     // set once at startup (UpdateNotice.Decide): every save keeps the current lastSeenVersion, even from a Settings object loaded earlier
     public static string SeenVersion;
-    public static void SaveSettings(Settings s) { if (SeenVersion != null && s != null) s.lastSeenVersion = SeenVersion; File.WriteAllText(System.IO.Path.Combine(Dir, "settings.json"), js.Serialize(s), U8); }
+    // v0.9.5: the in-app update notice is shared by the host and the settings window; a Settings object loaded before it was set / dismissed must not undo it
+    public static string PendingNotice;
+    public static void SaveSettings(Settings s) { if (SeenVersion != null && s != null) s.lastSeenVersion = SeenVersion; if (PendingNotice != null && s != null) s.pendingUpdateNotice = PendingNotice; File.WriteAllText(System.IO.Path.Combine(Dir, "settings.json"), js.Serialize(s), U8); }
+    // the x on the in-app update banner: the notice is gone for good
+    public static void ClearPendingNotice() { PendingNotice = ""; try { SaveSettings(LoadSettings()); } catch { } }
 
     public static string SafeName(string n)
     {
@@ -2446,16 +2452,56 @@ class ManagerWindow : Window
         Grid.SetRow(bot, 2); sg.Children.Add(bot);
         side.Child = sg; root.Children.Add(side);
         mainHost.Background = Brushes.Transparent; MakeDrop(mainHost, () => showSettings ? null : cur, on => { });
-        Grid.SetColumn(mainHost, 1); root.Children.Add(mainHost);
+        // v0.9.5: the "update succeeded" notice is an in-app banner pinned above the main area (Folders and Settings alike)
+        var mainCol = new Grid();
+        mainCol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        mainCol.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        mainCol.Children.Add(updateBannerHost);
+        Grid.SetRow(mainHost, 1); mainCol.Children.Add(mainHost);
+        Grid.SetColumn(mainCol, 1); root.Children.Add(mainCol);
         Content = root;
 
         Closing += (s, e) => { if (!ConfirmLeave()) { e.Cancel = true; return; } if (HideOnClose) { e.Cancel = true; Hide(); } };
         if (folders.Count > 0) cur = folders[0];
         if (openSettings) { showSettings = true; cur = null; }
-        BuildSide(); BuildMain();
+        BuildSide(); BuildMain(); RefreshUpdateBanner();
+        IsVisibleChanged += (s, e) => { if (IsVisible) RefreshUpdateBanner(); };
         Action onLang = () => Dispatcher.BeginInvoke(new Action(ApplyLang));
         L.Changed += onLang; Closed += (s, e) => L.Changed -= onLang;
     }
+    // ---- v0.9.5: in-app "update succeeded" banner (replaces the floating corner popup)
+    readonly Border updateBannerHost = new Border { Visibility = Visibility.Collapsed };
+    public Border UpdateBannerHost { get { return updateBannerHost; } }
+    public InAppUpdateBanner UpdateBanner { get { return updateBannerHost.Child as InAppUpdateBanner; } }
+    public void RefreshUpdateBanner()
+    {
+        string v = "";
+        try { var fresh = Store.LoadSettings(); v = fresh.pendingUpdateNotice ?? ""; st.pendingUpdateNotice = v; } catch { }
+        if (v.Length == 0) { updateBannerHost.Child = null; updateBannerHost.Visibility = Visibility.Collapsed; return; }
+        var b = UpdateBanner;
+        if (b == null || b.Version != v || b.Accent != Accent || b.Lang != L.Code)
+        {
+            b = new InAppUpdateBanner(v, Accent);
+            b.InfoBtn.Click += (s, e) => { try { var wn = new WhatsNewWindow(b.Version); try { if (IsVisible) { wn.Owner = this; wn.WindowStartupLocation = WindowStartupLocation.CenterOwner; } } catch { } wn.Present(); } catch (Exception ex) { Crash.Log("WhatsNew(in-app)", ex); } };
+            b.WelcomeBtn.Click += (s, e) => { try { OpenWelcome(); } catch (Exception ex) { Crash.Log("Welcome(in-app)", ex); } };
+            b.CloseBtn.MouseLeftButtonDown += (s, e) => { e.Handled = true; DismissUpdateBanner(); };
+            b.CloseBtn.MouseLeftButtonUp += (s, e) => { e.Handled = true; };
+            updateBannerHost.Child = b;
+            b.Opacity = 0; b.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)));
+        }
+        updateBannerHost.Visibility = Visibility.Visible;
+    }
+    public void DismissUpdateBanner()
+    {
+        Store.ClearPendingNotice();
+        st.pendingUpdateNotice = "";
+        var b = UpdateBanner;
+        if (b == null) { updateBannerHost.Visibility = Visibility.Collapsed; return; }
+        var f = new System.Windows.Media.Animation.DoubleAnimation(0, TimeSpan.FromMilliseconds(200));
+        f.Completed += (s, e) => { if (string.IsNullOrEmpty(Store.LoadSettings().pendingUpdateNotice)) { updateBannerHost.Child = null; updateBannerHost.Visibility = Visibility.Collapsed; } };
+        b.BeginAnimation(OpacityProperty, f);
+    }
+
     // ---- v0.9.5: "Open welcome screen" at the bottom of Settings. What is saved in the welcome screen shows up here right away.
     public Button welcomeBtn;
     public Settings CurrentSettings { get { return st; } }
@@ -2470,7 +2516,7 @@ class ManagerWindow : Window
         try { st = Store.LoadSettings(); } catch { return; }
         if (applyLang) { L.Apply(st.language); FlowDirection = L.Flow; Title = L.T("DeskPods"); if (sideHd != null) sideHd.Text = L.T("התיקיות שלי"); if (newBtn != null) newBtn.Content = L.T("＋  תיקייה חדשה"); if (settingsBtn != null) settingsBtn.Content = L.T("הגדרות"); }
         if (newBtn != null) newBtn.Background = new SolidColorBrush(Accent);
-        BuildSide(); BuildMain();
+        BuildSide(); BuildMain(); RefreshUpdateBanner();
     }
     // language switched: new texts + reading direction, rebuilt in place (keeps the open page)
     public void ApplyLang()
@@ -2479,7 +2525,7 @@ class ManagerWindow : Window
         if (sideHd != null) sideHd.Text = L.T("התיקיות שלי");
         if (newBtn != null) newBtn.Content = L.T("＋  תיקייה חדשה");
         if (settingsBtn != null) settingsBtn.Content = L.T("הגדרות");
-        BuildSide(); BuildMain();
+        BuildSide(); BuildMain(); RefreshUpdateBanner();
     }
     // ---- updates: version, opt-in automatic updates, manual check + install (all network work on a background thread)
     TextBlock updStatus; Button updCheck, updInstall; bool updBusy;
@@ -3319,7 +3365,7 @@ static class Program
             host.Start();
             Updater.OnAutoFound = u => Ipc.UpdateBalloon(u);
             Updater.StartAuto(app.Dispatcher);   // does nothing (no network) unless Settings.autoUpdate is on
-            if (showUpd) UpdateNotice.ScheduleBanner(app.Dispatcher, 3);   // v0.9.3: once per update, never blocks the desktop
+            // v0.9.5: no floating corner popup any more; Decide stored the notice and the DeskPods window shows it as an in-app banner
             app.Run();
             Environment.Exit(0); return 0;
         }
@@ -3387,7 +3433,7 @@ static class Program
             app.MainWindow = mw; app.ShutdownMode = ShutdownMode.OnMainWindowClose;
             Updater.OnAutoFound = u => mw.UpdateFound(u);
             if (!Store.HostRunning()) Updater.StartAuto(app.Dispatcher);   // the host runs its own check
-            if (showUpd) UpdateNotice.ScheduleBanner(app.Dispatcher, 1.5);
+            if (showUpd) { }   // v0.9.5: shown as an in-app banner inside this window
             app.Run(mw);
             Environment.Exit(0); return 0;
         }

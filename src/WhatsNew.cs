@@ -64,7 +64,11 @@ static class UpdateNotice
         bool show = ShouldShow(existed, s, folders, justUpdated, Updater.Current);
         // stamp this version: every later save of settings.json keeps it, so the banner appears once per update
         Store.SeenVersion = Updater.Current;
-        if (existed && s != null && s.lastSeenVersion != Updater.Current) { try { Store.SaveSettings(Store.LoadSettings()); } catch { } }
+        // v0.9.5: the notice is kept in settings.json and shown inside the DeskPods window (no corner popup)
+        string pending = s == null ? "" : (s.pendingUpdateNotice ?? "");
+        if (show) pending = Updater.Current;
+        Store.PendingNotice = pending;
+        if (existed && s != null && (s.lastSeenVersion != Updater.Current || (s.pendingUpdateNotice ?? "") != pending)) { try { Store.SaveSettings(Store.LoadSettings()); } catch { } }
         return show;
     }
     public static void ScheduleBanner(Dispatcher d, double delaySec)
@@ -233,4 +237,47 @@ class WhatsNewWindow : Window
         PreviewKeyDown += (o, e) => { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
     }
     public void Present() { if (Glass.Offscreen) { ShowActivated = false; Show(); } else { Show(); Activate(); } }
+}
+
+// ---------------------------------------------------------------- v0.9.5-beta: the "update succeeded" notice as an in-app banner inside the DeskPods window
+class InAppUpdateBanner : Border
+{
+    public readonly string Version;
+    public readonly Color Accent;
+    public readonly string Lang = L.Code;
+    public readonly Button InfoBtn, WelcomeBtn;
+    public readonly Border CloseBtn;
+    static Color W(byte a) { return Color.FromArgb(a, 255, 255, 255); }
+
+    public InAppUpdateBanner(string version, Color accent)
+    {
+        Version = version; Accent = accent; Tag = "update-banner";
+        CornerRadius = new CornerRadius(16); Margin = new Thickness(28, 22, 28, 0); Padding = new Thickness(16, 13, 12, 13);
+        BorderThickness = new Thickness(1.5); BorderBrush = new SolidColorBrush(accent);
+        Background = new SolidColorBrush(Color.FromArgb(0x38, accent.R, accent.G, accent.B));
+        FlowDirection = L.Flow;
+        var rd = UI.Dict();
+
+        var g = new Grid();
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.Children.Add(new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(16), Background = new SolidColorBrush(accent), Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock { Text = "\u2713", Foreground = Brushes.White, FontSize = 16, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
+        var tx = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0) };
+        tx.Children.Add(UI.Lbl(string.Format(L.T("DeskPods עודכן ל-v{0} בהצלחה!"), version), 15, true, 1));
+        var t2 = UI.Lbl(L.T("הכל עובד כרגיל. רוצה לראות מה חדש?"), 12.5, false, 0.7); t2.Margin = new Thickness(0, 2, 0, 0); tx.Children.Add(t2);
+        Grid.SetColumn(tx, 1); g.Children.Add(tx);
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        InfoBtn = UI.Btn(rd, L.T("מידע"), accent, Colors.White); InfoBtn.Padding = new Thickness(16, 7, 16, 7); InfoBtn.FontSize = 13.5; InfoBtn.FontWeight = FontWeights.SemiBold; InfoBtn.Tag = "banner:info";
+        WelcomeBtn = UI.Btn(rd, L.T("מסך פתיחה"), W(0x26), Colors.White); WelcomeBtn.Padding = new Thickness(16, 7, 16, 7); WelcomeBtn.FontSize = 13.5; WelcomeBtn.Margin = new Thickness(8, 0, 0, 0); WelcomeBtn.Tag = "banner:welcome";
+        btns.Children.Add(InfoBtn); btns.Children.Add(WelcomeBtn);
+        Grid.SetColumn(btns, 2); g.Children.Add(btns);
+        CloseBtn = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Background = new SolidColorBrush(W(0x14)), Cursor = Cursors.Hand, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Tag = "banner:close", ToolTip = L.T("סגור"),
+            Child = new TextBlock { Text = "\u00D7", Foreground = new SolidColorBrush(W(0xDD)), FontSize = 17, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -2, 0, 0) } };
+        CloseBtn.MouseEnter += (s, e) => CloseBtn.Background = new SolidColorBrush(W(0x30)); CloseBtn.MouseLeave += (s, e) => CloseBtn.Background = new SolidColorBrush(W(0x14));
+        Grid.SetColumn(CloseBtn, 3); g.Children.Add(CloseBtn);
+        Child = g;
+    }
 }
