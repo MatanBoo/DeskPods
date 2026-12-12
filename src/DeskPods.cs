@@ -23,9 +23,9 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("DeskPods")]
 [assembly: AssemblyProduct("DeskPods")]
-[assembly: AssemblyVersion("0.9.0.0")]
-[assembly: AssemblyFileVersion("0.9.0.0")]
-[assembly: AssemblyInformationalVersion("0.9.0-beta")]
+[assembly: AssemblyVersion("0.9.1.0")]
+[assembly: AssemblyFileVersion("0.9.1.0")]
+[assembly: AssemblyInformationalVersion("0.9.1-beta")]
 [assembly: AssemblyDescription("Modern frosted glass desktop folders for Windows 11")]
 [assembly: AssemblyCopyright("Copyright \u00A9 2026 Matan Agai")]
 
@@ -307,6 +307,72 @@ static class IconCache
     }
 }
 // ---------------------------------------------------------------- storage
+// ---------------------------------------------------------------- Unicode shortcut (.lnk) support: IShellLinkW + IPersistFile
+// Method order below MUST match the native IShellLinkW vtable exactly (shobjidl_core.h):
+//  GetPath, GetIDList, SetIDList, GetDescription, SetDescription, GetWorkingDirectory, SetWorkingDirectory, GetArguments,
+//  SetArguments, GetHotkey, SetHotkey, GetShowCmd, SetShowCmd, GetIconLocation, SetIconLocation, SetRelativePath, Resolve, SetPath
+[ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IShellLinkW
+{
+    void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszFile, int cch, IntPtr pfd, uint fFlags);
+    void GetIDList(out IntPtr ppidl);
+    void SetIDList(IntPtr pidl);
+    void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszName, int cch);
+    void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+    void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszDir, int cch);
+    void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string pszDir);
+    void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszArgs, int cch);
+    void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string pszArgs);
+    void GetHotkey(out ushort pwHotkey);
+    void SetHotkey(ushort wHotkey);
+    void GetShowCmd(out int piShowCmd);
+    void SetShowCmd(int iShowCmd);
+    void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszIconPath, int cch, out int piIcon);
+    void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string pszIconPath, int iIcon);
+    void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string pszPathRel, uint dwReserved);
+    void Resolve(IntPtr hwnd, uint fFlags);
+    void SetPath([MarshalAs(UnmanagedType.LPWStr)] string pszFile);
+}
+
+[ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+class CShellLink { }
+
+static class ShellLinkW
+{
+    public static void Create(string lnkPath, string target, string args, string workDir, string iconPath, string description)
+    {
+        object o = null;
+        try
+        {
+            o = new CShellLink();
+            var link = (IShellLinkW)o;
+            link.SetPath(target);
+            link.SetArguments(args ?? "");
+            link.SetWorkingDirectory(workDir ?? "");
+            if (!string.IsNullOrEmpty(iconPath)) link.SetIconLocation(iconPath, 0);
+            link.SetDescription(description ?? "");
+            link.SetShowCmd(1);   // SW_SHOWNORMAL
+            ((System.Runtime.InteropServices.ComTypes.IPersistFile)o).Save(lnkPath, true);
+        }
+        finally { if (o != null) Marshal.FinalReleaseComObject(o); }
+    }
+
+    /// <summary>Target path of a .lnk ("" when the shortcut points to a non-file shell item). Throws if the file cannot be read.</summary>
+    public static string ReadTarget(string lnkPath)
+    {
+        object o = null;
+        try
+        {
+            o = new CShellLink();
+            ((System.Runtime.InteropServices.ComTypes.IPersistFile)o).Load(lnkPath, 0);   // STGM_READ
+            var sb = new StringBuilder(1024);
+            ((IShellLinkW)o).GetPath(sb, sb.Capacity, IntPtr.Zero, 0);
+            return sb.ToString();
+        }
+        finally { if (o != null) Marshal.FinalReleaseComObject(o); }
+    }
+}
+
 static class Store
 {
     // data folder: next to the exe (portable) when that folder is writable, otherwise %LOCALAPPDATA%\DeskPods (e.g. when installed under Program Files)
@@ -380,16 +446,12 @@ static class Store
     }
     public static void MakeLnk(string lnk, string target, string args, string icon, string desc, string work = null)
     {
-        dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-        dynamic l = sh.CreateShortcut(lnk);
-        l.TargetPath = target; l.Arguments = args ?? ""; l.WorkingDirectory = work ?? Dir;
-        if (icon != null) l.IconLocation = icon + ",0";
-        l.Description = desc ?? "";
-        l.Save();
+        // Pure Unicode COM (IShellLinkW + IPersistFile): works for any path / name on any Windows locale (no ANSI code page round-trip).
+        ShellLinkW.Create(lnk, target, args ?? "", work ?? Dir, icon, desc ?? "");
     }
     public static string LnkTarget(string lnk)
     {
-        try { dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")); return (string)sh.CreateShortcut(lnk).TargetPath; } catch { return null; }
+        try { return ShellLinkW.ReadTarget(lnk); } catch { return null; }
     }
 
     public static void Regenerate(FolderCfg f) { Regenerate(f, false); }

@@ -67,30 +67,10 @@ jobs:
           Write-Host ""
           Write-Host ("Self-test summary: {0} PASS, {1} FAIL" -f $pass, $failLines.Count)
 
-          # Known runner limitation (not an app failure):
-          # These three checks add a plain file from outside the Desktop to a DeskPods folder. DeskPods then creates a
-          # real .lnk for it with WScript.Shell (src/RealFolders.cs, Place -> Store.MakeLnk). In the self-test that
-          # folder is named in Hebrew ("בדיקה"). WScript.Shell is known to fail saving shortcuts whose path contains characters
-          # outside the system ANSI code page, and the GitHub windows-latest runner uses the English (en-US) locale,
-          # so the .lnk is never created and the two follow-up checks (rename, release) fail as a consequence.
-          # On a Hebrew Windows install (as on the developer's PC) all checks pass.
-          # Only these exact three failures are tolerated, and only when the system ANSI code page is not Hebrew (1255);
-          # any other FAIL line still fails the build.
-          $ansi = [int](Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Nls\CodePage').ACP
-          $known = @(
-            'FAIL real folder: file from elsewhere gets a real shortcut, original untouched',
-            'FAIL real folder: rename renames the directory + rebases paths',
-            'FAIL real folder: release returns files to the Desktop, removes marker + empty dir'
-          )
-          $unexpected = @($failLines | ForEach-Object { $_.Trim() } | Where-Object { -not ($ansi -ne 1255 -and $known -contains $_) })
-          $tolerated = $failLines.Count - $unexpected.Count
-          if ($tolerated -gt 0) {
-            Write-Host ("Tolerated {0} known failure(s), likely caused by the runner's non-Hebrew system locale (ANSI code page {1})." -f $tolerated, $ansi)
-            Write-Host "::warning title=Self-test runner limitation::$tolerated real-folder check(s) failed, most likely because WScript.Shell cannot create .lnk files in Hebrew-named folders on the en-US runner (ANSI code page $ansi)."
-          }
+          # Strict gate: every check must pass. Zero FAIL lines and at least 100 PASS lines are required.
           if ($p.ExitCode -ne 0) { Write-Error "Self-test process exited with code $($p.ExitCode)"; exit 1 }
-          if ($unexpected.Count -gt 0) { Write-Error ("Unexpected self-test failure(s): " + ($unexpected -join ' | ')); exit 1 }
-          if ($pass -lt 97) { Write-Error "Only $pass PASS lines (expected at least 97)"; exit 1 }
+          if ($failLines.Count -gt 0) { Write-Error ("Self-test failure(s): " + (($failLines | ForEach-Object { $_.Trim() }) -join ' | ')); exit 1 }
+          if ($pass -lt 100) { Write-Error "Only $pass PASS lines (expected at least 100)"; exit 1 }
 
       - name: Package
         shell: powershell

@@ -85,11 +85,18 @@ static class SelfTest
             if (cells.Count > 1) { occ0.Add(cells[0]); var pk = gg.Pick(cells[0], occ0); chk("grid pick avoids occupied cell (no nesting)", Math.Abs(pk.X - cells[0].Left) > 1 || Math.Abs(pk.Y - cells[0].Top) > 1); }
             string err = ShellOps.Recycle(f2); chk("delete to Recycle Bin (" + err + ")", err == null && !File.Exists(f2));
             var items = DeskItems.Enumerate(); chk("enumerate desktop items: " + items.Count, items.Count > 0);
-            {   // ---- v0.9.0-beta: version metadata, marker migration (.deskpods.json + legacy .matanfolder.json), data-folder fallback
+            {   // ---- v0.9.1-beta: version metadata, marker migration (.deskpods.json + legacy .matanfolder.json), data-folder fallback
                 var fvi = System.Diagnostics.FileVersionInfo.GetVersionInfo(Store.Exe);
                 var asm = System.Reflection.Assembly.GetExecutingAssembly();
-                chk("version metadata: AssemblyVersion 0.9.0.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.9.0.0" && fvi.FileVersion == "0.9.0.0" && fvi.ProductVersion == "0.9.0-beta");
+                chk("version metadata: AssemblyVersion 0.9.1.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.9.1.0" && fvi.FileVersion == "0.9.1.0" && fvi.ProductVersion == "0.9.1-beta");
                 chk("version metadata: product / description / copyright (" + fvi.ProductName + " | " + fvi.Comments + " | " + fvi.LegalCopyright + ")", fvi.ProductName == "DeskPods" && !string.IsNullOrEmpty(fvi.Comments) && fvi.Comments.Contains("frosted glass") && !string.IsNullOrEmpty(fvi.LegalCopyright) && fvi.LegalCopyright.Contains("2026"));
+                {   // Unicode shortcuts (IShellLinkW / IPersistFile): non-ASCII folder + file names must round-trip on any Windows locale
+                    string uni = System.IO.Path.Combine(tmp, "uni_\u05D1\u05D3\u05D9\u05E7\u05D4_\u0627\u062E\u062A\u0628\u0627\u0631_\u0442\u0435\u0441\u0442_\u6D4B\u8BD5");
+                    Directory.CreateDirectory(uni);
+                    string ul = System.IO.Path.Combine(uni, "\u05E7\u05D9\u05E6\u05D5\u05E8 \u0442\u0435\u0441\u0442 \u6D4B\u8BD5.lnk"); string ut = "";
+                    try { Store.MakeLnk(ul, @"C:\Windows\notepad.exe", "", null, "\u05EA\u05D9\u05D0\u05D5\u05E8 \u6D4B\u8BD5"); ut = Store.LnkTarget(ul) ?? ""; } catch (Exception ex) { ut = "EX " + ex.Message; }
+                    chk("unicode shortcut (IShellLinkW): Hebrew/Arabic/Russian/Chinese path is created and its target reads back", File.Exists(ul) && string.Equals(ut, @"C:\Windows\notepad.exe", StringComparison.OrdinalIgnoreCase));
+                }
                 string mk = System.IO.Path.Combine(tmp, "markers"); Directory.CreateDirectory(mk);
                 string dNew = System.IO.Path.Combine(mk, "new"), dOld = System.IO.Path.Combine(mk, "old"), dBoth = System.IO.Path.Combine(mk, "both"), dNone = System.IO.Path.Combine(mk, "none");
                 foreach (var dd in new[] { dNew, dOld, dBoth, dNone }) Directory.CreateDirectory(dd);
