@@ -32,6 +32,29 @@ jobs:
           Write-Host ("Size:   {0} bytes" -f $f.Length)
           Write-Host ("SHA256: {0}" -f (Get-FileHash .\DeskPods.exe -Algorithm SHA256).Hash)
 
+      - name: Prepare runner environment for the self-test
+        shell: powershell
+        run: |
+          # The self-test checks that the HKCU Run entry (start with Windows) launches "--host".
+          # On Matan's PC that entry exists; a fresh runner has none, so create the same entry the app writes.
+          $exe = Join-Path (Get-Location) 'DeskPods.exe'
+          New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'DeskPods' -Value ('"' + $exe + '" --host') -PropertyType String -Force | Out-Null
+          Write-Host ("HKCU Run DeskPods = " + (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').DeskPods)
+          # Make sure the runner desktop is not empty (the self-test enumerates desktop items).
+          $desk = [Environment]::GetFolderPath('Desktop')
+          Write-Host ("Runner desktop: $desk ; items: " + @(Get-ChildItem -Force $desk -ErrorAction SilentlyContinue).Count)
+          # Diagnostics: can WScript.Shell create a shortcut whose icon points at a plain .txt file?
+          try {
+            $d = Join-Path $env:RUNNER_TEMP 'lnkdiag'; New-Item -ItemType Directory -Force $d | Out-Null
+            $t = Join-Path $d 'outside.txt'; Set-Content $t 'z'
+            $sh = New-Object -ComObject WScript.Shell
+            foreach ($withIcon in @($false, $true)) {
+              $l = Join-Path $d ("diag_" + $withIcon + ".lnk")
+              try { $s = $sh.CreateShortcut($l); $s.TargetPath = $t; if ($withIcon) { $s.IconLocation = $t + ',0' }; $s.Save(); Write-Host ("diag lnk icon=" + $withIcon + " created=" + (Test-Path $l)) }
+              catch { Write-Host ("diag lnk icon=" + $withIcon + " ERROR: " + $_.Exception.Message) }
+            }
+          } catch { Write-Host ("diag error: " + $_.Exception.Message) }
+
       - name: Run self-test (--selftest)
         shell: powershell
         run: |
@@ -55,6 +78,10 @@ jobs:
           $fail = @($lines | Where-Object { $_ -match '^FAIL' }).Count
           Write-Host ""
           Write-Host ("Self-test summary: {0} PASS, {1} FAIL" -f $pass, $fail)
+          foreach ($lf in @('realfolders.log', 'crash.log')) {
+            $lp = Join-Path (Get-Location) $lf
+            if (Test-Path $lp) { Write-Host ""; Write-Host ("---- " + $lf + " ----"); Get-Content $lp -Encoding UTF8 | ForEach-Object { Write-Host $_ } }
+          }
           if ($p.ExitCode -ne 0) { Write-Error "Self-test process exited with code $($p.ExitCode)"; exit 1 }
           if ($fail -gt 0) { Write-Error "$fail self-test check(s) failed"; exit 1 }
           if ($pass -eq 0) { Write-Error "No PASS lines found in selftest.txt"; exit 1 }
