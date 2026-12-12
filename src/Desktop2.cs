@@ -496,7 +496,8 @@ class DeskHost
     public bool Banding { get { return banding; } }
     static string SaveFile { get { return System.IO.Path.Combine(Store.Dir, "takeover.json"); } }
 
-    public DeskHost(HostApp h) { Host = h; }
+    public static DeskHost Instance;
+    public DeskHost(HostApp h) { Host = h; Instance = this; }
 
     DispatcherTimer dispT, dispF;
     // something (Windows, a monitor waking/sleeping, a display change) moved our desktop layer: re-fit everything soon

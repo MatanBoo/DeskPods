@@ -9,8 +9,8 @@ assignees: ''
 Thanks for trying the DeskPods beta! Please fill in what you can – the more detail, the faster it can be fixed.
 
 **DeskPods version**
-<!-- e.g. v0.9.1-beta (right-click DeskPods.exe → Properties → Details) -->
-v0.9.1-beta
+<!-- e.g. v0.9.2-beta (right-click DeskPods.exe → Properties → Details) -->
+v0.9.2-beta
 
 **Windows version & build**
 <!-- e.g. Windows 11 24H2, build 26100.xxxx (run `winver`) -->

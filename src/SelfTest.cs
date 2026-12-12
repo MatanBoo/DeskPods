@@ -85,10 +85,10 @@ static class SelfTest
             if (cells.Count > 1) { occ0.Add(cells[0]); var pk = gg.Pick(cells[0], occ0); chk("grid pick avoids occupied cell (no nesting)", Math.Abs(pk.X - cells[0].Left) > 1 || Math.Abs(pk.Y - cells[0].Top) > 1); }
             string err = ShellOps.Recycle(f2); chk("delete to Recycle Bin (" + err + ")", err == null && !File.Exists(f2));
             var items = DeskItems.Enumerate(); chk("enumerate desktop items: " + items.Count, items.Count > 0);
-            {   // ---- v0.9.1-beta: version metadata, marker migration (.deskpods.json + legacy .matanfolder.json), data-folder fallback
+            {   // ---- v0.9.2-beta: version metadata, marker migration (.deskpods.json + legacy .matanfolder.json), data-folder fallback
                 var fvi = System.Diagnostics.FileVersionInfo.GetVersionInfo(Store.Exe);
                 var asm = System.Reflection.Assembly.GetExecutingAssembly();
-                chk("version metadata: AssemblyVersion 0.9.1.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.9.1.0" && fvi.FileVersion == "0.9.1.0" && fvi.ProductVersion == "0.9.1-beta");
+                chk("version metadata: AssemblyVersion 0.9.2.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.9.2.0" && fvi.FileVersion == "0.9.2.0" && fvi.ProductVersion == "0.9.2-beta" && Updater.Current == fvi.ProductVersion);
                 chk("version metadata: product / description / copyright (" + fvi.ProductName + " | " + fvi.Comments + " | " + fvi.LegalCopyright + ")", fvi.ProductName == "DeskPods" && !string.IsNullOrEmpty(fvi.Comments) && fvi.Comments.Contains("frosted glass") && !string.IsNullOrEmpty(fvi.LegalCopyright) && fvi.LegalCopyright.Contains("2026"));
                 {   // Unicode shortcuts (IShellLinkW / IPersistFile): non-ASCII folder + file names must round-trip on any Windows locale
                     string uni = System.IO.Path.Combine(tmp, "uni_\u05D1\u05D3\u05D9\u05E7\u05D4_\u0627\u062E\u062A\u0628\u0627\u0631_\u0442\u0435\u0441\u0442_\u6D4B\u8BD5");
@@ -117,6 +117,112 @@ static class SelfTest
                 bool uk = true; var ukBad = new List<string>();
                 foreach (var k in Uninstall.LangKeys) foreach (var c in L.Codes) { string v = L.In(c, k); if (v == null || (c != "he" && v == k)) { uk = false; ukBad.Add(c); } }
                 chk("i18n: " + Uninstall.LangKeys.Length + " new reset / uninstall / quick-start strings translated in all 9 languages" + (ukBad.Count > 0 ? " " + string.Join(",", ukBad.ToArray()) : ""), uk);
+
+                // ---- v0.9.2-beta: updater (100% offline: canned data only, the self-test never touches the network)
+                int netBefore = Updater.NetCalls;
+                chk("updater: CompareVersions 0.9.2-beta > 0.9.1-beta", Updater.CompareVersions("0.9.2-beta", "0.9.1-beta") > 0 && Updater.CompareVersions("v0.9.1-beta", "v0.9.2-beta") < 0);
+                chk("updater: CompareVersions 0.9.2 > 0.9.2-beta (release beats its prerelease)", Updater.CompareVersions("0.9.2", "0.9.2-beta") > 0 && Updater.CompareVersions("v0.9.2-beta", "0.9.2") < 0);
+                chk("updater: CompareVersions 1.0.0 > 0.9.9 and 0.10.0 > 0.9.9 (numeric, not text)", Updater.CompareVersions("1.0.0", "0.9.9") > 0 && Updater.CompareVersions("0.10.0", "0.9.9") > 0);
+                chk("updater: CompareVersions equal versions return 0 (v prefix, missing patch, build metadata)", Updater.CompareVersions("v0.9.2-beta", "0.9.2-beta") == 0 && Updater.CompareVersions("1.0", "1.0.0") == 0 && Updater.CompareVersions("1.0.0+abc", "v1.0.0") == 0);
+                chk("updater: prerelease order beta < beta.2 < rc.1", Updater.CompareVersions("1.0.0-beta", "1.0.0-beta.2") < 0 && Updater.CompareVersions("1.0.0-beta.2", "1.0.0-rc.1") < 0 && Updater.CompareVersions("1.0.0-beta.10", "1.0.0-beta.2") > 0);
+                chk("updater: IsTrustedUpdateUrl accepts GitHub release / API / asset URLs of MatanBoo/DeskPods",
+                    Updater.IsTrustedUpdateUrl("https://github.com/MatanBoo/DeskPods/releases/download/v0.9.2-beta/DeskPods-v0.9.2-beta.zip") && Updater.IsTrustedUpdateUrl(Updater.ApiUrl)
+                    && Updater.IsTrustedUpdateUrl("https://objects.githubusercontent.com/github-production-release-asset/1/x?sig=1") && Updater.IsTrustedUpdateUrl("https://release-assets.githubusercontent.com/github-production-release-asset/1/x"));
+                chk("updater: IsTrustedUpdateUrl rejects http, other hosts / repos, look-alike hosts, file:, user-info and ports",
+                    !Updater.IsTrustedUpdateUrl("http://github.com/MatanBoo/DeskPods/releases") && !Updater.IsTrustedUpdateUrl("https://evil.com/MatanBoo/DeskPods/x.zip")
+                    && !Updater.IsTrustedUpdateUrl("file:///C:/Windows/notepad.exe") && !Updater.IsTrustedUpdateUrl("https://github.com/Other/DeskPods/releases")
+                    && !Updater.IsTrustedUpdateUrl("https://github.com.evil.com/MatanBoo/DeskPods/") && !Updater.IsTrustedUpdateUrl("https://objects.githubusercontent.com.evil.com/x")
+                    && !Updater.IsTrustedUpdateUrl("https://github.com@evil.com/MatanBoo/DeskPods/") && !Updater.IsTrustedUpdateUrl("https://github.com:8443/MatanBoo/DeskPods/x")
+                    && !Updater.IsTrustedUpdateUrl("https://api.github.com/repos/Other/DeskPods/releases") && !Updater.IsTrustedUpdateUrl("") && !Updater.IsTrustedUpdateUrl(null));
+                {
+                    string canned = "[" +
+                        "{\"tag_name\":\"v0.9.9-beta\",\"draft\":true,\"prerelease\":true,\"html_url\":\"https://github.com/MatanBoo/DeskPods/releases/tag/v0.9.9-beta\",\"assets\":[{\"name\":\"DeskPods-v0.9.9-beta.zip\",\"size\":1,\"browser_download_url\":\"https://github.com/MatanBoo/DeskPods/releases/download/v0.9.9-beta/DeskPods-v0.9.9-beta.zip\"}]}," +
+                        "{\"tag_name\":\"v0.9.4-beta\",\"draft\":false,\"prerelease\":true,\"html_url\":\"https://github.com/MatanBoo/DeskPods/releases/tag/v0.9.4-beta\",\"assets\":[{\"name\":\"notes.txt\",\"size\":1,\"browser_download_url\":\"https://github.com/MatanBoo/DeskPods/releases/download/v0.9.4-beta/notes.txt\"}]}," +
+                        "{\"tag_name\":\"v0.9.3-beta\",\"draft\":false,\"prerelease\":true,\"html_url\":\"https://github.com/MatanBoo/DeskPods/releases/tag/v0.9.3-beta\",\"assets\":[{\"name\":\"DeskPods-v0.9.3-beta.zip\",\"size\":555,\"digest\":\"sha256:ABCDEF\",\"browser_download_url\":\"https://github.com/MatanBoo/DeskPods/releases/download/v0.9.3-beta/DeskPods-v0.9.3-beta.zip\"}]}," +
+                        "{\"tag_name\":\"v0.9.5-beta\",\"draft\":false,\"prerelease\":true,\"html_url\":\"https://evil.com/x\",\"assets\":[{\"name\":\"DeskPods-v0.9.5-beta.zip\",\"size\":1,\"browser_download_url\":\"https://evil.com/DeskPods-v0.9.5-beta.zip\"}]}," +
+                        "{\"tag_name\":\"v0.9.1-beta\",\"draft\":false,\"prerelease\":true,\"assets\":[{\"name\":\"DeskPods-v0.9.1-beta.zip\",\"size\":1,\"browser_download_url\":\"https://github.com/MatanBoo/DeskPods/releases/download/v0.9.1-beta/DeskPods-v0.9.1-beta.zip\"}]}]";
+                    var pick = Updater.PickLatest(canned, "0.9.2-beta");
+                    chk("updater: picks the newest non-draft release with a trusted DeskPods-*.zip (skips draft, zip-less and untrusted assets) -> " + (pick == null ? "none" : pick.Tag),
+                        pick != null && pick.Tag == "v0.9.3-beta" && pick.ZipName == "DeskPods-v0.9.3-beta.zip" && pick.ZipSize == 555 && pick.Sha256 == "abcdef" && Updater.IsTrustedUpdateUrl(pick.HtmlUrl));
+                    chk("updater: nothing newer -> null; a stable build ignores prereleases", Updater.PickLatest(canned, "0.9.3-beta") == null && Updater.PickLatest(canned, "0.9.2") == null && Updater.PickLatest("[]", "0.9.2-beta") == null);
+                }
+                {
+                    var now = new DateTime(2026, 12, 12, 12, 0, 0, DateTimeKind.Utc);
+                    bool due = Updater.DueForCheck("", now) && !Updater.DueForCheck("2026-12-12T11:00:00Z", now) && Updater.DueForCheck("2026-12-11T23:00:00Z", now) && Updater.DueForCheck("garbage", now) && Updater.DueForCheck("2027-01-01T00:00:00Z", now);
+                    bool off = !Updater.ShouldAutoCheck(new Settings(), now) && !Updater.ShouldAutoCheck(new Settings { autoUpdate = false, lastUpdateCheckUtc = "" }, now) && Updater.ShouldAutoCheck(new Settings { autoUpdate = true, lastUpdateCheckUtc = "" }, now)
+                        && !Updater.ShouldAutoCheck(new Settings { autoUpdate = true, lastUpdateCheckUtc = "2026-12-12T06:00:00Z" }, now);
+                    chk("updater: automatic check only when autoUpdate is on and 12 h passed (empty / garbage / future timestamp = due)", due && off);
+                }
+                {
+                    var js5 = new System.Web.Script.Serialization.JavaScriptSerializer();
+                    var d0 = new Settings();
+                    bool defs = !d0.autoUpdate && !d0.firstRunDone && d0.lastUpdateCheckUtc == "";
+                    bool rt = Store.ParseSettings(js5.Serialize(new Settings { autoUpdate = true, firstRunDone = true })).autoUpdate && !Store.ParseSettings(js5.Serialize(new Settings { autoUpdate = false, firstRunDone = true })).autoUpdate
+                        && Store.ParseSettings(js5.Serialize(new Settings { lastUpdateCheckUtc = "2026-12-12T10:00:00Z" })).lastUpdateCheckUtc == "2026-12-12T10:00:00Z";
+                    bool mig = Store.ParseSettings("{\"hostMode\":true,\"language\":\"he\"}").firstRunDone && !Store.ParseSettings("{\"hostMode\":true,\"firstRunDone\":false}").firstRunDone
+                        && !Store.ParseSettings("{\"hostMode\":true}").autoUpdate && Store.ParseSettings("{\"hostMode\":true}").lastUpdateCheckUtc == "";
+                    var rv = Fx.ResetVisual(new Settings { autoUpdate = true, firstRunDone = true, lastUpdateCheckUtc = "x" });
+                    chk("config: autoUpdate defaults false (offline), firstRunDone false, lastUpdateCheckUtc \"\"", defs);
+                    chk("config: autoUpdate / lastUpdateCheckUtc round-trip true and false through settings JSON", rt);
+                    chk("config: an existing v0.9.1 settings.json (no firstRunDone) migrates to firstRunDone = true, never auto-update", mig);
+                    chk("config: reset to defaults keeps autoUpdate / firstRunDone / last check", rv.autoUpdate && rv.firstRunDone && rv.lastUpdateCheckUtc == "x");
+                    chk("welcome: shown only on a fresh install (not when firstRunDone)", !WelcomeWindow.Needed(new Settings { firstRunDone = true }) && !WelcomeWindow.Needed(null));
+                }
+                {
+                    string vdir = System.IO.Path.Combine(tmp, "upd"); Directory.CreateDirectory(vdir); string why;
+                    string real = System.IO.Path.Combine(vdir, "DeskPods.exe"); File.Copy(Store.Exe, real);
+                    string small = System.IO.Path.Combine(vdir, "small.exe"); File.WriteAllBytes(small, new byte[] { (byte)'M', (byte)'Z', 0, 0 });
+                    var big = new byte[200 * 1024]; big[0] = (byte)'P'; big[1] = (byte)'K'; string notpe = System.IO.Path.Combine(vdir, "notpe.exe"); File.WriteAllBytes(notpe, big);
+                    var bigpe = new byte[200 * 1024]; bigpe[0] = (byte)'M'; bigpe[1] = (byte)'Z'; string fake = System.IO.Path.Combine(vdir, "fake.exe"); File.WriteAllBytes(fake, bigpe);
+                    chk("updater: verify accepts a real DeskPods build (MZ, > 100 KB, product DeskPods)", Updater.VerifyExe(real, true, out why));
+                    chk("updater: verify rejects tiny, non-PE and non-DeskPods files", !Updater.VerifyExe(small, false, out why) && !Updater.VerifyExe(notpe, false, out why) && Updater.VerifyExe(fake, false, out why) && !Updater.VerifyExe(fake, true, out why) && !Updater.VerifyExe(System.IO.Path.Combine(vdir, "none.exe"), false, out why));
+                    string zip = System.IO.Path.Combine(vdir, "DeskPods-test.zip");
+                    using (var zs = File.Create(zip)) using (var za = new System.IO.Compression.ZipArchive(zs, System.IO.Compression.ZipArchiveMode.Create))
+                    {
+                        za.CreateEntry("README.md").Open().Close();
+                        using (var es = za.CreateEntry("DeskPods/DeskPods.exe").Open()) using (var src = File.OpenRead(real)) src.CopyTo(es);
+                        using (var es = za.CreateEntry("../../evil/deskpods.ico").Open()) es.Write(new byte[] { 1, 2, 3 }, 0, 3);
+                    }
+                    string outD = System.IO.Path.Combine(vdir, "out"); string ex2 = Updater.ExtractUpdate(zip, outD);
+                    chk("updater: ZIP extraction takes only DeskPods.exe + deskpods.ico to fixed paths (no zip-slip) and the result verifies",
+                        Updater.VerifyExe(ex2, true, out why) && File.Exists(System.IO.Path.Combine(outD, "deskpods.ico")) && !File.Exists(System.IO.Path.Combine(outD, "README.md")) && !Directory.Exists(System.IO.Path.Combine(vdir, "evil")) && Updater.Sha256File(zip).Length == 64);
+                    string scr = Updater.BuildApplyScript(@"C:\Users\o'neil\שולחן\DeskPods.exe", @"C:\Temp\DeskPods-update\new", "--host", @"C:\Temp\DeskPods-update\apply-update.log");
+                    chk("updater: swap helper waits for exit, backs up to .bak, restores on failure, relaunches --host (quotes + Unicode safe)",
+                        scr.Contains("$exe = 'C:\\Users\\o''neil\\שולחן\\DeskPods.exe'") && scr.Contains("$bak = $exe + '.bak'") && scr.Contains("Copy-Item -LiteralPath $bak -Destination $exe") && scr.Contains("$relaunch = '--host'") && scr.Contains("Get-Process -Name 'DeskPods'") && scr.Contains("AddSeconds(60)"));
+                }
+                {   // ---- v0.9.2-beta: drag-out placement + folder-to-folder hit-test (pure helpers)
+                    var p1 = DropPlace.ToViewPoint(500, 400, 0, 0, 100, 100, 3840, 1080);
+                    var p2 = DropPlace.ToViewPoint(-1500, 300, -1920, 0, 100, 100, 3840, 1080);        // left monitor (negative X), view starts at -1920
+                    var p3 = DropPlace.ToViewPoint(800, -500, 0, -1080, 120, 110, 1920, 2160);         // monitor above (negative Y)
+                    var p4 = DropPlace.ToViewPoint(99999, 99999, 0, 0, 100, 100, 1920, 1080);          // clamped inside the view
+                    var p5 = DropPlace.ToViewPoint(-99999, -99999, -1920, 0, 100, 100, 3840, 1080);
+                    chk("drag-out placement: screen -> desktop view point centres the icon under the mouse on any monitor (negative X / Y) and clamps inside",
+                        p1.x == 450 && p1.y == 375 && p2.x == 370 && p2.y == 275 && p3.x == 740 && p3.y == 553 && p4.x == 1820 && p4.y == 980 && p5.x == 0 && p5.y == 0);
+                    var boxes = new List<DropPlace.Box> {
+                        new DropPlace.Box { Id = "A", L = 100, T = 100, R = 208, B = 224 },
+                        new DropPlace.Box { Id = "B", L = 300, T = 100, R = 408, B = 224 },
+                        new DropPlace.Box { Id = "C", L = -1800, T = 50, R = -1692, B = 174 } };
+                    chk("folder-to-folder: hit-test finds the folder under the mouse (incl. a left monitor), never the source folder, empty desktop = none",
+                        DropPlace.HitFolder(350, 150, boxes, "A") == "B" && DropPlace.HitFolder(-1750, 100, boxes, "A") == "C" && DropPlace.HitFolder(150, 150, boxes, "A") == null
+                        && DropPlace.HitFolder(250, 150, boxes, "A") == null && DropPlace.HitFolder(408, 150, boxes, "A") == null && DropPlace.HitFolder(350, 150, null, "A") == null);
+                    var fa = new FolderCfg { id = "fa", name = "A" }; var fb = new FolderCfg { id = "fb", name = "B" };
+                    string ftmp = System.IO.Path.Combine(tmp, "f2f.txt"); File.WriteAllText(ftmp, "x");
+                    var item = new AppCfg { name = "f2f", path = ftmp }; fa.apps.Add(item);
+                    bool m1 = Items.MoveBetween(fb, new AppCfg { name = "f2f", path = ftmp });
+                    bool m2 = Items.MoveBetween(fb, new AppCfg { name = "f2f", path = ftmp.ToUpperInvariant() });
+                    fa.apps.RemoveAll(x => string.Equals(x.path, ftmp, StringComparison.OrdinalIgnoreCase));
+                    chk("folder-to-folder: the item moves into the target once (de-duplicated), leaves the source, the file itself is untouched",
+                        m1 && !m2 && fb.apps.Count == 1 && fa.apps.Count == 0 && File.Exists(ftmp));
+                }
+                bool updK = true; var updBad = new List<string>();
+                foreach (var k in Updater.LangKeys) foreach (var c in L.Codes)
+                {
+                    string v = L.In(c, k);
+                    if (v == null || (c != "he" && v == k) || (k.Contains("{0}") && !v.Contains("{0}"))) { updK = false; updBad.Add(c + ":" + k.Substring(0, Math.Min(12, k.Length))); }
+                    else if (k.Contains("{0}")) { try { string.Format(v, "v1"); } catch { updK = false; updBad.Add(c + ":fmt"); } }
+                }
+                chk("i18n: " + Updater.LangKeys.Length + " new welcome / updates strings translated in all 9 languages and format-safe ({0})" + (updBad.Count > 0 ? " " + string.Join(",", updBad.Distinct().Take(6).ToArray()) : ""), updK);
+                chk("updater: the self-test made 0 network calls", Updater.NetCalls == netBefore && netBefore == 0);
             }
             var m = Metrics.Compute(Store.LoadSettings()); log.Add("INFO metrics icon=" + m.Icon + " cell=" + m.CellW + "x" + m.CellH + " font=" + m.Face + " " + m.FontSize);
             log.Add("INFO takeover state file present: " + Take.Applied + ", HideIcons=" + Take.HideIcons());
@@ -619,6 +725,13 @@ static class SelfTest
                     bool dOk = has2(dw, L.In(code, "אישור"));
                     try { dw.Close(); } catch { }
                     chk("i18n: Settings UI renders in '" + code + "' (both pages, title, " + (L.IsRtlCode(code) ? "RTL" : "LTR") + ", language picker) + dialog", ok && dOk);
+                    {
+                        typeof(ManagerWindow).GetField("settingsPage", bfn2).SetValue(lmw, 0);
+                        typeof(ManagerWindow).GetMethod("BuildSettings", bfn2, null, Type.EmptyTypes, null).Invoke(lmw, null);
+                        lmw.UpdateLayout(); var ur = lmw.Content as DependencyObject;
+                        chk("updates: Settings shows the Updates section in '" + code + "' (automatic updates toggle, Check for updates, version " + Updater.Current + ")",
+                            has2(ur, L.In(code, "עדכונים")) && has2(ur, L.In(code, "עדכונים אוטומטיים (GitHub Releases)")) && has2(ur, L.In(code, "בדוק עדכונים")));
+                    }
                     if (code == "he")
                     {   // live switch he -> en in the open window
                         int fired = 0; Action cnt = () => fired++; L.Changed += cnt;
@@ -630,6 +743,23 @@ static class SelfTest
                 }
             }
             catch (Exception ex) { log.Add("FAIL i18n " + (ex.InnerException ?? ex)); }
+            try
+            {   // ---- first-run welcome dialog (offscreen, saved into a throwaway object: the real settings.json is never touched)
+                Func<DependencyObject, string, bool> has3 = null;
+                has3 = (d, txt) => { if (d == null) return false; var tb = d as TextBlock; if (tb != null && tb.Text == txt) return true; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) if (has3(VisualTreeHelper.GetChild(d, i), txt)) return true; var cc = d as ContentControl; if (cc != null && cc.Content is string && (string)cc.Content == txt) return true; return false; };
+                L.Apply("he");
+                var ws = new Settings(); Settings saved = null;
+                var ww = new WelcomeWindow(ws); ww.Saver = x => saved = x; ww.ShowActivated = false; ww.WindowStartupLocation = WindowStartupLocation.Manual; ww.Left = -20000; ww.Top = 0; ww.Show(); ww.UpdateLayout();
+                bool heOk = ww.FlowDirection == FlowDirection.RightToLeft && has3(ww, "ברוכים הבאים ל-DeskPods") && has3(ww, "עדכונים אוטומטיים") && has3(ww, "English") && has3(ww, "العربية") && !ws.autoUpdate;
+                chk("welcome: renders in Hebrew (RTL) with title, language picker and automatic updates OFF by default", heOk);
+                ww.SelectLanguage("en"); ww.UpdateLayout();
+                bool enOk = ww.FlowDirection == FlowDirection.LeftToRight && has3(ww, "Welcome to DeskPods") && has3(ww, "Get Started") && L.Code == "en";
+                chk("welcome: picking English switches texts and direction live (LTR, 'Welcome to DeskPods', 'Get Started')", enOk);
+                ww.SetAutoUpdate(true); ww.Finish();
+                chk("welcome: Get Started saves language, autoUpdate and firstRunDone = true", saved != null && saved.language == "en" && saved.autoUpdate && saved.firstRunDone && ww.Done);
+                try { ww.Close(); } catch { }
+            }
+            catch (Exception ex) { log.Add("FAIL welcome " + (ex.InnerException ?? ex)); }
             L.Apply(langWas);
             File.WriteAllText(System.IO.Path.Combine(outDir, "selftest.txt"), string.Join("\r\n", log));
                 Environment.Exit(0);

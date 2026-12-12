@@ -306,6 +306,23 @@ static class Ipc
         man.Activate();
         try { var h = new System.Windows.Interop.WindowInteropHelper(man).Handle; ShowWindow(h, 9); SetForegroundWindow(h); } catch { }
     }
+    // automatic update check found a newer release: a quiet tray notification; clicking it opens Settings and asks before installing
+    // (DeskPods is never closed by surprise, e.g. in the middle of a drag)
+    static EventHandler balloonClick;
+    public static void UpdateBalloon(UpdateInfo u)
+    {
+        if (u == null) return;
+        try { if (man != null) man.UpdateFound(u); } catch { }
+        try
+        {
+            var t = tray; if (t == null) return;
+            if (balloonClick != null) t.BalloonTipClicked -= balloonClick;
+            balloonClick = (s, e) => { if (host == null) return; host.App.Dispatcher.BeginInvoke(new Action(() => { ShowSettings(false); if (man != null) man.PromptInstall(u); })); };
+            t.BalloonTipClicked += balloonClick;
+            t.ShowBalloonTip(15000, L.T("יש עדכון ל-DeskPods"), string.Format(L.T("גרסה {0} מוכנה. לחץ כאן כדי להתקין ולהפעיל מחדש."), "v" + u.Version), ToolTipIcon.Info);
+        }
+        catch { }
+    }
     // a regular Windows folder on the desktop (takeover: placed + named right away; otherwise Explorer shows it)
     public static void NewWinFolder()
     {

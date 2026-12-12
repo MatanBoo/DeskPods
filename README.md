@@ -5,7 +5,7 @@
 <h1 align="center">DeskPods</h1>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-v0.9.1--beta-orange">
+  <img alt="version" src="https://img.shields.io/badge/version-v0.9.2--beta-orange">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2011-0A84FF">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-green">
   <a href="https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml"><img alt="build" src="https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml/badge.svg"></a>
@@ -14,7 +14,7 @@
 
 <p align="center"><b>Modern frosted glass folders for your Windows 11 desktop.</b></p>
 
-> **Beta:** DeskPods `v0.9.1-beta` is feature-complete but young. It never deletes your files, and one click restores your normal Windows desktop (see [Clean uninstall & emergency restore](#clean-uninstall--emergency-restore)).
+> **Beta:** DeskPods `v0.9.2-beta` is feature-complete but young. It never deletes your files, and one click restores your normal Windows desktop (see [Clean uninstall & emergency restore](#clean-uninstall--emergency-restore)).
 
 ## Why I built this
 
@@ -42,7 +42,8 @@ If you run into any bugs or have ideas for new features, I'd love to hear them �
 - **Smooth, monitor-synced animations** – hover, open/close and drag animations follow each monitor's refresh rate, or a manual rate from 30 up to **360 Hz**, with ~0 % idle CPU.
 - **9 languages with full RTL** – English, Hebrew, Russian, Arabic, Spanish, French, German, Portuguese and Chinese. Hebrew and Arabic switch the whole UI to right-to-left. Follows the Windows display language automatically.
 - **Zero external dependencies** – a single `.exe` built on the .NET Framework that already ships with Windows. No installer, no runtime to download.
-- **Zero network calls** – DeskPods never connects to the internet. No telemetry, no update checks, no accounts.
+- **Drag out exactly where you drop** – drag an app out of a folder and it lands right under the mouse, on any monitor. Drop it on another folder and it moves straight into that folder.
+- **Offline by default – zero telemetry, no accounts** – DeskPods never connects to the internet unless you click **Check for updates** in *Settings* or turn on **Automatic updates** (off by default; the first-run welcome screen asks). Even then it only contacts `api.github.com/repos/MatanBoo/DeskPods/releases` and GitHub's release downloads, and nothing about you or your PC is sent.
 
 ## Requirements
 
@@ -51,8 +52,8 @@ If you run into any bugs or have ideas for new features, I'd love to hear them �
 
 ## Quick start (portable ZIP)
 
-1. Download `DeskPods-v0.9.1-beta.zip` from the [Releases](../../releases) page and extract it to **any writable folder** (for example `Documents\DeskPods`).
-2. Run `DeskPods.exe`.
+1. Download `DeskPods-v0.9.2-beta.zip` from the [Releases](../../releases) page and extract it to **any writable folder** (for example `Documents\DeskPods`).
+2. Run `DeskPods.exe`. On the first start a short welcome screen lets you pick the language and choose whether DeskPods may check GitHub for updates (off by default).
 3. Create your first folder, then turn on **Desktop / Host Mode** in *Settings* so your folders appear on the desktop.
 
 DeskPods keeps its settings next to `DeskPods.exe`. If that folder is read-only (for example `C:\Program Files\DeskPods`), it automatically uses `%LOCALAPPDATA%\DeskPods` instead.

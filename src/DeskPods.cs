@@ -23,9 +23,9 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("DeskPods")]
 [assembly: AssemblyProduct("DeskPods")]
-[assembly: AssemblyVersion("0.9.1.0")]
-[assembly: AssemblyFileVersion("0.9.1.0")]
-[assembly: AssemblyInformationalVersion("0.9.1-beta")]
+[assembly: AssemblyVersion("0.9.2.0")]
+[assembly: AssemblyFileVersion("0.9.2.0")]
+[assembly: AssemblyInformationalVersion("0.9.2-beta")]
 [assembly: AssemblyDescription("Modern frosted glass desktop folders for Windows 11")]
 [assembly: AssemblyCopyright("Copyright \u00A9 2026 Matan Agai")]
 
@@ -82,8 +82,13 @@ public class Settings
     public int dragSmooth { get; set; }       // 0 (instant) - 100 (very soft)
     public bool autostart { get; set; }
     public string language { get; set; }      // auto | he | en | ru | ar | es | fr | de | pt | zh
+    // updates (v0.9.2): strictly opt-in, so DeskPods stays offline by default
+    public bool autoUpdate { get; set; }          // false = never any network call (unless "Check for updates" is clicked)
+    public bool firstRunDone { get; set; }        // the welcome dialog was shown (an existing settings.json without it counts as done)
+    public string lastUpdateCheckUtc { get; set; } // ISO-8601 UTC of the last update check, "" = never
     public Settings()
     {
+        autoUpdate = false; firstRunDone = false; lastUpdateCheckUtc = "";
         hoverOn = true; hoverInFolders = true; hoverDesktop = true; hoverScale = 1.12; hoverSpeed = 100; glowIntensity = 100;
         folderAnim = true; folderAnimSpeed = 100; folderZoom = true; folderFade = true;
         dragGhost = true; dragTilt = true; snapPreview = true; dragSettle = true; dragSmooth = 15; autostart = true; language = "auto";
@@ -114,6 +119,7 @@ static class Fx
     {
         var d = new Settings();
         d.hostMode = cur.hostMode; d.takeover = cur.takeover; d.origDoubleClick = cur.origDoubleClick; d.autostart = cur.autostart; d.language = string.IsNullOrEmpty(cur.language) ? "auto" : cur.language;
+        d.autoUpdate = cur.autoUpdate; d.firstRunDone = cur.firstRunDone; d.lastUpdateCheckUtc = cur.lastUpdateCheckUtc ?? "";
         return d;
     }
     public static void SetAutostart(bool on)
@@ -422,8 +428,16 @@ static class Store
     }
     public static Settings LoadSettings()
     {
-        try { var f = System.IO.Path.Combine(Dir, "settings.json"); if (File.Exists(f)) return js.Deserialize<Settings>(File.ReadAllText(f, Encoding.UTF8)) ?? new Settings(); } catch { }
+        try { var f = System.IO.Path.Combine(Dir, "settings.json"); if (File.Exists(f)) return ParseSettings(File.ReadAllText(f, Encoding.UTF8)); } catch { }
         return new Settings();
+    }
+    // an existing settings.json (v0.9.0 / v0.9.1) has no "firstRunDone": that user already set DeskPods up, so no welcome dialog
+    public static Settings ParseSettings(string json)
+    {
+        var s = js.Deserialize<Settings>(json) ?? new Settings();
+        if (json != null && json.IndexOf("\"firstRunDone\"", StringComparison.Ordinal) < 0) s.firstRunDone = true;
+        if (s.lastUpdateCheckUtc == null) s.lastUpdateCheckUtc = "";
+        return s;
     }
     public static void SaveSettings(Settings s) { File.WriteAllText(System.IO.Path.Combine(Dir, "settings.json"), js.Serialize(s), U8); }
 
@@ -583,6 +597,8 @@ static class Items
     }
 
     // an item dragged in from another folder: add it and move its real file in right away (so the source folder sees it gone)
+    // folder-to-folder move: the target gets the item (de-duplicated; a real file moves into its directory); the caller removes it from the source
+    public static bool MoveBetween(FolderCfg target, AppCfg it) { return Adopt(target, it); }
     public static bool Adopt(FolderCfg f, AppCfg it)
     {
         if (f.apps.Any(x => SamePath(x.path, it.path))) return false;
@@ -591,31 +607,34 @@ static class Items
         return true;
     }
     // removed from a folder: its real file goes back to the desktop (never deleted)
-    public static void Detach(AppCfg a)
+    public static string Detach(AppCfg a)
     {
-        if (a != null && RealFolders.InAppDir(a.path)) { try { RealFolders.ToDesktop(a.path); } catch { } return; }
-        if (a == null || !a.moved || !File.Exists(a.path)) return;
+        if (a != null && RealFolders.InAppDir(a.path)) { try { return RealFolders.ToDesktop(a.path); } catch { } return null; }
+        if (a == null || !a.moved || !File.Exists(a.path)) return null;
         try
         {
             var dest = Store.UniquePath(Store.Desktop, a.origName ?? System.IO.Path.GetFileName(a.path));
             File.Move(a.path, dest);
             try { var d = System.IO.Path.GetDirectoryName(a.path); if (Directory.GetFileSystemEntries(d).Length == 0) Directory.Delete(d); } catch { }
             Native.Notify(0x2, dest);
+            return dest;
         }
         catch { }
+        return null;
     }
     // drag-out onto the desktop: make sure the item is there as a shortcut, never touch the real target
-    public static void RestoreToDesktop(AppCfg a)
+    public static string RestoreToDesktop(AppCfg a)
     {
-        if (a.moved || RealFolders.InAppDir(a.path)) { Detach(a); return; }
-        if (UnderDesktop(a.path)) return;
+        if (a.moved || RealFolders.InAppDir(a.path)) return Detach(a);
+        if (UnderDesktop(a.path)) return a.path;
         string ext = System.IO.Path.GetExtension(a.path).ToLowerInvariant();
         if (File.Exists(a.path) && (ext == ".lnk" || ext == ".url"))
-        { var dest = Store.UniquePath(Store.Desktop, System.IO.Path.GetFileName(a.path)); File.Copy(a.path, dest); Native.Notify(0x2, dest); return; }
+        { var dest = Store.UniquePath(Store.Desktop, System.IO.Path.GetFileName(a.path)); File.Copy(a.path, dest); Native.Notify(0x2, dest); return dest; }
         string lnk = Store.UniquePath(Store.Desktop, Store.SafeName(a.name) + ".lnk");
         bool isDir = Directory.Exists(a.path);
         Store.MakeLnk(lnk, a.path, "", isDir ? null : a.path, a.name, isDir ? a.path : System.IO.Path.GetDirectoryName(a.path));
         Native.Notify(0x2, lnk);
+        return lnk;
     }
     static string MakeTempLnk(AppCfg a)
     {
@@ -805,6 +824,8 @@ static class Perf
 // ---------------------------------------------------------------- popup
 class FolderWindow : Window
 {
+    // host mode: (source folder id, item) dropped on the popup backdrop -> true when it landed in another app folder under the mouse
+    public static Func<string, AppCfg, bool> DropOnOtherFolder;
     const double Pad = 30, R = 36;
     public FolderCfg Cfg;
     Settings st = new Settings();
@@ -1481,8 +1502,14 @@ class FolderWindow : Window
             string sid; var item = Items.ParseItem(e.Data, out sid); if (item == null) return;
             e.Effects = DragDropEffects.Move;
             if (!inPanel)
-            {   // dropped on the desktop (the popup backdrop): the item goes back to the desktop
-                try { Items.RestoreToDesktop(item); } catch { }
+            {   // dropped outside the panel (on the popup backdrop): onto another app folder -> it moves into that folder;
+                // on the bare desktop -> it goes back to the desktop, right where the mouse was released (any monitor)
+                var f2fPt = DropPlace.DropPoint();
+                var f2fHook = DropOnOtherFolder;
+                if (f2fHook != null) { bool f2fMoved = false; try { f2fMoved = f2fHook(sid, item); } catch (Exception f2fEx) { Crash.Log("folder-to-folder drop", f2fEx); } if (f2fMoved) { Items.Mark("move"); return; } }
+                string f2fLanded = null;
+                try { f2fLanded = Items.RestoreToDesktop(item); } catch { }
+                DropPlace.Landed(f2fLanded, f2fPt);
                 Items.Mark("move"); return;
             }
             if (sid == Cfg.id)
@@ -1889,6 +1916,7 @@ class HostApp
     public void Start()
     {
         Desk.Init();
+        FolderWindow.DropOnOtherFolder = DropOnFolderUnderMouse;
         FolderWindow.AnchorOf = id => { Widget aw; return widgets.TryGetValue(id, out aw) ? (Point?)aw.CenterPx() : null; };
         if (!Glass.Offscreen) { DeskMouse.ButtonDown = MenuWindow.CloseOutside; DeskMouse.Start(App.Dispatcher); }
         try { RealFolders.SyncAll(); } catch (Exception ex) { Crash.Log("RealFolders.SyncAll(start)", ex); }
@@ -2015,6 +2043,26 @@ class HostApp
         var sw = Stopwatch.StartNew();
         p.Present();
         if (Perf.On) App.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() => { try { File.AppendAllText(System.IO.Path.Combine(Store.Dir, "hostperf.log"), "open->idle " + sw.ElapsedMilliseconds + "ms" + Environment.NewLine); } catch { } }));
+    }
+    // an item dragged out of an open folder and released over another app folder's widget (the popup backdrop got the drop):
+    // hit-test the other widgets at the mouse (same coordinate space for cursor and window rects) and move the item into that folder
+    public bool DropOnFolderUnderMouse(string srcId, AppCfg it)
+    {
+        if (it == null) return false;
+        Native.POINT cp; Native.GetCursorPos(out cp);
+        var boxes = new List<DropPlace.Box>();
+        foreach (var w in widgets.Values) { if (!w.IsVisible) continue; DropPlace.Box b; if (DropPlace.WindowBox(w, w.Cfg.id, out b)) boxes.Add(b); }
+        string hit = DropPlace.HitFolder(cp.x, cp.y, boxes, srcId);
+        Widget tw; if (hit == null || !widgets.TryGetValue(hit, out tw)) return false;
+        var f = Store.Load(hit) ?? tw.Cfg;
+        Items.MoveBetween(f, it);
+        App.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            try { Store.Regenerate(f); } catch { }
+            tw.Refresh(f); tw.Flash();
+            FolderWindow p; if (popups.TryGetValue(f.id, out p)) p.Cfg = f;
+        }));
+        return true;
     }
     public void DropOn(Widget w, DragEventArgs e)
     {
@@ -2333,6 +2381,80 @@ class ManagerWindow : Window
         if (newBtn != null) newBtn.Content = L.T("＋  תיקייה חדשה");
         if (settingsBtn != null) settingsBtn.Content = L.T("הגדרות");
         BuildSide(); BuildMain();
+    }
+    // ---- updates: version, opt-in automatic updates, manual check + install (all network work on a background thread)
+    TextBlock updStatus; Button updCheck, updInstall; bool updBusy;
+    FrameworkElement UpdatesCard()
+    {
+        var auto = SRow(L.T("עדכונים אוטומטיים (GitHub Releases)"), L.T("בודק פעם ב-12 שעות אם יצאה גרסה חדשה ומציע להתקין אותה. בלי טלמטריה; כשכבוי, DeskPods לא מתחבר לאינטרנט בכלל."),
+            Toggle(st.autoUpdate, v => { st.autoUpdate = v; SaveSt(); if (v) { try { Updater.StartAuto(Dispatcher); } catch { } } }), false);
+        updCheck = UI.Btn(rd, L.T("בדוק עדכונים"), Color.FromArgb(0x2E, 255, 255, 255), Colors.White); updCheck.Padding = new Thickness(18, 8, 18, 8); updCheck.Tag = "update:check";
+        updInstall = UI.Btn(rd, L.T("התקן עדכון"), Accent, Colors.White); updInstall.Padding = new Thickness(18, 8, 18, 8); updInstall.Margin = new Thickness(8, 0, 0, 0); updInstall.Tag = "update:install";
+        updCheck.Click += (s, e) => CheckUpdates();
+        updInstall.Click += (s, e) => { if (Updater.Found != null) PromptInstall(Updater.Found); };
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        btns.Children.Add(updCheck); btns.Children.Add(updInstall);
+        string desc = string.Format(L.T("גרסה נוכחית: {0}"), "v" + Updater.Current) + "\n" + L.T("בדיקת עדכונים ידנית מ-GitHub Releases בלבד. DeskPods לא מתחבר לאינטרנט אלא אם לוחצים כאן או מפעילים עדכונים אוטומטיים.");
+        if (!string.IsNullOrEmpty(st.lastUpdateCheckUtc))
+        {
+            DateTime lu; if (DateTime.TryParse(st.lastUpdateCheckUtc, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out lu))
+                desc += "\n" + string.Format(L.T("בדיקה אחרונה: {0}"), lu.ToLocalTime().ToString("g"));
+        }
+        var check = SRow(L.T("בדוק עדכונים"), desc, btns, false);
+        updStatus = UI.Lbl(Updater.Status ?? "", 13, true, 0.9); updStatus.Margin = new Thickness(0, 0, 0, 14); updStatus.Tag = "update:status";
+        PaintUpdate();
+        return Card(auto, check, updStatus);
+    }
+    void PaintUpdate()
+    {
+        if (updStatus != null) { updStatus.Text = Updater.Status ?? ""; updStatus.Visibility = string.IsNullOrEmpty(updStatus.Text) ? Visibility.Collapsed : Visibility.Visible; }
+        if (updInstall != null) { updInstall.Visibility = Updater.Found != null ? Visibility.Visible : Visibility.Collapsed; updInstall.IsEnabled = !updBusy; }
+        if (updCheck != null) updCheck.IsEnabled = !updBusy;
+    }
+    void SetUpd(string status) { Updater.Status = status; PaintUpdate(); }
+    public void UpdateFound(UpdateInfo u)
+    {
+        if (u == null) return;
+        Updater.Found = u; SetUpd(string.Format(L.T("יש עדכון: {0}"), "v" + u.Version));
+    }
+    void CheckUpdates()
+    {
+        if (updBusy) return;
+        updBusy = true; SetUpd(L.T("בודק עדכונים…"));
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            UpdateInfo u = null; string err = null;
+            try { u = Updater.Check(); } catch (Exception ex) { err = Updater.FriendlyError(ex); }
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                updBusy = false;
+                try { var fresh = Store.LoadSettings(); st.lastUpdateCheckUtc = fresh.lastUpdateCheckUtc; } catch { }
+                if (err != null) SetUpd(string.Format(L.T("בדיקת העדכונים נכשלה: {0}"), err));
+                else if (u == null) SetUpd(string.Format(L.T("הגרסה שלך עדכנית ({0})"), "v" + Updater.Current));
+                else UpdateFound(u);
+            }));
+        });
+    }
+    public void PromptInstall(UpdateInfo u)
+    {
+        if (u == null || updBusy) return;
+        int r = Dlg.Show(this, L.T("יש עדכון ל-DeskPods"), string.Format(L.T("להתקין את {0} ולהפעיל מחדש את DeskPods?\nהקובץ הנוכחי יגובה כ-DeskPods.exe.bak, והתיקיות והקבצים שלך לא ישתנו."), "v" + u.Version),
+            new[] { L.T("התקן והפעל מחדש"), L.T("אחר כך") }, 0, -1);
+        if (r != 0) return;
+        updBusy = true; SetUpd(L.T("מוריד את העדכון…"));
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            string dir = null, err = null;
+            try { dir = Updater.Download(u); } catch (Exception ex) { err = Updater.FriendlyError(ex); }
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                updBusy = false;
+                if (err != null) { SetUpd(string.Format(L.T("ההתקנה נכשלה: {0}"), err)); return; }
+                string aerr;
+                if (Updater.Apply(u, dir, out aerr)) { SetUpd(L.T("העדכון מוכן. DeskPods ייסגר ויעלה מחדש עם הגרסה החדשה…")); return; }
+                SetUpd(aerr ?? "");
+            }));
+        });
     }
     FrameworkElement LangRow()
     {
@@ -2973,6 +3095,10 @@ class ManagerWindow : Window
         if (sysNote.Length > 0) { var n = UI.Lbl(sysNote, 12.5, false, 0.7); n.Margin = new Thickness(0, 0, 0, 14); rows.Add(n); }
         sp.Children.Add(Card(rows.ToArray()));
 
+        // ===== updates (opt-in, GitHub Releases only)
+        sp.Children.Add(Sec(L.T("עדכונים")));
+        sp.Children.Add(UpdatesCard());
+
         // ===== reset
         {
             var rb = UI.Btn(rd, L.T("איפוס הגדרות לברירת מחדל"), Color.FromArgb(0x40, 0xFF, 0x45, 0x3A), Colors.White); rb.Padding = new Thickness(22, 10, 22, 10);
@@ -3051,6 +3177,7 @@ static class Uninstall
 // ---------------------------------------------------------------- entry
 static class Program
 {
+    public static bool IsHost;
     [STAThread]
     static int Main(string[] a)
     {
@@ -3070,6 +3197,7 @@ static class Program
             bool created;
             var m = new Mutex(true, "Local\\DeskPodsHost", out created);
             if (!created) return 0;
+            IsHost = true;
             try { File.WriteAllText(System.IO.Path.Combine(Store.Dir, "host.pid"), Process.GetCurrentProcess().Id.ToString()); } catch { }
             Take.ClearExitMarker();
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -3078,6 +3206,8 @@ static class Program
             var quit = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\DeskPodsHostQuit");
             ThreadPool.RegisterWaitForSingleObject(quit, (o, to) => app.Dispatcher.BeginInvoke(new Action(() => app.Shutdown())), null, -1, true);
             host.Start();
+            Updater.OnAutoFound = u => Ipc.UpdateBalloon(u);
+            Updater.StartAuto(app.Dispatcher);   // does nothing (no network) unless Settings.autoUpdate is on
             app.Run();
             Environment.Exit(0); return 0;
         }
@@ -3136,9 +3266,14 @@ static class Program
             bool created;
             var m = new Mutex(true, "Local\\DeskPodsManager", out created);
             if (!created) { Ipc.SignalExisting(); return 0; }
-            var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+            var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            try { WelcomeWindow.RunIfNeeded(); } catch (Exception ex) { Crash.Log("welcome", ex); }   // fresh install only: language + opt-in automatic updates
+            try { L.Apply(Store.LoadSettings().language); } catch { }
             var mw = new ManagerWindow(a.Length >= 1 && a[0] == "--settings");
             Ipc.ListenManager(mw);
+            app.MainWindow = mw; app.ShutdownMode = ShutdownMode.OnMainWindowClose;
+            Updater.OnAutoFound = u => mw.UpdateFound(u);
+            if (!Store.HostRunning()) Updater.StartAuto(app.Dispatcher);   // the host runs its own check
             app.Run(mw);
             Environment.Exit(0); return 0;
         }

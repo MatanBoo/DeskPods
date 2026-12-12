@@ -1,0 +1,132 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+
+// ---------------------------------------------------------------- first run: language + opt-in automatic updates (shown once, on a fresh install only)
+class WelcomeWindow : Window
+{
+    public readonly Settings St;
+    public Action<Settings> Saver = s => Store.SaveSettings(s);
+    public bool Done;
+    readonly ResourceDictionary rd = UI.Dict();
+    readonly Border card = new Border();
+    static Color W(byte a) { return Color.FromArgb(a, 255, 255, 255); }
+    Color Accent { get { return Gfx.Parse(St.accent); } }
+
+    // a fresh install = no settings.json yet (an upgrade from v0.9.0 / v0.9.1 gets firstRunDone = true from Store.LoadSettings) and no folders
+    public static bool Needed(Settings s)
+    {
+        if (s == null || s.firstRunDone) return false;
+        try { if (Store.LoadAll().Count > 0) return false; } catch { }
+        return true;
+    }
+    public static void RunIfNeeded()
+    {
+        Settings s; try { s = Store.LoadSettings(); } catch { return; }
+        if (!Needed(s)) { if (s != null && !s.firstRunDone) { s.firstRunDone = true; try { Store.SaveSettings(s); } catch { } } return; }
+        var w = new WelcomeWindow(s);
+        w.ShowDialog();
+        if (!w.Done) w.Finish();   // closed with Esc / Alt+F4: keep the defaults (offline) and never ask again
+    }
+
+    public WelcomeWindow(Settings s)
+    {
+        St = s ?? new Settings();
+        Title = "DeskPods"; try { var ic = AppIcon.Wpf(); if (ic != null) Icon = ic; } catch { }
+        WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ResizeMode = ResizeMode.NoResize;
+        Width = 560; SizeToContent = SizeToContent.Height; WindowStartupLocation = WindowStartupLocation.CenterScreen; UseLayoutRounding = true;
+        FontFamily = new FontFamily("Segoe UI"); ShowInTaskbar = true;
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        Resources.MergedDictionaries.Add(rd);
+        card.CornerRadius = new CornerRadius(22); card.Margin = new Thickness(24); card.BorderThickness = new Thickness(1);
+        card.BorderBrush = new SolidColorBrush(W(0x22));
+        card.Background = new LinearGradientBrush(Color.FromRgb(0x24, 0x24, 0x2E), Color.FromRgb(0x14, 0x14, 0x19), 90);
+        card.Effect = new DropShadowEffect { BlurRadius = 28, ShadowDepth = 0, Opacity = 0.55 };
+        card.MouseLeftButtonDown += (o, e) => { try { if (e.ButtonState == MouseButtonState.Pressed && !Glass.Offscreen) DragMove(); } catch { } };
+        Content = card;
+        PreviewKeyDown += (o, e) => { if (e.Key == Key.Enter) { e.Handled = true; Finish(); } else if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
+        Build();
+    }
+    // language picked: texts + reading direction change immediately
+    public void SelectLanguage(string code)
+    {
+        St.language = L.Norm(code);
+        L.Apply(St.language);
+        Build();
+    }
+    public void SetAutoUpdate(bool on) { St.autoUpdate = on; Build(); }
+    public void Finish()
+    {
+        St.language = L.Norm(St.language); St.firstRunDone = true; Done = true;
+        try { Saver(St); } catch { }
+        try { if (IsVisible) Close(); } catch { }
+    }
+    void Build()
+    {
+        FlowDirection = L.Flow;
+        var sp = new StackPanel { Margin = new Thickness(34, 30, 34, 28) };
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 18) };
+        try
+        {
+            var src = AppIcon.Wpf();
+            if (src != null) { var img = new System.Windows.Controls.Image { Source = src, Width = 56, Height = 56, Margin = new Thickness(0, 0, 16, 0) }; RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality); head.Children.Add(img); }
+        }
+        catch { }
+        var ht = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        ht.Children.Add(UI.Lbl(L.T("ברוכים הבאים ל-DeskPods"), 24, true, 1));
+        var sub = UI.Lbl(L.T("תיקיות זכוכית מודרניות לשולחן העבודה. רק שתי בחירות קצרות ומתחילים."), 13, false, 0.6); sub.Margin = new Thickness(0, 3, 0, 0); sub.MaxWidth = 380; ht.Children.Add(sub);
+        head.Children.Add(ht); sp.Children.Add(head);
+
+        // language (same order as Settings: Auto, English, Hebrew, then the rest)
+        sp.Children.Add(UI.Lbl(L.T("שפה"), 15.5, true, 1));
+        var ld = UI.Lbl(L.T("שפת התוכנה. אוטומטי בוחר לפי שפת התצוגה של Windows."), 12.5, false, 0.55); ld.Margin = new Thickness(0, 3, 0, 10); sp.Children.Add(ld);
+        var wrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 18) };
+        var codes = new List<string> { "auto", "en" }; foreach (var lc in L.Codes) if (lc != "en") codes.Add(lc);
+        string curSet = L.Norm(St.language);
+        foreach (var code in codes)
+        {
+            string cd = code; bool on = cd == curSet;
+            string text = cd == "auto" ? L.T("אוטומטי (לפי Windows)") : L.Native[Array.IndexOf(L.Codes, cd)];
+            var lbl = UI.Lbl(text, 13.5, on, 1); lbl.TextWrapping = TextWrapping.NoWrap;
+            if (cd != "auto") lbl.FlowDirection = L.IsRtlCode(cd) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+            var c = new Border { CornerRadius = new CornerRadius(9), Padding = new Thickness(12, 7, 12, 7), Margin = new Thickness(0, 0, 6, 6), Cursor = Cursors.Hand, Child = lbl, Tag = "lang:" + cd,
+                Background = on ? new SolidColorBrush(Accent) : new SolidColorBrush(W(0x1C)) };
+            c.MouseLeftButtonUp += (o, e) => SelectLanguage(cd);
+            wrap.Children.Add(c);
+        }
+        sp.Children.Add(wrap);
+
+        // automatic updates (off by default)
+        var box = new Border { Background = new SolidColorBrush(W(0x12)), CornerRadius = new CornerRadius(16), Padding = new Thickness(18, 14, 18, 14), Margin = new Thickness(0, 0, 0, 10) };
+        var g = new Grid();
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var tx = new StackPanel();
+        tx.Children.Add(UI.Lbl(L.T("עדכונים אוטומטיים"), 15.5, true, 1));
+        var pn = UI.Lbl(L.T("בדיקה אוטומטית של GitHub Releases לעדכונים (אפס טלמטריה; כשכבוי, DeskPods נשאר אופליין לגמרי)."), 12.5, false, 0.6); pn.Margin = new Thickness(0, 3, 16, 0); tx.Children.Add(pn);
+        g.Children.Add(tx);
+        var tog = Toggle(St.autoUpdate, v => { St.autoUpdate = v; }); tog.Tag = "autoUpdate"; Grid.SetColumn(tog, 1); g.Children.Add(tog);
+        box.Child = g; sp.Children.Add(box);
+        var note = UI.Lbl(L.T("אפשר לשנות הכל בכל רגע בהגדרות."), 12, false, 0.45); note.Margin = new Thickness(2, 0, 0, 20); sp.Children.Add(note);
+
+        var go = UI.Btn(rd, L.T("בואו נתחיל"), Accent, Colors.White); go.Padding = new Thickness(30, 11, 30, 11); go.FontSize = 15; go.FontWeight = FontWeights.SemiBold;
+        go.HorizontalAlignment = HorizontalAlignment.Stretch; go.IsDefault = true; go.Click += (o, e) => Finish();
+        sp.Children.Add(go);
+        card.Child = sp;
+    }
+    FrameworkElement Toggle(bool on, Action<bool> cb)
+    {
+        var track = new Border { Width = 50, Height = 30, CornerRadius = new CornerRadius(15), Cursor = Cursors.Hand, FlowDirection = FlowDirection.LeftToRight, VerticalAlignment = VerticalAlignment.Center };
+        var knob = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Background = Brushes.White, Margin = new Thickness(3), Effect = new DropShadowEffect { BlurRadius = 4, ShadowDepth = 1, Opacity = 0.4 } };
+        track.Child = knob;
+        Action paint = () => { track.Background = new SolidColorBrush(on ? Accent : W(0x40)); knob.HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left; };
+        paint();
+        track.MouseLeftButtonUp += (o, e) => { on = !on; paint(); cb(on); };
+        return track;
+    }
+}

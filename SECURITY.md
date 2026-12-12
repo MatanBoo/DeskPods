@@ -9,11 +9,22 @@
 
 DeskPods is a young beta. Security fixes are released as a new beta on the [Releases](https://github.com/MatanBoo/DeskPods/releases) page.
 
-## Zero network access
+## Offline by default – zero telemetry, no accounts
 
-DeskPods never connects to the internet. There is no telemetry, no analytics, no update check and no account.
+DeskPods has no telemetry, no analytics and no account. By default it never connects to the internet.
 
-You can verify this yourself: the source is ten C# files in [`src/`](src), and a search for `System.Net` finds nothing. You can also confirm it with a firewall or a network monitor while DeskPods is running.
+The only network code is the optional update check in [`src/Updater.cs`](src/Updater.cs). It runs only when you:
+
+- click **Check for updates** in *Settings*, or
+- turn on **Automatic updates** (off by default; the first-run welcome screen asks). Then DeskPods checks at most once every 12 hours.
+
+When it does run, DeskPods:
+
+- contacts **only** `https://api.github.com/repos/MatanBoo/DeskPods/releases` and the GitHub release download hosts (`github.com/MatanBoo/DeskPods/`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`). Every URL, including each redirect, is checked against this allowlist, and only HTTPS is allowed.
+- sends nothing about you or your PC. The request carries only a `User-Agent: DeskPods/<version>` header.
+- never installs anything on its own. When a newer release is found, it shows a notification and asks first (**Install & Restart** / **Later**). An update downloads the release ZIP, checks GitHub's SHA-256 digest when GitHub provides one, checks that the new `DeskPods.exe` is a real DeskPods build, keeps the old file as `DeskPods.exe.bak`, and restores it if the copy fails. If the DeskPods folder is read-only, it opens the GitHub release page instead.
+
+With automatic updates off and no click on **Check for updates**, DeskPods makes zero network calls. You can confirm this with a firewall or a network monitor. The `--selftest` also checks that the updater made no network calls.
 
 ## Why DeskPods uses low-level mouse and keyboard hooks
 
