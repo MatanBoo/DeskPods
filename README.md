@@ -7,7 +7,7 @@
 <p align="center">
   <img alt="version" src="https://img.shields.io/badge/version-v0.9.5--beta-orange">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2011-0A84FF">
-  <img alt="license" src="https://img.shields.io/badge/license-MIT-green">
+  <img alt="license" src="https://img.shields.io/badge/license-GPL--3.0-blue">
   <a href="https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml"><img alt="build" src="https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml/badge.svg"></a>
   <a href="https://ko-fi.com/pizzaboo"><img alt="Ko-fi" src="https://img.shields.io/badge/Support%20on-Ko--fi-FF5E5B?logo=ko-fi&logoColor=white"></a>
   <a href="https://x.com/MatanBoo1"><img alt="X (Twitter)" src="https://img.shields.io/badge/Follow-%40MatanBoo1-000000?logo=x&logoColor=white"></a>
@@ -147,4 +147,4 @@ Follow the project's news and updates on X: [@MatanBoo1](https://x.com/MatanBoo1
 
 ## License
 
-[MIT](LICENSE) © 2026 Matan Agai
+[GNU General Public License v3.0](LICENSE) © 2026 Matan Agai
