@@ -38,6 +38,7 @@ jobs:
           # The self-test checks that the HKCU Run entry (start with Windows) launches "--host".
           # On Matan's PC that entry exists; a fresh runner has none, so create the same entry the app writes.
           $exe = Join-Path (Get-Location) 'DeskPods.exe'
+          New-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Force | Out-Null
           New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'DeskPods' -Value ('"' + $exe + '" --host') -PropertyType String -Force | Out-Null
           Write-Host ("HKCU Run DeskPods = " + (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').DeskPods)
           # Make sure the runner desktop is not empty (the self-test enumerates desktop items).
