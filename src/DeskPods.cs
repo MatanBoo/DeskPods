@@ -821,6 +821,50 @@ static class Gfx
             foreach (var p in pngs) w.Write(p);
         }
     }
+    // v0.9.5 smoothness: opaque screenshot straight from the pixels (no GDI HBITMAP + format-convert round trip)
+    public static BitmapSource ToOpaqueSource(System.Drawing.Bitmap bmp)
+    {
+        var rc = new System.Drawing.Rectangle(0, 0, bmp.Width, bmp.Height);
+        var d = bmp.LockBits(rc, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+        try
+        {
+            var bs = BitmapSource.Create(bmp.Width, bmp.Height, 96, 96, PixelFormats.Bgr32, null, d.Scan0, Math.Abs(d.Stride) * bmp.Height, Math.Abs(d.Stride));
+            bs.Freeze(); return bs;
+        }
+        finally { bmp.UnlockBits(d); }
+    }
+    // pre-blurred backdrop: 1/4 size + 3 box-blur passes. Done ONCE on the CPU, so the popup never runs a live full-screen BlurEffect shader while it animates
+    public static BitmapSource PreBlur(BitmapSource full, int radius)
+    {
+        var tb = new TransformedBitmap(full, new ScaleTransform(0.25, 0.25)); tb.Freeze();
+        var small = new FormatConvertedBitmap(tb, PixelFormats.Bgr32, null, 0); small.Freeze();
+        int w = small.PixelWidth, h = small.PixelHeight, stride = w * 4;
+        var px = new byte[stride * h]; small.CopyPixels(px, stride, 0);
+        var tmp = new byte[px.Length];
+        for (int pass = 0; pass < 3; pass++) { BoxBlur(px, tmp, w, h, radius, true); BoxBlur(tmp, px, w, h, radius, false); }
+        var res = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, px, stride); res.Freeze(); return res;
+    }
+    static void BoxBlur(byte[] src, byte[] dst, int w, int h, int r, bool horizontal)
+    {
+        int n = horizontal ? w : h, lines = horizontal ? h : w, step = horizontal ? 4 : w * 4, lineStep = horizontal ? w * 4 : 4;
+        int win = 2 * r + 1;
+        for (int ln = 0; ln < lines; ln++)
+        {
+            int baseI = ln * lineStep;
+            for (int ch = 0; ch < 3; ch++)
+            {
+                int sum = 0;
+                for (int k = -r; k <= r; k++) sum += src[baseI + Math.Min(n - 1, Math.Max(0, k)) * step + ch];
+                for (int i = 0; i < n; i++)
+                {
+                    dst[baseI + i * step + ch] = (byte)(sum / win);
+                    int add = Math.Min(n - 1, i + r + 1), sub = Math.Max(0, i - r);
+                    sum += src[baseI + add * step + ch] - src[baseI + sub * step + ch];
+                }
+                dst[baseI + 3] = 255;
+            }
+        }
+    }
     public static BitmapSource ToSource(System.Drawing.Bitmap bmp)
     {
         IntPtr hb = bmp.GetHbitmap();
@@ -878,6 +922,9 @@ class FolderWindow : Window
     public int ActiveIndex { get { return active; } }
 
     public const int OpenZoomMs = 170, OpenFadeMs = 150, CloseMs = 120;
+    // selftest / benchmark hooks: place the popup far off-screen (it is still composed by the GPU at full size) and never grab the mouse
+    public static bool TestOffscreen;
+    public static double TCaptureMs, TBuildMs, TShowMs, TCopyMs, TSrcMs, TBlurMs;   // last Present(): screen capture + blur, content build, Show()
     public FolderWindow(FolderCfg cfg, bool hosted)
     {
         Cfg = cfg; this.hosted = hosted;
@@ -892,9 +939,9 @@ class FolderWindow : Window
         layers = new Grid();
         blurImg = new System.Windows.Controls.Image
         {
-            Stretch = Stretch.Fill, Margin = new Thickness(-90),
-            Effect = new BlurEffect { Radius = 26, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Quality }
+            Stretch = Stretch.Fill   // v0.9.5: already blurred once on the CPU (Gfx.PreBlur): no live BlurEffect shader on a full-screen image while the popup animates
         };
+        RenderOptions.SetBitmapScalingMode(blurImg, BitmapScalingMode.HighQuality);
         dim = new Border();
         canvas = new Canvas();
         layers.Children.Add(blurImg); layers.Children.Add(dim); layers.Children.Add(canvas);
@@ -921,10 +968,60 @@ class FolderWindow : Window
     // build everything once off-screen so the first real open does not pay for JIT
     public void Warm() { st = Store.LoadSettings(); BuildContent(-1); canvas.Children.Clear(); }
 
+    // ---- v0.9.5 smoothness: the backdrop (screenshot + CPU blur) is captured on a worker thread while the finger is still on the mouse button
+    sealed class Backdrop { public System.Drawing.Rectangle Bounds; public bool WithBlur; public BitmapSource Sharp, Blur; public double CopyMs, BlurMs; public long At; }
+    static System.Threading.Tasks.Task<Backdrop> prefetch;
+    public static int PrefetchHits;
+    static Backdrop CaptureBackdrop(System.Drawing.Rectangle b, bool wantBlur)
+    {
+        var d = new Backdrop { Bounds = b, WithBlur = wantBlur, At = Environment.TickCount };
+        try
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            using (var bmp = new System.Drawing.Bitmap(b.Width, b.Height, System.Drawing.Imaging.PixelFormat.Format32bppRgb))
+            {
+                using (var g = System.Drawing.Graphics.FromImage(bmp)) g.CopyFromScreen(b.Left, b.Top, 0, 0, b.Size);
+                d.Sharp = Gfx.ToOpaqueSource(bmp);
+            }
+            d.CopyMs = sw.Elapsed.TotalMilliseconds; sw.Restart();
+            if (wantBlur && d.Sharp != null) d.Blur = Gfx.PreBlur(d.Sharp, 3);
+            d.BlurMs = sw.Elapsed.TotalMilliseconds;
+        }
+        catch { }
+        return d;
+    }
+    // call when a folder tile is pressed: starts the capture of the monitor under the cursor in the background
+    public static void PrefetchBackdrop()
+    {
+        try
+        {
+            Native.POINT cp; Native.GetCursorPos(out cp);
+            var bb = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(cp.x, cp.y)).Bounds;
+            bool blur = Store.LoadSettings().backdropBlur;
+            prefetch = System.Threading.Tasks.Task.Run(() => CaptureBackdrop(bb, blur));
+        }
+        catch { prefetch = null; }
+    }
+    public static void DropPrefetch() { prefetch = null; }
+    static Backdrop TakePrefetched(System.Drawing.Rectangle b, bool wantBlur)
+    {
+        var t = prefetch; prefetch = null;
+        if (t == null) return null;
+        try
+        {
+            if (!t.Wait(400)) return null;
+            var d = t.Result;
+            if (d == null || d.Sharp == null || d.Bounds != b || d.WithBlur != wantBlur || Environment.TickCount - d.At > 3000) return null;
+            return d;
+        }
+        catch { return null; }
+    }
+
     public static Func<string, Point?> AnchorOf;   // host: the folder widget's centre in screen pixels ("ליד התיקייה")
     public void Present()
     {
         if (visibleNow) return;
+        var swP = System.Diagnostics.Stopwatch.StartNew();
         st = Store.LoadSettings(); closing = false; wasActive = false; visibleNow = true; active = -1; editing = false; busy = 0;
         query = ""; UpdatePill();
         double scale;
@@ -934,27 +1031,13 @@ class FolderWindow : Window
         var b = scr.Bounds;
         Left = b.Left / scale; Top = b.Top / scale; Width = b.Width / scale; Height = b.Height / scale;
         BitmapSource sharp = null, blur = null;
-        try
-        {
-            using (var bmp = new System.Drawing.Bitmap(b.Width, b.Height))
-            {
-                using (var g = System.Drawing.Graphics.FromImage(bmp)) g.CopyFromScreen(b.Left, b.Top, 0, 0, b.Size);
-                sharp = Gfx.ToSource(bmp);
-                if (st.backdropBlur)
-                {
-                    using (var sm = new System.Drawing.Bitmap(Math.Max(1, b.Width / 4), Math.Max(1, b.Height / 4)))
-                    {
-                        using (var g = System.Drawing.Graphics.FromImage(sm))
-                        {
-                            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
-                            g.DrawImage(bmp, 0, 0, sm.Width, sm.Height);
-                        }
-                        blur = Gfx.ToSource(sm);
-                    }
-                }
-            }
+        {   // v0.9.5: the screenshot + blur were taken in the background the moment the folder was pressed (PrefetchBackdrop), so the click does not wait for them
+            Backdrop bd = TakePrefetched(new System.Drawing.Rectangle(b.Left, b.Top, b.Width, b.Height), st.backdropBlur);
+            if (bd == null) bd = CaptureBackdrop(new System.Drawing.Rectangle(b.Left, b.Top, b.Width, b.Height), st.backdropBlur);
+            else PrefetchHits++;
+            sharp = bd.Sharp; blur = bd.Blur; TCopyMs = bd.CopyMs; TBlurMs = bd.BlurMs;
         }
-        catch { }
+        TCaptureMs = swP.Elapsed.TotalMilliseconds; swP.Restart();
         sharpImg.Source = sharp; blurImg.Source = blur;
         blurImg.Visibility = blur != null ? Visibility.Visible : Visibility.Collapsed;
         dim.Background = new SolidColorBrush(Color.FromArgb(st.backdropBlur ? (byte)0x66 : (byte)0x8C, 0, 0, 0));
@@ -964,11 +1047,24 @@ class FolderWindow : Window
         else if (st.position == "mouse" || st.position == "folder") { ccx = (cp.x - b.Left) / scale; ccy = (cp.y - b.Top) / scale; }
         else { ccx = Width / 2; ccy = Height / 2; }
         BuildContent(-1);
+        TBuildMs = swP.Elapsed.TotalMilliseconds; swP.Restart();
         bool fa = st.folderAnim;
         layers.Opacity = fa && st.folderFade ? 0 : 1;
-        Show(); Grab();
+        if (TestOffscreen) Left = -20000;
+        Show(); if (!TestOffscreen) Grab();
+        TShowMs = swP.Elapsed.TotalMilliseconds;
         Perf.Mark("shown");
-        StartHoverTrack();
+        // the tile under the cursor starts its hover bounce/glow only when the open animation is over (they would compete for the same frames)
+        if (!TestOffscreen)
+        {
+            if (!fa) StartHoverTrack();
+            else
+            {
+                var ht0 = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(Fx.FMs(st, Math.Max(OpenZoomMs, OpenFadeMs)) + 10) };
+                ht0.Tick += (s, e) => { ht0.Stop(); if (visibleNow && !closing) StartHoverTrack(); };
+                ht0.Start();
+            }
+        }
         if (RenameOnShow) { RenameOnShow = false; Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => RenameTitle())); }
         if (fa)
         {   // v0.9.5 polish: snappy open (170ms zoom / 150ms fade, started right away instead of a frame later)
@@ -979,6 +1075,7 @@ class FolderWindow : Window
             }
             if (st.folderFade) Motion.From(layers, UIElement.OpacityProperty, 0, 1, Fx.FMs(st, OpenFadeMs), Motion.Out);
         }
+        if (TestOffscreen) return;
         var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
         t.Tick += (s, e) => { t.Stop(); if (visibleNow && !wasActive && !IsActive) Quit(); };
         t.Start();
@@ -1891,6 +1988,7 @@ class Widget : Window
         MouseLeftButtonDown += (s, e) =>
         {
             down = true; moved = false; ctrlDown = DeskSel.CtrlDown(); Native.GetCursorPos(out sp); sl = curL; sTop = curT; CaptureMouse();
+            if (!ctrlDown) FolderWindow.PrefetchBackdrop();   // v0.9.5: screenshot + blur in the background while the button is still down
             Zoom(0.93, 70);
         };
         MouseMove += (s, e) =>
@@ -1899,7 +1997,7 @@ class Widget : Window
             Native.POINT p; Native.GetCursorPos(out p);
             double dx = (p.x - sp.x) / dpi, dy = (p.y - sp.y) / dpi;
             if (ctrlDown) return;   // Ctrl+press toggles the selection on release; it never starts a drag
-            if (!moved && (Math.Abs(dx) > 5 || Math.Abs(dy) > 5)) { moved = true; Zoom(1.0, 60); BeginFolderDrag(); }
+            if (!moved && (Math.Abs(dx) > 5 || Math.Abs(dy) > 5)) { moved = true; Zoom(1.0, 60); FolderWindow.DropPrefetch(); BeginFolderDrag(); }
             if (moved) UpdatePreview();
         };
         MouseLeftButtonUp += (s, e) =>
@@ -2203,7 +2301,7 @@ class HostApp
             dfw.Error += (s, e) => App.Dispatcher.BeginInvoke(new Action(() => { rdeb.Stop(); rdeb.Start(); }));
         }
         catch (Exception ex) { Crash.Log("desktop watcher", ex); }
-        trimT = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) }; trimT.Tick += (s, e) => { trimT.Stop(); Native.Trim(); };
+        trimT = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };   // v0.9.5: not right after closing (GC + working-set trim made the next open page-fault and pause); only after 20 s without a folder open trimT.Tick += (s, e) => { trimT.Stop(); Native.Trim(); };
         hookProc = OnForeground;
         hook = Native.SetWinEventHook(3, 3, IntPtr.Zero, hookProc, 0, 0, 0);   // EVENT_SYSTEM_FOREGROUND, out of context
         App.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(DeferredSync));
@@ -2334,6 +2432,7 @@ class HostApp
         var p = EnsurePopup(id);
         if (p == null) return;
         p.RenameOnShow = rename;
+        if (trimT != null) trimT.Stop();
         var sw = Stopwatch.StartNew();
         p.Present();
         if (Perf.On) App.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() => { try { File.AppendAllText(System.IO.Path.Combine(Store.Dir, "hostperf.log"), "open->idle " + sw.ElapsedMilliseconds + "ms" + Environment.NewLine); } catch { } }));

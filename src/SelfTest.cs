@@ -1196,6 +1196,58 @@ static class SelfTest
             catch (Exception ex) { log.Add("FAIL v0.9.5 polish " + (ex.InnerException ?? ex)); }
             L.Apply(langWas);
             try
+            {   // ---- v0.9.5 open/close smoothness: no live blur shader, backdrop captured in the background, real frame timing on this PC
+                int tier = System.Windows.Media.RenderCapability.Tier >> 16;
+                log.Add("INFO render tier on this PC: " + tier + " (2 = hardware accelerated)");
+                var bcfg = new FolderCfg { id = "selftest_bench", name = "Bench", apps = new List<AppCfg>() };
+                foreach (var nm in new[] { "notepad", "mspaint", "calc", "explorer", "regedit", "cmd", "taskmgr", "write", "magnify" }) bcfg.apps.Add(new AppCfg { name = nm, path = "C:\\Windows\\System32\\" + nm + ".exe" });
+                bool syncWas = Motion.Sync; int manualWas = Motion.Manual; Motion.Sync = true;   // the real default (earlier tests leave a manual rate here)
+                FolderWindow.TestOffscreen = true;
+                try
+                {
+                    var bw = new FolderWindow(bcfg, true); bw.ShowActivated = false; bw.ShowInTaskbar = false; bw.Warm();
+                    // no live BlurEffect anywhere in the popup (a full-screen Gaussian blur shader re-run on every animation frame was the old cost)
+                    int liveBlur = 0; Action<DependencyObject> scanFx = null;
+                    scanFx = d0 => { if (d0 == null) return; var ue = d0 as UIElement; if (ue != null && ue.Effect is System.Windows.Media.Effects.BlurEffect) liveBlur++; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d0); i++) scanFx(VisualTreeHelper.GetChild(d0, i)); };
+                    bw.Show(); bw.UpdateLayout(); Pump(30); scanFx(bw);
+                    chk("folder popup: no live BlurEffect in the visual tree (backdrop blur is pre-rendered once on the CPU), found " + liveBlur, liveBlur == 0);
+                    try { bw.Hide(); } catch { }
+                    var withPre = new List<double>(); var noPre = new List<double>(); int hitsBefore = FolderWindow.PrefetchHits; double bestFirst = 1e9; int framesBest = 0; double gapBest = 1e9; double closeFramesBest = 0;
+                    for (int round = 0; round < 4; round++)
+                    {
+                        foreach (bool pre in new[] { false, true })
+                        {
+                            if (pre) { FolderWindow.PrefetchBackdrop(); Pump(120); }   // the time a finger rests on the mouse button
+                            var times = new List<double>(); var swB = System.Diagnostics.Stopwatch.StartNew();
+                            EventHandler onR = (o, e2) => times.Add(swB.Elapsed.TotalMilliseconds);
+                            System.Windows.Media.CompositionTarget.Rendering += onR;
+                            bw.Present(); double setup = swB.Elapsed.TotalMilliseconds;
+                            Pump(400);
+                            System.Windows.Media.CompositionTarget.Rendering -= onR;
+                            int inOpen = times.Count(x => x >= setup && x <= setup + FolderWindow.OpenZoomMs);
+                            double gap = 0; var an = times.Where(x => x <= setup + FolderWindow.OpenZoomMs).ToList(); for (int k = 1; k < an.Count; k++) gap = Math.Max(gap, an[k] - an[k - 1]);
+                            if (round > 0) (pre ? withPre : noPre).Add(setup);
+                            if (round > 0) log.Add("INFO bench open (" + (pre ? "backdrop prefetched" : "backdrop captured on click") + "): click -> animation starts " + Math.Round(setup) + " ms (screen copy " + Math.Round(FolderWindow.TCopyMs) + " ms, blur " + Math.Round(FolderWindow.TBlurMs) + " ms, build " + Math.Round(FolderWindow.TBuildMs) + " ms, show " + Math.Round(FolderWindow.TShowMs) + " ms); frames during the " + FolderWindow.OpenZoomMs + " ms zoom: " + inOpen + ", longest gap " + Math.Round(gap) + " ms; " + Math.Round(bw.Width) + "x" + Math.Round(bw.Height));
+                            if (pre && round > 0) { framesBest = Math.Max(framesBest, inOpen); gapBest = Math.Min(gapBest, gap); }
+                            times.Clear(); swB.Restart(); System.Windows.Media.CompositionTarget.Rendering += onR;
+                            bw.Quit(); Pump(300);
+                            System.Windows.Media.CompositionTarget.Rendering -= onR;
+                            int inClose = times.Count(x => x <= FolderWindow.CloseMs + 30);
+                            if (pre && round > 0) { closeFramesBest = Math.Max(closeFramesBest, inClose); log.Add("INFO bench close: frames during the " + FolderWindow.CloseMs + " ms close: " + inClose); }
+                            Pump(40);
+                        }
+                    }
+                    try { bw.Close(); } catch { }
+                    double mNo = noPre.Count == 0 ? 0 : noPre.Min(), mPre = withPre.Count == 0 ? 0 : withPre.Min();
+                    log.Add("INFO bench summary: click -> animation starts: " + Math.Round(mNo) + " ms when captured on click, " + Math.Round(mPre) + " ms with the background prefetch (best of 3)");
+                    chk("folder open: the backdrop prefetch is used (hits " + (FolderWindow.PrefetchHits - hitsBefore) + ")", FolderWindow.PrefetchHits - hitsBefore >= 3);
+                    chk("folder open: with the prefetch the click -> first animation frame latency is lower (" + Math.Round(mPre) + " ms vs " + Math.Round(mNo) + " ms) and under 30 ms", mPre > 0 && (mPre <= mNo - 8 || mPre <= 15) && mPre < 30);
+                    chk("folder open/close: animation runs on frames (open " + framesBest + " frames, close " + closeFramesBest + " frames)", framesBest >= 5 && closeFramesBest >= 4);
+                }
+                finally { FolderWindow.TestOffscreen = false; Motion.Sync = syncWas; Motion.Manual = manualWas; }
+            }
+            catch (Exception ex) { log.Add("FAIL open/close benchmark " + (ex.InnerException ?? ex)); }
+            try
             {   // ---- v0.9.5 scroll fix: the folder settings pane scrolls vertically
                 var bfS = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
                 var smw = new ManagerWindow(false); smw.ShowActivated = false; smw.Left = -20000; smw.Top = 0; smw.Show(); smw.UpdateLayout(); Pump(80);
