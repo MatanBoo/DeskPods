@@ -23,9 +23,9 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("DeskPods")]
 [assembly: AssemblyProduct("DeskPods")]
-[assembly: AssemblyVersion("0.9.2.0")]
-[assembly: AssemblyFileVersion("0.9.2.0")]
-[assembly: AssemblyInformationalVersion("0.9.2-beta")]
+[assembly: AssemblyVersion("0.9.3.0")]
+[assembly: AssemblyFileVersion("0.9.3.0")]
+[assembly: AssemblyInformationalVersion("0.9.3-beta")]
 [assembly: AssemblyDescription("Modern frosted glass desktop folders for Windows 11")]
 [assembly: AssemblyCopyright("Copyright \u00A9 2026 Matan Agai")]
 
@@ -86,9 +86,10 @@ public class Settings
     public bool autoUpdate { get; set; }          // false = never any network call (unless "Check for updates" is clicked)
     public bool firstRunDone { get; set; }        // the welcome dialog was shown (an existing settings.json without it counts as done)
     public string lastUpdateCheckUtc { get; set; } // ISO-8601 UTC of the last update check, "" = never
+    public string lastSeenVersion { get; set; }    // v0.9.3: the DeskPods version that already showed its "update succeeded" banner, "" = none yet
     public Settings()
     {
-        autoUpdate = false; firstRunDone = false; lastUpdateCheckUtc = "";
+        autoUpdate = false; firstRunDone = false; lastUpdateCheckUtc = ""; lastSeenVersion = "";
         hoverOn = true; hoverInFolders = true; hoverDesktop = true; hoverScale = 1.12; hoverSpeed = 100; glowIntensity = 100;
         folderAnim = true; folderAnimSpeed = 100; folderZoom = true; folderFade = true;
         dragGhost = true; dragTilt = true; snapPreview = true; dragSettle = true; dragSmooth = 15; autostart = true; language = "auto";
@@ -119,7 +120,7 @@ static class Fx
     {
         var d = new Settings();
         d.hostMode = cur.hostMode; d.takeover = cur.takeover; d.origDoubleClick = cur.origDoubleClick; d.autostart = cur.autostart; d.language = string.IsNullOrEmpty(cur.language) ? "auto" : cur.language;
-        d.autoUpdate = cur.autoUpdate; d.firstRunDone = cur.firstRunDone; d.lastUpdateCheckUtc = cur.lastUpdateCheckUtc ?? "";
+        d.autoUpdate = cur.autoUpdate; d.firstRunDone = cur.firstRunDone; d.lastUpdateCheckUtc = cur.lastUpdateCheckUtc ?? ""; d.lastSeenVersion = cur.lastSeenVersion ?? "";
         return d;
     }
     public static void SetAutostart(bool on)
@@ -437,9 +438,12 @@ static class Store
         var s = js.Deserialize<Settings>(json) ?? new Settings();
         if (json != null && json.IndexOf("\"firstRunDone\"", StringComparison.Ordinal) < 0) s.firstRunDone = true;
         if (s.lastUpdateCheckUtc == null) s.lastUpdateCheckUtc = "";
+        if (s.lastSeenVersion == null) s.lastSeenVersion = "";
         return s;
     }
-    public static void SaveSettings(Settings s) { File.WriteAllText(System.IO.Path.Combine(Dir, "settings.json"), js.Serialize(s), U8); }
+    // set once at startup (UpdateNotice.Decide): every save keeps the current lastSeenVersion, even from a Settings object loaded earlier
+    public static string SeenVersion;
+    public static void SaveSettings(Settings s) { if (SeenVersion != null && s != null) s.lastSeenVersion = SeenVersion; File.WriteAllText(System.IO.Path.Combine(Dir, "settings.json"), js.Serialize(s), U8); }
 
     public static string SafeName(string n)
     {
@@ -2840,7 +2844,7 @@ class ManagerWindow : Window
     }
     FrameworkElement Swatches()
     {
-        string[] cols = { "#0A84FF", "#BF5AF2", "#FF375F", "#FF9F0A", "#30D158", "#64D2FF" };
+        string[] cols = WelcomeWindow.Accents;
         var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var ring = new List<Border>();
         Action paint = () => { for (int i = 0; i < cols.Length; i++) ring[i].BorderBrush = string.Equals(cols[i], st.accent, StringComparison.OrdinalIgnoreCase) ? Brushes.White : Brushes.Transparent; };
@@ -3203,11 +3207,13 @@ static class Program
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             Crash.Install(app);
             var host = new HostApp(app);
+            bool showUpd = false; try { showUpd = UpdateNotice.Decide(a.Contains("--just-updated")); } catch (Exception ex) { Crash.Log("UpdateNotice", ex); }
             var quit = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\DeskPodsHostQuit");
             ThreadPool.RegisterWaitForSingleObject(quit, (o, to) => app.Dispatcher.BeginInvoke(new Action(() => app.Shutdown())), null, -1, true);
             host.Start();
             Updater.OnAutoFound = u => Ipc.UpdateBalloon(u);
             Updater.StartAuto(app.Dispatcher);   // does nothing (no network) unless Settings.autoUpdate is on
+            if (showUpd) UpdateNotice.ScheduleBanner(app.Dispatcher, 3);   // v0.9.3: once per update, never blocks the desktop
             app.Run();
             Environment.Exit(0); return 0;
         }
@@ -3267,6 +3273,7 @@ static class Program
             var m = new Mutex(true, "Local\\DeskPodsManager", out created);
             if (!created) { Ipc.SignalExisting(); return 0; }
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            bool showUpd = false; if (!Store.HostRunning()) { try { showUpd = UpdateNotice.Decide(a.Contains("--just-updated")); } catch (Exception ex) { Crash.Log("UpdateNotice", ex); } }
             try { WelcomeWindow.RunIfNeeded(); } catch (Exception ex) { Crash.Log("welcome", ex); }   // fresh install only: language + opt-in automatic updates
             try { L.Apply(Store.LoadSettings().language); } catch { }
             var mw = new ManagerWindow(a.Length >= 1 && a[0] == "--settings");
@@ -3274,6 +3281,7 @@ static class Program
             app.MainWindow = mw; app.ShutdownMode = ShutdownMode.OnMainWindowClose;
             Updater.OnAutoFound = u => mw.UpdateFound(u);
             if (!Store.HostRunning()) Updater.StartAuto(app.Dispatcher);   // the host runs its own check
+            if (showUpd) UpdateNotice.ScheduleBanner(app.Dispatcher, 1.5);
             app.Run(mw);
             Environment.Exit(0); return 0;
         }

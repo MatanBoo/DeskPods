@@ -1,0 +1,233 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Threading;
+
+// ---------------------------------------------------------------- v0.9.3-beta: "Update succeeded" banner (once per update) + "What's new" (Info) window
+// DeskPods always starts normally; the banner is a small non-blocking window in the corner, painted with the user's accent color.
+static class UpdateNotice
+{
+    public const string RepoUrl = "https://github.com/MatanBoo/DeskPods";
+    public static string ReleaseUrl(string version) { return Updater.ReleasesPage + "/tag/v" + Uri.EscapeDataString(version ?? Updater.Current); }
+
+    // every new string of this feature (the self-test checks all 9 languages have them)
+    public static readonly string[] LangKeys = {
+        "DeskPods עודכן ל-v{0} בהצלחה!",
+        "הכל עובד כרגיל. רוצה לראות מה חדש?",
+        "מידע",
+        "מסך פתיחה",
+        "מה חדש ב-v{0}",
+        "פתח ב-GitHub",
+        "סגור",
+        "DeskPods הופך את שולחן העבודה של Windows 11 לתיקיות זכוכית מודרניות. כל תיקייה היא תיקייה אמיתית עם הקבצים שלך, ואפשר לגרור סמלים פנימה, החוצה או מתיקייה לתיקייה.",
+        "צבע הדגשה",
+        "הצבע של הכפתורים, הבחירה וההדגשות.",
+        "הודעת \"העדכון עבר בהצלחה\" בצבע ההדגשה שלך, עם חלון \"מה חדש\" וכפתור מעבר ל-GitHub.",
+        "מסך הפתיחה כולל עכשיו בחירת צבע הדגשה והסבר קצר על DeskPods.",
+        "אפשר לפתוח שוב את מסך הפתיחה מההודעה ולשנות שפה, צבע ועדכונים בכל רגע.",
+        "קל במיוחד על המחשב: כמעט 0% מעבד במנוחה, בלי Electron ובלי דפדפן מוסתר.",
+    };
+    public static readonly string[] Highlights = { LangKeys[10], LangKeys[11], LangKeys[12], LangKeys[13] };
+
+    // pure decision (self-tested):
+    //  * same lastSeenVersion as this build            -> no notice
+    //  * relaunched by the updater (--just-updated)    -> notice
+    //  * no settings.json before this start = fresh    -> no notice (the welcome screen handles a new user)
+    //  * settings.json with an older lastSeenVersion   -> notice
+    //  * settings.json from v0.9.0 - v0.9.2 (no lastSeenVersion) of a user who already set DeskPods up (firstRunDone or folders) -> notice
+    public static bool ShouldShow(bool settingsExisted, Settings s, bool hadFolders, bool justUpdated, string current)
+    {
+        string last = s == null ? "" : (s.lastSeenVersion ?? "");
+        if (string.Equals(last, current, StringComparison.OrdinalIgnoreCase)) return false;
+        if (justUpdated) return true;
+        if (!settingsExisted || s == null) return false;
+        if (last.Length > 0) { try { return Updater.CompareVersions(current, last) > 0; } catch { return false; } }
+        return s.firstRunDone || hadFolders;
+    }
+
+    static string SettingsPath { get { return Path.Combine(Store.Dir, "settings.json"); } }
+    // called once at startup (host, or the manager when no host runs), before anything else writes settings.json
+    public static bool Decide(bool justUpdated)
+    {
+        bool existed = false; try { existed = File.Exists(SettingsPath); } catch { }
+        Settings s = null; try { s = Store.LoadSettings(); } catch { }
+        bool folders = false; try { folders = Store.LoadAll().Count > 0; } catch { }
+        bool show = ShouldShow(existed, s, folders, justUpdated, Updater.Current);
+        // stamp this version: every later save of settings.json keeps it, so the banner appears once per update
+        Store.SeenVersion = Updater.Current;
+        if (existed && s != null && s.lastSeenVersion != Updater.Current) { try { Store.SaveSettings(Store.LoadSettings()); } catch { } }
+        return show;
+    }
+    public static void ScheduleBanner(Dispatcher d, double delaySec)
+    {
+        if (Glass.Offscreen) return;
+        var t = new DispatcherTimer(DispatcherPriority.Background, d) { Interval = TimeSpan.FromSeconds(delaySec) };
+        t.Tick += (s, e) => { t.Stop(); try { new UpdateBanner(Updater.Current).Present(); } catch (Exception ex) { Crash.Log("UpdateBanner", ex); } };
+        t.Start();
+    }
+    public static void OpenUrl(string url)
+    {
+        if (!Updater.IsTrustedUpdateUrl(url) && url != RepoUrl) url = RepoUrl;
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+    }
+    // markdown release notes -> the bullet lines only (plain text, max 10)
+    public static List<string> ParseNotes(string md)
+    {
+        var r = new List<string>(); if (string.IsNullOrEmpty(md)) return r;
+        foreach (var raw in md.Replace("\r", "").Split('\n'))
+        {
+            var x = raw.Trim(); if (!(x.StartsWith("- ") || x.StartsWith("* "))) continue;
+            x = x.Substring(2).Replace("**", "").Replace("`", "").Trim();
+            if (x.Length > 0) r.Add(x.Length > 220 ? x.Substring(0, 217) + "..." : x);
+            if (r.Count >= 10) break;
+        }
+        return r;
+    }
+    // release notes saved by the updater next to the settings (optional); otherwise the built-in localized highlights
+    public static List<string> Notes(string version)
+    {
+        try
+        {
+            var f = Path.Combine(Store.Dir, "whatsnew-v" + version + ".txt");
+            if (File.Exists(f))
+            {
+                var l = ParseNotes(File.ReadAllText(f, System.Text.Encoding.UTF8));
+                if (l.Count > 0) return l;
+            }
+        }
+        catch { }
+        return Highlights.Select(h => L.T(h)).ToList();
+    }
+}
+
+class UpdateBanner : Window
+{
+    public readonly string Version;
+    public readonly Color Accent;
+    public readonly Border Card;
+    public readonly Button InfoBtn, WelcomeBtn;
+    readonly DispatcherTimer life = new DispatcherTimer { Interval = TimeSpan.FromSeconds(25) };
+    static Color W(byte a) { return Color.FromArgb(a, 255, 255, 255); }
+
+    public UpdateBanner(string version)
+    {
+        Version = version; Accent = Gfx.Parse(Store.LoadSettings().accent);
+        Title = "DeskPods"; WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false; Topmost = true;
+        ResizeMode = ResizeMode.NoResize; ShowActivated = false; SizeToContent = SizeToContent.WidthAndHeight; FlowDirection = L.Flow; UseLayoutRounding = true;
+        FontFamily = new FontFamily("Segoe UI"); TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        var rd = UI.Dict(); Resources.MergedDictionaries.Add(rd);
+
+        var g = new Grid();
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var chk = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(17), Background = new SolidColorBrush(Accent), Margin = new Thickness(0, 2, 14, 0), VerticalAlignment = VerticalAlignment.Top,
+            Effect = new DropShadowEffect { Color = Accent, BlurRadius = 16, ShadowDepth = 0, Opacity = 0.7 },
+            Child = new TextBlock { Text = "\u2713", Foreground = Brushes.White, FontSize = 17, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+        g.Children.Add(chk);
+        var tx = new StackPanel { MaxWidth = 300 };
+        var t1 = UI.Lbl(string.Format(L.T("DeskPods עודכן ל-v{0} בהצלחה!"), version), 15.5, true, 1); tx.Children.Add(t1);
+        var t2 = UI.Lbl(L.T("הכל עובד כרגיל. רוצה לראות מה חדש?"), 12.5, false, 0.65); t2.Margin = new Thickness(0, 3, 0, 12); tx.Children.Add(t2);
+        var btns = new StackPanel { Orientation = Orientation.Horizontal };
+        InfoBtn = UI.Btn(rd, L.T("מידע"), Accent, Colors.White); InfoBtn.Padding = new Thickness(16, 7, 16, 7); InfoBtn.FontSize = 13.5; InfoBtn.FontWeight = FontWeights.SemiBold; InfoBtn.Tag = "info";
+        InfoBtn.Click += (s, e) => { try { new WhatsNewWindow(version).Present(); } catch (Exception ex) { Crash.Log("WhatsNew", ex); } Dismiss(); };
+        WelcomeBtn = UI.Btn(rd, L.T("מסך פתיחה"), W(0x26), Colors.White); WelcomeBtn.Padding = new Thickness(16, 7, 16, 7); WelcomeBtn.FontSize = 13.5; WelcomeBtn.Margin = new Thickness(8, 0, 8, 0); WelcomeBtn.Tag = "welcome";
+        WelcomeBtn.Click += (s, e) => { try { WelcomeWindow.OpenFromBanner(); } catch (Exception ex) { Crash.Log("Welcome(banner)", ex); } Dismiss(); };
+        btns.Children.Add(InfoBtn); btns.Children.Add(WelcomeBtn); tx.Children.Add(btns);
+        Grid.SetColumn(tx, 1); g.Children.Add(tx);
+        var x = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Background = new SolidColorBrush(W(0x14)), Cursor = Cursors.Hand, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, Tag = "close",
+            Child = new TextBlock { Text = "\u00D7", Foreground = new SolidColorBrush(W(0xCC)), FontSize = 16, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -2, 0, 0) } };
+        x.MouseEnter += (s, e) => x.Background = new SolidColorBrush(W(0x30)); x.MouseLeave += (s, e) => x.Background = new SolidColorBrush(W(0x14));
+        x.MouseLeftButtonUp += (s, e) => Dismiss();
+        Grid.SetColumn(x, 2); g.Children.Add(x);
+
+        Card = new Border
+        {
+            CornerRadius = new CornerRadius(20), Padding = new Thickness(18, 16, 14, 16), Margin = new Thickness(24), Child = g,
+            Background = new LinearGradientBrush(Color.FromArgb(0xF2, 0x2C, 0x2C, 0x36), Color.FromArgb(0xF4, 0x17, 0x17, 0x1D), 90),
+            BorderBrush = new SolidColorBrush(Accent), BorderThickness = new Thickness(1.6),
+            Effect = new DropShadowEffect { BlurRadius = 30, ShadowDepth = 8, Direction = 270, Opacity = 0.55 },
+            RenderTransformOrigin = new Point(0.5, 1)
+        };
+        var tt = new TranslateTransform(0, 26); Card.RenderTransform = tt;
+        Content = Card;
+        MouseEnter += (s, e) => life.Stop(); MouseLeave += (s, e) => life.Start();
+        life.Tick += (s, e) => Dismiss();
+        Loaded += (s, e) =>
+        {
+            var wa = SystemParameters.WorkArea;
+            Left = L.IsRtl ? wa.Left + 6 : wa.Right - ActualWidth - 6; Top = wa.Bottom - ActualHeight - 6;
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(26, 0, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease });
+            BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
+            life.Start();
+        };
+    }
+    public void Present() { Show(); }
+    bool gone;
+    public void Dismiss()
+    {
+        if (gone) return; gone = true; life.Stop();
+        var f = new DoubleAnimation(0, TimeSpan.FromMilliseconds(220)); f.Completed += (s, e) => { try { Close(); } catch { } };
+        BeginAnimation(OpacityProperty, f);
+    }
+}
+
+class WhatsNewWindow : Window
+{
+    public readonly string Version;
+    public readonly Button GitHubBtn;
+    public readonly List<string> Items;
+    static Color W(byte a) { return Color.FromArgb(a, 255, 255, 255); }
+
+    public WhatsNewWindow(string version)
+    {
+        Version = version; var acc = Gfx.Parse(Store.LoadSettings().accent);
+        Title = string.Format(L.T("מה חדש ב-v{0}"), version); try { var ic = AppIcon.Wpf(); if (ic != null) Icon = ic; } catch { }
+        WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ResizeMode = ResizeMode.NoResize; Topmost = true;
+        Width = 520; SizeToContent = SizeToContent.Height; WindowStartupLocation = WindowStartupLocation.CenterScreen; UseLayoutRounding = true;
+        FontFamily = new FontFamily("Segoe UI"); FlowDirection = L.Flow; TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        var rd = UI.Dict(); Resources.MergedDictionaries.Add(rd);
+        var card = new Border { CornerRadius = new CornerRadius(22), Margin = new Thickness(24), BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(W(0x22)),
+            Background = new LinearGradientBrush(Color.FromArgb(0xF5, 0x26, 0x26, 0x30), Color.FromArgb(0xF7, 0x14, 0x14, 0x19), 90),
+            Effect = new DropShadowEffect { BlurRadius = 28, ShadowDepth = 0, Opacity = 0.55 } };
+        card.MouseLeftButtonDown += (o, e) => { try { if (e.ButtonState == MouseButtonState.Pressed && !Glass.Offscreen) DragMove(); } catch { } };
+        var sp = new StackPanel { Margin = new Thickness(32, 28, 32, 26) };
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 16) };
+        try { var src = AppIcon.Wpf(); if (src != null) { var img = new System.Windows.Controls.Image { Source = src, Width = 44, Height = 44, Margin = new Thickness(0, 0, 14, 0) }; RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality); head.Children.Add(img); } } catch { }
+        var ht = UI.Lbl(Title, 22, true, 1); ht.VerticalAlignment = VerticalAlignment.Center; head.Children.Add(ht);
+        sp.Children.Add(head);
+        Items = UpdateNotice.Notes(version);
+        foreach (var it in Items)
+        {
+            var row = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var dot = new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = new SolidColorBrush(acc), Margin = new Thickness(0, 7, 12, 0), VerticalAlignment = VerticalAlignment.Top };
+            row.Children.Add(dot);
+            var t = UI.Lbl(it, 14, false, 0.88); Grid.SetColumn(t, 1); row.Children.Add(t);
+            sp.Children.Add(row);
+        }
+        var bar = new Grid { Margin = new Thickness(0, 14, 0, 0) };
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        GitHubBtn = UI.Btn(rd, L.T("פתח ב-GitHub"), acc, Colors.White); GitHubBtn.FontSize = 15; GitHubBtn.FontWeight = FontWeights.SemiBold; GitHubBtn.Padding = new Thickness(22, 11, 22, 11);
+        GitHubBtn.Tag = UpdateNotice.ReleaseUrl(version); GitHubBtn.HorizontalAlignment = HorizontalAlignment.Stretch; GitHubBtn.IsDefault = true;
+        GitHubBtn.Click += (s, e) => UpdateNotice.OpenUrl((string)GitHubBtn.Tag);
+        bar.Children.Add(GitHubBtn);
+        var close = UI.Btn(rd, L.T("סגור"), W(0x22), Colors.White); close.FontSize = 15; close.Padding = new Thickness(22, 11, 22, 11); close.Margin = new Thickness(10, 0, 0, 0); close.IsCancel = true;
+        close.Click += (s, e) => Close(); Grid.SetColumn(close, 1); bar.Children.Add(close);
+        sp.Children.Add(bar);
+        card.Child = sp; Content = card;
+        PreviewKeyDown += (o, e) => { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
+    }
+    public void Present() { if (Glass.Offscreen) { ShowActivated = false; Show(); } else { Show(); Activate(); } }
+}

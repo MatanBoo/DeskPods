@@ -5,7 +5,7 @@
 <h1 align="center">DeskPods</h1>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-v0.9.2--beta-orange">
+  <img alt="version" src="https://img.shields.io/badge/version-v0.9.3--beta-orange">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2011-0A84FF">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-green">
   <a href="https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml"><img alt="build" src="https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml/badge.svg"></a>
@@ -14,7 +14,9 @@
 
 <p align="center"><b>Modern frosted glass folders for your Windows 11 desktop.</b></p>
 
-> **Beta:** DeskPods `v0.9.2-beta` is feature-complete but young. It never deletes your files, and one click restores your normal Windows desktop (see [Clean uninstall & emergency restore](#clean-uninstall--emergency-restore)).
+<p align="center"><b>Featherweight:</b> ~0% CPU while idle · ~35 MB of RAM · one small native <code>.exe</code> (no Electron, no hidden browser)</p>
+
+> **Beta:** DeskPods `v0.9.3-beta` is feature-complete but young. It never deletes your files, and one click restores your normal Windows desktop (see [Clean uninstall & emergency restore](#clean-uninstall--emergency-restore)).
 
 ## Why I built this
 
@@ -36,6 +38,7 @@ If you run into any bugs or have ideas for new features, I'd love to hear them �
 
 ## Key features
 
+- **Barely uses your PC** – measured on a real Windows 11 desktop (16 threads, two monitors, 8 folders): the idle desktop process sits at **~0% CPU (0.02%)** and **~35 MB of RAM** (working set), and the small watchdog next to it uses about **1.4 MB**. See [Resource usage](#resource-usage).
 - **Modern frosted glass folders** – tap a folder on your desktop and its apps open in a smooth, translucent glass panel.
 - **Real folders, real files** – every DeskPods folder is an ordinary folder on your Desktop. Nothing is hidden away in a database; removing an app from a folder just moves the file back to the desktop.
 - **Dual-monitor rubber-band multi-select** – drag a selection box across the desktop (and across both monitors) to select, move or delete many icons and folders at once.
@@ -43,7 +46,19 @@ If you run into any bugs or have ideas for new features, I'd love to hear them �
 - **9 languages with full RTL** – English, Hebrew, Russian, Arabic, Spanish, French, German, Portuguese and Chinese. Hebrew and Arabic switch the whole UI to right-to-left. Follows the Windows display language automatically.
 - **Zero external dependencies** – a single `.exe` built on the .NET Framework that already ships with Windows. No installer, no runtime to download.
 - **Drag out exactly where you drop** – drag an app out of a folder and it lands right under the mouse, on any monitor. Drop it on another folder and it moves straight into that folder.
+- **"Update succeeded" notice + What's new** – after an update DeskPods opens as usual and shows a small notice in your accent color, with an **Info** button (what's new, plus a button to this GitHub page) and a **Welcome** button that reopens the setup screen.
 - **Offline by default – zero telemetry, no accounts** – DeskPods never connects to the internet unless you click **Check for updates** in *Settings* or turn on **Automatic updates** (off by default; the first-run welcome screen asks). Even then it only contacts `api.github.com/repos/MatanBoo/DeskPods/releases` and GitHub's release downloads, and nothing about you or your PC is sent.
+
+## Resource usage
+
+DeskPods is built to stay out of your way. These are real numbers read with `Get-Process` on the author's Windows 11 PC (16 threads, two 1080p monitors at 144 Hz and 75 Hz, 8 DeskPods folders, desktop takeover on), sampled while idle:
+
+| Process | CPU while idle | RAM (working set) |
+| --- | --- | --- |
+| `DeskPods.exe --host` (draws your folders and desktop) | **~0% (0.02%)** | **~35 MB** |
+| `DeskPods.exe --guard` (tiny safety watchdog) | **0%** | **~1.4 MB** |
+
+Why so light? DeskPods is a native .NET Framework 4.8 app (WPF + WinForms/GDI+) that already ships with Windows: no Electron, no Chromium, no bundled runtime and no background services. When nothing moves, nothing redraws – animations only run while you hover, drag or open a folder.
 
 ## Requirements
 
@@ -52,8 +67,8 @@ If you run into any bugs or have ideas for new features, I'd love to hear them �
 
 ## Quick start (portable ZIP)
 
-1. Download `DeskPods-v0.9.2-beta.zip` from the [Releases](../../releases) page and extract it to **any writable folder** (for example `Documents\DeskPods`).
-2. Run `DeskPods.exe`. On the first start a short welcome screen lets you pick the language and choose whether DeskPods may check GitHub for updates (off by default).
+1. Download `DeskPods-v0.9.3-beta.zip` from the [Releases](../../releases) page and extract it to **any writable folder** (for example `Documents\DeskPods`).
+2. Run `DeskPods.exe`. On the first start a short welcome screen explains DeskPods and lets you pick the language, your accent color, and whether DeskPods may check GitHub for updates (off by default).
 3. Create your first folder, then turn on **Desktop / Host Mode** in *Settings* so your folders appear on the desktop.
 
 DeskPods keeps its settings next to `DeskPods.exe`. If that folder is read-only (for example `C:\Program Files\DeskPods`), it automatically uses `%LOCALAPPDATA%\DeskPods` instead.
@@ -76,8 +91,9 @@ After that you can simply delete the DeskPods folder. Your DeskPods folders stay
 DeskPods is open source so you don't have to trust a binary – you can read every line and build it yourself.
 
 - **Why does Windows SmartScreen warn me?** SmartScreen flags any `.exe` that is not signed with a paid code-signing certificate and doesn't yet have download reputation. DeskPods is an unsigned hobby project, so you will see *"Windows protected your PC"*. Click **More info → Run anyway** if you trust the source, or build the exe yourself (below).
-- **Why does it use low-level mouse and keyboard hooks?** Windows has no API for "select several desktop icons with a rubber band that spans two monitors" or "right-click the empty desktop". DeskPods installs a low-level mouse hook to see clicks and drags on the *desktop only*, and a keyboard hook that reacts **only** to `Esc` and `Delete`, and only while a desktop selection exists. Nothing is logged, recorded or stored, and there is **zero network access** (you can confirm this with a firewall or by searching the source for `System.Net`). The code is in [`src/DeskMouse.cs`](src/DeskMouse.cs).
-- **Build it yourself and compare:** the whole app is ten C# files in [`src/`](src). Run `build.ps1` (below) and audit anything you like.
+- **Why does it use low-level mouse and keyboard hooks?** Windows has no API for "select several desktop icons with a rubber band that spans two monitors" or "right-click the empty desktop". DeskPods installs a low-level mouse hook to see clicks and drags on the *desktop only*, and a keyboard hook that reacts **only** to `Esc` and `Delete`, and only while a desktop selection exists. Nothing is logged, recorded or stored. The code is in [`src/DeskMouse.cs`](src/DeskMouse.cs).
+- **Does it go online?** Offline by default – only [`src/Updater.cs`](src/Updater.cs) uses `System.Net`, and only when you click **Check for updates** or turn on **Automatic updates** (off by default). It talks only to GitHub Releases of this repo and sends nothing about you or your PC (search the source for `System.Net` to confirm).
+- **Build it yourself and compare:** the whole app is 14 C# files in [`src/`](src). Run `build.ps1` (below) and audit anything you like.
 
 ## Build from source
 

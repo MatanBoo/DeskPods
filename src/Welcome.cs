@@ -7,12 +7,17 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 
-// ---------------------------------------------------------------- first run: language + opt-in automatic updates (shown once, on a fresh install only)
+// ---------------------------------------------------------------- first run: about + language + accent color + opt-in automatic updates (fresh install; can be reopened from the update banner)
 class WelcomeWindow : Window
 {
     public readonly Settings St;
     public Action<Settings> Saver = s => Store.SaveSettings(s);
     public bool Done;
+    public bool Reopened;   // opened again from the "update succeeded" banner (firstRunDone already true)
+    // the same accent swatches as Settings
+    public static readonly string[] Accents = { "#0A84FF", "#BF5AF2", "#FF375F", "#FF9F0A", "#30D158", "#64D2FF" };
+    public Color CurrentAccent { get { return Accent; } }
+    public Button GoButton;
     readonly ResourceDictionary rd = UI.Dict();
     readonly Border card = new Border();
     static Color W(byte a) { return Color.FromArgb(a, 255, 255, 255); }
@@ -34,8 +39,18 @@ class WelcomeWindow : Window
         if (!w.Done) w.Finish();   // closed with Esc / Alt+F4: keep the defaults (offline) and never ask again
     }
 
-    public WelcomeWindow(Settings s)
+    // from the banner: current language / accent / auto-update pre-selected, non-modal, changes applied on Save
+    public static WelcomeWindow OpenFromBanner()
     {
+        var w = new WelcomeWindow(Store.LoadSettings(), true);
+        if (Glass.Offscreen) { w.ShowActivated = false; w.Show(); } else { w.Show(); w.Activate(); }
+        return w;
+    }
+    public WelcomeWindow(Settings s) : this(s, false) { }
+    public WelcomeWindow(Settings s, bool reopened)
+    {
+        Reopened = reopened; string origLang = s == null ? "auto" : s.language;
+        Closed += (o, e) => { if (Reopened && !Done) { try { L.Apply(origLang); } catch { } } };
         St = s ?? new Settings();
         Title = "DeskPods"; try { var ic = AppIcon.Wpf(); if (ic != null) Icon = ic; } catch { }
         WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ResizeMode = ResizeMode.NoResize;
@@ -60,10 +75,24 @@ class WelcomeWindow : Window
         Build();
     }
     public void SetAutoUpdate(bool on) { St.autoUpdate = on; Build(); }
+    // accent swatch: the window repaints with it right away and it is saved to settings.json
+    public void SelectAccent(string hex)
+    {
+        if (string.IsNullOrEmpty(hex)) return;
+        St.accent = hex;
+        if (Reopened) { try { var cur = Store.LoadSettings(); cur.accent = hex; Saver(cur); } catch { } }
+        else { try { Saver(St); } catch { } }
+        Build();
+    }
     public void Finish()
     {
-        St.language = L.Norm(St.language); St.firstRunDone = true; Done = true;
-        try { Saver(St); } catch { }
+        St.language = L.Norm(St.language); St.firstRunDone = true; St.lastSeenVersion = Updater.Current; Done = true;
+        if (Reopened)
+        {   // keep everything else the user changed meanwhile (folders, settings window): only the welcome choices are written
+            try { var cur = Store.LoadSettings(); cur.language = St.language; cur.accent = St.accent; cur.autoUpdate = St.autoUpdate; cur.firstRunDone = true; cur.lastSeenVersion = Updater.Current; Saver(cur); } catch { }
+            try { L.Apply(St.language); } catch { }
+        }
+        else { try { Saver(St); } catch { } }
         try { if (IsVisible) Close(); } catch { }
     }
     void Build()
@@ -79,8 +108,10 @@ class WelcomeWindow : Window
         catch { }
         var ht = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         ht.Children.Add(UI.Lbl(L.T("ברוכים הבאים ל-DeskPods"), 24, true, 1));
-        var sub = UI.Lbl(L.T("תיקיות זכוכית מודרניות לשולחן העבודה. רק שתי בחירות קצרות ומתחילים."), 13, false, 0.6); sub.Margin = new Thickness(0, 3, 0, 0); sub.MaxWidth = 380; ht.Children.Add(sub);
         head.Children.Add(ht); sp.Children.Add(head);
+        // what DeskPods is, in plain words
+        var about = UI.Lbl(L.T("DeskPods הופך את שולחן העבודה של Windows 11 לתיקיות זכוכית מודרניות. כל תיקייה היא תיקייה אמיתית עם הקבצים שלך, ואפשר לגרור סמלים פנימה, החוצה או מתיקייה לתיקייה."), 13.5, false, 0.72);
+        about.Margin = new Thickness(0, -4, 0, 20); about.LineHeight = 20; about.Tag = "about"; sp.Children.Add(about);
 
         // language (same order as Settings: Auto, English, Hebrew, then the rest)
         sp.Children.Add(UI.Lbl(L.T("שפה"), 15.5, true, 1));
@@ -101,6 +132,21 @@ class WelcomeWindow : Window
         }
         sp.Children.Add(wrap);
 
+        // accent color (same swatches as Settings): live preview + saved right away
+        sp.Children.Add(UI.Lbl(L.T("צבע הדגשה"), 15.5, true, 1));
+        var adesc = UI.Lbl(L.T("הצבע של הכפתורים, הבחירה וההדגשות."), 12.5, false, 0.55); adesc.Margin = new Thickness(0, 3, 0, 10); sp.Children.Add(adesc);
+        var sw = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 18) };
+        foreach (var hex in Accents)
+        {
+            string hx = hex; bool on = string.Equals(hx, St.accent, StringComparison.OrdinalIgnoreCase);
+            var o = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(17), BorderThickness = new Thickness(2.5), Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.Hand, Padding = new Thickness(2.5),
+                BorderBrush = on ? Brushes.White : Brushes.Transparent, Tag = "accent:" + hx,
+                Child = new Border { CornerRadius = new CornerRadius(14), Background = new SolidColorBrush(Gfx.Parse(hx)) } };
+            o.MouseLeftButtonUp += (s2, e2) => SelectAccent(hx);
+            sw.Children.Add(o);
+        }
+        sp.Children.Add(sw);
+
         // automatic updates (off by default)
         var box = new Border { Background = new SolidColorBrush(W(0x12)), CornerRadius = new CornerRadius(16), Padding = new Thickness(18, 14, 18, 14), Margin = new Thickness(0, 0, 0, 10) };
         var g = new Grid();
@@ -114,7 +160,8 @@ class WelcomeWindow : Window
         box.Child = g; sp.Children.Add(box);
         var note = UI.Lbl(L.T("אפשר לשנות הכל בכל רגע בהגדרות."), 12, false, 0.45); note.Margin = new Thickness(2, 0, 0, 20); sp.Children.Add(note);
 
-        var go = UI.Btn(rd, L.T("בואו נתחיל"), Accent, Colors.White); go.Padding = new Thickness(30, 11, 30, 11); go.FontSize = 15; go.FontWeight = FontWeights.SemiBold;
+        card.BorderBrush = new SolidColorBrush(Color.FromArgb(0x88, Accent.R, Accent.G, Accent.B));
+        var go = UI.Btn(rd, Reopened ? L.T("שמור") : L.T("בואו נתחיל"), Accent, Colors.White); GoButton = go; go.Padding = new Thickness(30, 11, 30, 11); go.FontSize = 15; go.FontWeight = FontWeights.SemiBold;
         go.HorizontalAlignment = HorizontalAlignment.Stretch; go.IsDefault = true; go.Click += (o, e) => Finish();
         sp.Children.Add(go);
         card.Child = sp;

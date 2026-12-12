@@ -24,11 +24,12 @@ public class UpdateInfo
     public string ZipName;
     public long ZipSize;
     public string Sha256;      // from the asset "digest" ("sha256:..."), when GitHub provides it
+    public string Notes;       // release notes (markdown body), saved for the "What's new" window after the update
 }
 
 static class Updater
 {
-    public const string Current = "0.9.2-beta";
+    public const string Current = "0.9.3-beta";
     public const string ApiUrl = "https://api.github.com/repos/MatanBoo/DeskPods/releases";
     public const string ReleasesPage = "https://github.com/MatanBoo/DeskPods/releases";
     public const int CheckHours = 12;
@@ -145,7 +146,7 @@ static class Updater
                 if (!IsTrustedUpdateUrl(url)) continue;
                 long size = 0; long.TryParse(S(a, "size") ?? "0", out size);
                 string dg = S(a, "digest"); string sha = dg != null && dg.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? dg.Substring(7).ToLowerInvariant() : null;
-                hit = new UpdateInfo { Version = ver, Tag = tag, HtmlUrl = S(r, "html_url"), ZipUrl = url, ZipName = name, ZipSize = size, Sha256 = sha };
+                hit = new UpdateInfo { Version = ver, Tag = tag, HtmlUrl = S(r, "html_url"), ZipUrl = url, ZipName = name, ZipSize = size, Sha256 = sha, Notes = S(r, "body") };
                 break;
             }
             if (hit == null) continue;
@@ -341,12 +342,13 @@ static class Updater
             string dir = UpdDir; Directory.CreateDirectory(dir);
             string ps1 = Path.Combine(dir, "apply-update.ps1"), log = Path.Combine(dir, "apply-update.log");
             bool host = false; try { host = Store.LoadSettings().hostMode; } catch { }
-            File.WriteAllText(ps1, BuildApplyScript(Store.Exe, newDir, host ? "--host" : "", log), new UTF8Encoding(true));
+            File.WriteAllText(ps1, BuildApplyScript(Store.Exe, newDir, host ? "--host --just-updated" : "--just-updated", log), new UTF8Encoding(true));
             string psExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
             if (!File.Exists(psExe)) psExe = "powershell.exe";
             Process.Start(new ProcessStartInfo(psExe, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps1 + "\"") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = dir });
         }
         catch (Exception ex) { err = ex.Message; return false; }
+        try { if (!string.IsNullOrEmpty(u.Notes)) File.WriteAllText(Path.Combine(Store.Dir, "whatsnew-v" + u.Version + ".txt"), u.Notes.Length > 8000 ? u.Notes.Substring(0, 8000) : u.Notes, new UTF8Encoding(false)); } catch { }
         ExitForUpdate();
         return true;
     }

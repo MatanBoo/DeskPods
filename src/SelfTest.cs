@@ -88,7 +88,7 @@ static class SelfTest
             {   // ---- v0.9.2-beta: version metadata, marker migration (.deskpods.json + legacy .matanfolder.json), data-folder fallback
                 var fvi = System.Diagnostics.FileVersionInfo.GetVersionInfo(Store.Exe);
                 var asm = System.Reflection.Assembly.GetExecutingAssembly();
-                chk("version metadata: AssemblyVersion 0.9.2.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.9.2.0" && fvi.FileVersion == "0.9.2.0" && fvi.ProductVersion == "0.9.2-beta" && Updater.Current == fvi.ProductVersion);
+                chk("version metadata: AssemblyVersion 0.9.3.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.9.3.0" && fvi.FileVersion == "0.9.3.0" && fvi.ProductVersion == "0.9.3-beta" && Updater.Current == fvi.ProductVersion);
                 chk("version metadata: product / description / copyright (" + fvi.ProductName + " | " + fvi.Comments + " | " + fvi.LegalCopyright + ")", fvi.ProductName == "DeskPods" && !string.IsNullOrEmpty(fvi.Comments) && fvi.Comments.Contains("frosted glass") && !string.IsNullOrEmpty(fvi.LegalCopyright) && fvi.LegalCopyright.Contains("2026"));
                 {   // Unicode shortcuts (IShellLinkW / IPersistFile): non-ASCII folder + file names must round-trip on any Windows locale
                     string uni = System.IO.Path.Combine(tmp, "uni_\u05D1\u05D3\u05D9\u05E7\u05D4_\u0627\u062E\u062A\u0628\u0627\u0631_\u0442\u0435\u0441\u0442_\u6D4B\u8BD5");
@@ -168,6 +168,51 @@ static class SelfTest
                     chk("config: reset to defaults keeps autoUpdate / firstRunDone / last check", rv.autoUpdate && rv.firstRunDone && rv.lastUpdateCheckUtc == "x");
                     chk("welcome: shown only on a fresh install (not when firstRunDone)", !WelcomeWindow.Needed(new Settings { firstRunDone = true }) && !WelcomeWindow.Needed(null));
                 }
+                {   // ---- v0.9.3-beta: "update succeeded" banner decision, welcome accent color, What's new window (offline, nothing shown on screen)
+                    string cv = Updater.Current;
+                    var js6 = new System.Web.Script.Serialization.JavaScriptSerializer();
+                    var v092 = Store.ParseSettings("{\"hostMode\":true,\"firstRunDone\":true,\"autoUpdate\":false}");          // v0.9.2 settings: no lastSeenVersion
+                    var v090 = Store.ParseSettings("{\"hostMode\":true,\"language\":\"auto\"}");                                   // v0.9.0 settings (Matan's PC shape)
+                    var older = Store.ParseSettings(js6.Serialize(new Settings { firstRunDone = true, lastSeenVersion = "0.9.2-beta" }));
+                    var same = Store.ParseSettings(js6.Serialize(new Settings { firstRunDone = true, lastSeenVersion = cv }));
+                    var newer = Store.ParseSettings(js6.Serialize(new Settings { firstRunDone = true, lastSeenVersion = "9.9.9" }));
+                    chk("update notice: lastSeenVersion defaults \"\" and is \"\" (not null) for old settings.json; round-trips", new Settings().lastSeenVersion == "" && v092.lastSeenVersion == "" && v090.lastSeenVersion == "" && older.lastSeenVersion == "0.9.2-beta");
+                    chk("update notice: fresh install (no settings.json before start) -> no notice", !UpdateNotice.ShouldShow(false, new Settings(), false, false, cv) && !UpdateNotice.ShouldShow(false, null, false, false, cv));
+                    chk("update notice: existing settings with older lastSeenVersion -> notice", UpdateNotice.ShouldShow(true, older, true, false, cv));
+                    chk("update notice: existing v0.9.0 / v0.9.2 settings (lastSeenVersion missing) -> notice", UpdateNotice.ShouldShow(true, v092, false, false, cv) && UpdateNotice.ShouldShow(true, v090, true, false, cv));
+                    chk("update notice: same lastSeenVersion -> no notice (once per update), even with --just-updated", !UpdateNotice.ShouldShow(true, same, true, false, cv) && !UpdateNotice.ShouldShow(true, same, true, true, cv));
+                    chk("update notice: --just-updated from the updater -> notice; a newer lastSeenVersion (downgrade) -> no notice", UpdateNotice.ShouldShow(true, older, true, true, cv) && UpdateNotice.ShouldShow(false, null, false, true, cv) && !UpdateNotice.ShouldShow(true, newer, true, false, cv));
+                    chk("update notice: settings.json never set up (firstRunDone false, no folders, no lastSeenVersion) -> no notice", !UpdateNotice.ShouldShow(true, Store.ParseSettings("{\"firstRunDone\":false}"), false, false, cv));
+                    var rv3 = Fx.ResetVisual(new Settings { lastSeenVersion = cv }); chk("update notice: reset to defaults keeps lastSeenVersion", rv3.lastSeenVersion == cv);
+                    var notes = UpdateNotice.ParseNotes("## DeskPods v9\r\n\r\nIntro line\n- **Bold** one with `code`\n* two\n| table |\n- three");
+                    chk("what's new: release notes -> plain bullet lines only (" + notes.Count + ")", notes.Count == 3 && notes[0] == "Bold one with code" && notes[1] == "two" && notes[2] == "three" && UpdateNotice.ParseNotes(null).Count == 0);
+                    chk("what's new: GitHub buttons point only at the trusted DeskPods repo / release", Updater.IsTrustedUpdateUrl(UpdateNotice.ReleaseUrl(cv)) && UpdateNotice.ReleaseUrl("0.9.3-beta") == "https://github.com/MatanBoo/DeskPods/releases/tag/v0.9.3-beta" && UpdateNotice.RepoUrl == "https://github.com/MatanBoo/DeskPods");
+                    // welcome accent: same swatches as Settings, live preview, saved
+                    Settings saved = null; var ws = new Settings { firstRunDone = false, accent = "#0A84FF" };
+                    var ww = new WelcomeWindow(ws); ww.Saver = x => saved = x;
+                    ww.SelectAccent("#FF375F");
+                    var goBg = ww.GoButton != null ? ww.GoButton.Background as SolidColorBrush : null;
+                    chk("welcome: accent swatch previews live (Get Started button) and is saved to settings", ww.St.accent == "#FF375F" && saved != null && saved.accent == "#FF375F" && goBg != null && goBg.Color == Gfx.Parse("#FF375F") && ww.CurrentAccent == Gfx.Parse("#FF375F"));
+                    chk("welcome: accent palette = the 6 Settings swatches", WelcomeWindow.Accents.Length == 6 && WelcomeWindow.Accents[0] == "#0A84FF" && WelcomeWindow.Accents.All(h => h.StartsWith("#") && h.Length == 7));
+                    ww.Finish();
+                    chk("welcome: finishing saves firstRunDone + lastSeenVersion (no update banner right after a fresh install)", saved != null && saved.firstRunDone && saved.lastSeenVersion == cv && saved.accent == "#FF375F");
+                    var wr = new WelcomeWindow(new Settings { firstRunDone = true, accent = "#30D158", autoUpdate = true, language = "en" }, true);
+                    chk("welcome (reopened from the banner): current accent / auto-update pre-selected, Save button", wr.Reopened && wr.CurrentAccent == Gfx.Parse("#30D158") && wr.St.autoUpdate && wr.GoButton != null && (string)wr.GoButton.Content == L.T("שמור"));
+                    try { wr.Close(); } catch { }
+                    L.Apply(Store.LoadSettings().language);
+                    var bn = new UpdateBanner(cv);
+                    var bb = bn.Card.BorderBrush as SolidColorBrush;
+                    chk("update banner: accent-colored border, Info + Welcome buttons side by side, localized title", bb != null && bb.Color == Gfx.Parse(Store.LoadSettings().accent) && (string)bn.InfoBtn.Tag == "info" && (string)bn.WelcomeBtn.Tag == "welcome"
+                        && bn.InfoBtn.Parent == bn.WelcomeBtn.Parent && ((StackPanel)bn.InfoBtn.Parent).Orientation == Orientation.Horizontal && !bn.ShowActivated && bn.Topmost);
+                    try { bn.Close(); } catch { }
+                    var wn = new WhatsNewWindow(cv);
+                    chk("what's new window: highlights listed + Open on GitHub -> " + (string)wn.GitHubBtn.Tag, wn.Items.Count >= 3 && (string)wn.GitHubBtn.Tag == UpdateNotice.ReleaseUrl(cv) && (string)wn.GitHubBtn.Content == L.T("פתח ב-GitHub"));
+                    try { wn.Close(); } catch { }
+                    int missNew = 0; var lk = new HashSet<string>(L.Keys);
+                    foreach (var k in UpdateNotice.LangKeys) { if (!lk.Contains(k)) missNew += 9; else foreach (var c in L.Codes) if (c != "he" && L.In(c, k) == k) missNew++; }
+                    if (!lk.Contains("צבע הדגשה") || !lk.Contains("שמור")) missNew++;
+                    chk("i18n: every v0.9.3 string (banner, Info, Welcome, What's new, GitHub, about, accent) translated in all 9 languages (missing " + missNew + ")", missNew == 0);
+                }
                 {
                     string vdir = System.IO.Path.Combine(tmp, "upd"); Directory.CreateDirectory(vdir); string why;
                     string real = System.IO.Path.Combine(vdir, "DeskPods.exe"); File.Copy(Store.Exe, real);
@@ -186,9 +231,9 @@ static class SelfTest
                     string outD = System.IO.Path.Combine(vdir, "out"); string ex2 = Updater.ExtractUpdate(zip, outD);
                     chk("updater: ZIP extraction takes only DeskPods.exe + deskpods.ico to fixed paths (no zip-slip) and the result verifies",
                         Updater.VerifyExe(ex2, true, out why) && File.Exists(System.IO.Path.Combine(outD, "deskpods.ico")) && !File.Exists(System.IO.Path.Combine(outD, "README.md")) && !Directory.Exists(System.IO.Path.Combine(vdir, "evil")) && Updater.Sha256File(zip).Length == 64);
-                    string scr = Updater.BuildApplyScript(@"C:\Users\o'neil\שולחן\DeskPods.exe", @"C:\Temp\DeskPods-update\new", "--host", @"C:\Temp\DeskPods-update\apply-update.log");
-                    chk("updater: swap helper waits for exit, backs up to .bak, restores on failure, relaunches --host (quotes + Unicode safe)",
-                        scr.Contains("$exe = 'C:\\Users\\o''neil\\שולחן\\DeskPods.exe'") && scr.Contains("$bak = $exe + '.bak'") && scr.Contains("Copy-Item -LiteralPath $bak -Destination $exe") && scr.Contains("$relaunch = '--host'") && scr.Contains("Get-Process -Name 'DeskPods'") && scr.Contains("AddSeconds(60)"));
+                    string scr = Updater.BuildApplyScript(@"C:\Users\o'neil\שולחן\DeskPods.exe", @"C:\Temp\DeskPods-update\new", "--host --just-updated", @"C:\Temp\DeskPods-update\apply-update.log");
+                    chk("updater: swap helper waits for exit, backs up to .bak, restores on failure, relaunches --host --just-updated (quotes + Unicode safe)",
+                        scr.Contains("$exe = 'C:\\Users\\o''neil\\שולחן\\DeskPods.exe'") && scr.Contains("$bak = $exe + '.bak'") && scr.Contains("Copy-Item -LiteralPath $bak -Destination $exe") && scr.Contains("$relaunch = '--host --just-updated'") && scr.Contains("Get-Process -Name 'DeskPods'") && scr.Contains("AddSeconds(60)"));
                 }
                 {   // ---- v0.9.2-beta: drag-out placement + folder-to-folder hit-test (pure helpers)
                     var p1 = DropPlace.ToViewPoint(500, 400, 0, 0, 100, 100, 3840, 1080);
