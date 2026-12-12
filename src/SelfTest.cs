@@ -929,6 +929,40 @@ static class SelfTest
             }
             catch (Exception ex) { log.Add("FAIL in-app update notice " + (ex.InnerException ?? ex)); }
             finally { try { Store.PendingNotice = ibPendWas; if (ibKeep != null) Store.SaveSettings(ibKeep); } catch { } }
+            Settings srKeep = null;
+            try
+            {   // ---- v0.9.5: Settings rows are readable when the window is small (min size + wide controls stacked under the text)
+                srKeep = Store.LoadSettings();
+                var srS = Store.LoadSettings(); srS.language = "he"; srS.firstRunDone = true; srS.pendingUpdateNotice = ""; Store.PendingNotice = null; Store.SaveSettings(srS);
+                L.Apply("he");
+                var srMw = new ManagerWindow(true); srMw.ShowActivated = false; srMw.Left = -20000; srMw.Top = 0;
+                chk("settings layout: ManagerWindow has a sensible minimum size (MinWidth " + srMw.MinWidth + " >= 960, MinHeight " + srMw.MinHeight + " >= 620) and a default width >= 1040", srMw.MinWidth >= 960 && srMw.MinHeight >= 620 && srMw.Width >= 1040);
+                srMw.Width = srMw.MinWidth; srMw.Height = srMw.MinHeight; srMw.Show(); srMw.UpdateLayout(); Pump(80);
+                Func<DependencyObject, List<FrameworkElement>> rowsOf = null; var srRows = new List<FrameworkElement>();
+                Action<DependencyObject> walk = null;
+                walk = d => { if (d == null) return; var fe = d as FrameworkElement; if (fe != null && fe.Tag is string && ((string)fe.Tag).StartsWith("srow:")) srRows.Add(fe); int n = VisualTreeHelper.GetChildrenCount(d); for (int i = 0; i < n; i++) walk(VisualTreeHelper.GetChild(d, i)); };
+                walk(srMw.Content as DependencyObject);
+                int side = srRows.Count(x => (string)x.Tag == "srow:side"), stacked = srRows.Count(x => (string)x.Tag == "srow:stacked");
+                chk("settings layout: rows found in Settings at minimum size (side-by-side switches " + side + ", stacked wide controls " + stacked + ")", side >= 5 && stacked >= 5);
+                Func<DependencyObject, List<TextBlock>> texts = null; 
+                double minText = 9999; int crushed = 0, tall = 0; double maxH = 0;
+                foreach (var r in srRows)
+                {
+                    var tbs = new List<TextBlock>(); Action<DependencyObject> wt = null;
+                    wt = d => { var tb0 = d as TextBlock; if (tb0 != null) tbs.Add(tb0); int n = VisualTreeHelper.GetChildrenCount(d); for (int i = 0; i < n; i++) wt(VisualTreeHelper.GetChild(d, i)); };
+                    wt(r);
+                    if (tbs.Count > 0) { var tb1 = tbs[0]; minText = Math.Min(minText, tb1.ActualWidth); if (tb1.ActualWidth < 180 || tb1.ActualHeight > 60) crushed++; }
+                    maxH = Math.Max(maxH, r.ActualHeight); if (r.ActualHeight > 260) tall++;
+                    if ((string)r.Tag == "srow:side") { var b = r as Border; if (!(r is Grid)) crushed++; }
+                }
+                chk("settings layout: no title crushed into a narrow column (narrowest title " + Math.Round(minText) + "px, crushed " + crushed + ")", crushed == 0 && minText >= 180);
+                chk("settings layout: no row stretched to a huge height (tallest row " + Math.Round(maxH) + "px, rows > 260px: " + tall + ")", tall == 0);
+                int togSide = srRows.Where(x => (string)x.Tag == "srow:side").Count(x => { bool f = false; Action<DependencyObject> w2 = null; w2 = d => { var fe = d as FrameworkElement; if (fe != null && (fe.Tag as string) == "toggle") f = true; int n = VisualTreeHelper.GetChildrenCount(d); for (int i = 0; i < n; i++) w2(VisualTreeHelper.GetChild(d, i)); }; w2(x); return f; });
+                chk("settings layout: compact switches stay side-by-side (" + togSide + "/" + side + ")", side > 0 && togSide == side);
+                srMw.Close(); Pump(50);
+            }
+            catch (Exception ex) { log.Add("FAIL settings layout " + (ex.InnerException ?? ex)); }
+            finally { try { if (srKeep != null) Store.SaveSettings(srKeep); } catch { } }
             Settings v5Keep = null;
             try
             {   // ---- v0.9.5-beta: "Open welcome screen" button at the bottom of Settings (offscreen; the settings file is restored afterwards)

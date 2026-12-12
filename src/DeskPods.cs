@@ -2425,7 +2425,7 @@ class ManagerWindow : Window
 
     public ManagerWindow(bool openSettings = false)
     {
-        Title = L.T("DeskPods"); try { var ic = AppIcon.Wpf(); if (ic != null) Icon = ic; } catch { } Width = 1020; Height = 690; MinWidth = 860; MinHeight = 560;
+        Title = L.T("DeskPods"); try { var ic = AppIcon.Wpf(); if (ic != null) Icon = ic; } catch { } Width = 1060; Height = 700; MinWidth = 980; MinHeight = 620;   // v0.9.5: never squeeze the 3-column Settings layout into unreadable text
         WindowStartupLocation = WindowStartupLocation.Manual;
         { var wa = SystemParameters.WorkArea; Left = wa.Left + Math.Max(0, (wa.Width - Width) / 2); Top = wa.Top + Math.Max(0, (wa.Height - Height) / 2); } FlowDirection = L.Flow;
         FontFamily = new FontFamily("Segoe UI"); UseLayoutRounding = true;
@@ -2942,7 +2942,7 @@ class ManagerWindow : Window
 
     FrameworkElement Toggle(bool on, Action<bool> cb)
     {
-        var track = new Border { Width = 50, Height = 30, CornerRadius = new CornerRadius(15), Cursor = Cursors.Hand, FlowDirection = FlowDirection.LeftToRight, VerticalAlignment = VerticalAlignment.Center };
+        var track = new Border { Tag = "toggle", Width = 50, Height = 30, CornerRadius = new CornerRadius(15), Cursor = Cursors.Hand, FlowDirection = FlowDirection.LeftToRight, VerticalAlignment = VerticalAlignment.Center };
         var knob = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Background = Brushes.White, Margin = new Thickness(3), Effect = new DropShadowEffect { BlurRadius = 4, ShadowDepth = 1, Opacity = 0.4 } };
         track.Child = knob;
         Action paint = () => { track.Background = new SolidColorBrush(on ? Accent : W(0x40)); knob.HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left; };
@@ -3001,15 +3001,31 @@ class ManagerWindow : Window
     }
     FrameworkElement SRow(string title, string desc, FrameworkElement ctl, bool last)
     {
-        var g = new Grid { Margin = new Thickness(0, 14, 0, 14) };
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var sp = new StackPanel { Margin = new Thickness(0, 0, 0, 0) };
         sp.Children.Add(UI.Lbl(title, 15.5, true, 1));
         if (desc != null) { var d = UI.Lbl(desc, 12.5, false, 0.55); d.Margin = new Thickness(0, 3, 24, 0); sp.Children.Add(d); }
-        g.Children.Add(sp);
-        ctl.Margin = new Thickness(12, 0, 0, 0); Grid.SetColumn(ctl, 1); g.Children.Add(ctl);
-        var host = new StackPanel(); host.Children.Add(g);
+        FrameworkElement rowEl;
+        bool compact = (ctl.Tag as string) == "toggle";   // v0.9.5: only compact switches stay beside the text
+        if (compact)
+        {
+            var g = new Grid { Margin = new Thickness(0, 14, 0, 14) };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 220 });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.Children.Add(sp);
+            ctl.Margin = new Thickness(12, 0, 0, 0); ctl.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(ctl, 1); g.Children.Add(ctl);
+            rowEl = g;
+        }
+        else
+        {   // wide controls (segmented choices, sliders, swatches, buttons) go BELOW the title + description, so the text never gets crushed
+            var v = new StackPanel { Margin = new Thickness(0, 14, 0, 14) };
+            if (desc != null) { var dd = sp.Children[1] as TextBlock; if (dd != null) dd.Margin = new Thickness(0, 3, 0, 0); }
+            v.Children.Add(sp);
+            ctl.Margin = new Thickness(0, 10, 0, 0); ctl.HorizontalAlignment = HorizontalAlignment.Left; ctl.VerticalAlignment = VerticalAlignment.Center;
+            v.Children.Add(ctl);
+            rowEl = v;
+        }
+        rowEl.Tag = compact ? "srow:side" : "srow:stacked";
+        var host = new StackPanel(); host.Children.Add(rowEl);
         if (!last) host.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(W(0x12)) });
         return host;
     }
