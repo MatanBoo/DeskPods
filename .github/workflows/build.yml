@@ -83,6 +83,43 @@ jobs:
             $lp = Join-Path (Get-Location) $lf
             if (Test-Path $lp) { Write-Host ""; Write-Host ("---- " + $lf + " ----"); Get-Content $lp -Encoding UTF8 | ForEach-Object { Write-Host $_ } }
           }
+          # Diagnostics: leftover throwaway self-test folders in %TEMP% (shows what the real-folder checks produced)
+          Get-ChildItem $env:TEMP -Directory -Filter 'deskpods_selftest_*' -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-Host ("---- leftover " + $_.FullName)
+            Get-ChildItem $_.FullName -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { Write-Host ("   " + $_.FullName.Substring($_.FullName.IndexOf('deskpods_selftest_')) + "  " + $_.Attributes) }
+          }
+          # Diagnostics: replicate the real-folder self-test (throwaway Desktop in %TEMP%) with the app's own RealFolders/Items code, and print its internal log
+          try {
+            $src = @'
+using System; using System.IO; using System.Linq; using System.Reflection;
+static class Diag {
+  static BindingFlags F = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+  [STAThread] static void Main() {
+    var asm = Assembly.LoadFrom(Path.GetFullPath("DeskPods.exe"));
+    var RF = asm.GetType("RealFolders"); var Items = asm.GetType("Items"); var FC = asm.GetType("FolderCfg");
+    string tmp = Path.Combine(Path.GetTempPath(), "deskpods_diag_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+    string desk = Path.Combine(tmp, "desk"); Directory.CreateDirectory(desk);
+    RF.GetField("Root", F).SetValue(null, desk);
+    var rf = Activator.CreateInstance(FC); FC.GetField("id", F).SetValue(rf, "st_rf1"); FC.GetField("name", F).SetValue(rf, "בדיקה");
+    RF.GetMethod("Normalize", F).Invoke(null, new object[] { rf, false });
+    Console.WriteLine("dir=" + FC.GetField("dir", F).GetValue(rf));
+    string ext1 = Path.Combine(tmp, "outside.txt"); File.WriteAllText(ext1, "z");
+    var ad2 = (System.Collections.IList)Items.GetMethod("AddPaths", F).Invoke(null, new object[] { rf, new[] { ext1 } });
+    Console.WriteLine("added=" + ad2.Count + " original exists=" + File.Exists(ext1));
+    foreach (var a in ad2) Console.WriteLine("  added path=" + a.GetType().GetField("path", F).GetValue(a));
+    Console.WriteLine("folder contents:"); foreach (var e in Directory.GetFileSystemEntries((string)FC.GetField("dir", F).GetValue(rf))) Console.WriteLine("  " + e);
+    var log = (System.Collections.IList)RF.GetField("Log", F).GetValue(null);
+    Console.WriteLine("RealFolders log:"); foreach (var l in log) Console.WriteLine("  " + l);
+  }
+}
+'@
+            $f = Join-Path $env:RUNNER_TEMP 'rfdiag.cs'; Set-Content -Path $f -Value $src -Encoding UTF8
+            & C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /out:"$env:RUNNER_TEMP\rfdiag.exe" $f | ForEach-Object { Write-Host $_ }
+            Copy-Item "$env:RUNNER_TEMP\rfdiag.exe" .\rfdiag.exe
+            Write-Host "---- real-folder replication ----"
+            & .\rfdiag.exe | ForEach-Object { Write-Host $_ }
+            Remove-Item .\rfdiag.exe -Force
+          } catch { Write-Host ("replication diag error: " + $_.Exception.Message) }
           if ($p.ExitCode -ne 0) { Write-Error "Self-test process exited with code $($p.ExitCode)"; exit 1 }
           if ($fail -gt 0) { Write-Error "$fail self-test check(s) failed"; exit 1 }
           if ($pass -eq 0) { Write-Error "No PASS lines found in selftest.txt"; exit 1 }
