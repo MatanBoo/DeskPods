@@ -88,8 +88,10 @@ static class FolderSort
 static class FolderLook
 {
     public static readonly string[] Tints = { "#0A84FF", "#BF5AF2", "#FF375F", "#FF9F0A", "#30D158", "#64D2FF" };
-    public static readonly string[] Badges = { "\uE7FC", "\uE774", "\uE821", "\uE90F", "\uE8D6", "\uE714", "\uE943", "\uE734" };
-    public static readonly string[] BadgeNames = { "משחקים", "אינטרנט", "עבודה", "כלים", "מוזיקה", "וידאו", "קוד", "מועדפים" };
+    public static readonly string[] Badges = { "\uE7FC", "\uE774", "\uE821", "\uE90F", "\uE8D6", "\uE714", "\uE943", "\uE734",
+        "\uE722", "\uE8BD", "\uE715", "\uE756", "\uE753", "\uE896", "\uE736", "\uE787", "\uEB51", "\uE945", "\uE790", "\uEA18", "\uE80F", "\uE7BF", "\uE7F6", "\uE8B7" };
+    public static readonly string[] BadgeNames = { "משחקים", "אינטרנט", "עבודה", "כלים", "מוזיקה", "וידאו", "קוד", "מועדפים",
+        "תמונות", "צ׳אט", "דואר", "מסוף", "ענן", "הורדות", "ספרים ומסמכים", "יומן", "אהובים", "מהיר", "עיצוב", "אבטחה", "בית", "קניות", "אוזניות", "ארכיון" };
     public const string SymbolFont = "Segoe Fluent Icons, Segoe MDL2 Assets";
     static FontFamily symFamily;
     public static FontFamily Symbols { get { if (symFamily == null) symFamily = new FontFamily(SymbolFont); return symFamily; } }
@@ -204,6 +206,46 @@ static class SettingsBackup
         var s = Merge(ReadFrom(path), Store.LoadSettings());
         Store.SaveSettings(s);
         return s;
+    }
+}
+
+
+// HSV <-> RGB (h 0-360, s/v 0-1)
+static class ColorMath
+{
+    public static Color FromHsv(double h, double s, double v)
+    {
+        h = ((h % 360) + 360) % 360; s = Math.Max(0, Math.Min(1, s)); v = Math.Max(0, Math.Min(1, v));
+        double c = v * s, x = c * (1 - Math.Abs((h / 60.0) % 2 - 1)), m = v - c;
+        double r = 0, g = 0, b = 0;
+        if (h < 60) { r = c; g = x; } else if (h < 120) { r = x; g = c; } else if (h < 180) { g = c; b = x; }
+        else if (h < 240) { g = x; b = c; } else if (h < 300) { r = x; b = c; } else { r = c; b = x; }
+        return Color.FromRgb((byte)Math.Round((r + m) * 255), (byte)Math.Round((g + m) * 255), (byte)Math.Round((b + m) * 255));
+    }
+    public static void ToHsv(Color c, out double h, out double s, out double v)
+    {
+        double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0;
+        double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), d = max - min;
+        h = 0;
+        if (d > 1e-9)
+        {
+            if (max == r) h = 60 * (((g - b) / d) % 6);
+            else if (max == g) h = 60 * ((b - r) / d + 2);
+            else h = 60 * ((r - g) / d + 4);
+        }
+        if (h < 0) h += 360;
+        s = max <= 0 ? 0 : d / max; v = max;
+    }
+    public static string Hex(Color c) { return string.Format("#{0:X2}{1:X2}{2:X2}", c.R, c.G, c.B); }
+    // "#RGB", "#RRGGBB", with or without '#', any case -> "#RRGGBB"; "" if invalid
+    public static string ParseHex(string t)
+    {
+        if (t == null) return "";
+        t = t.Trim(); if (t.StartsWith("#")) t = t.Substring(1);
+        if (t.Length == 3) t = "" + t[0] + t[0] + t[1] + t[1] + t[2] + t[2];
+        if (t.Length != 6) return "";
+        foreach (var ch in t) if (!Uri.IsHexDigit(ch)) return "";
+        return "#" + t.ToUpperInvariant();
     }
 }
 

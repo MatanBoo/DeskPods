@@ -763,20 +763,8 @@ static class Gfx
                 double x = pad + (i % 3) * (it + gap), y = pad + (i / 3) * (it + gap);
                 dc.DrawImage(icons[i], new Rect(x, y, it, it));
             }
-            if (!string.IsNullOrEmpty(badge) && s >= 32)
-            {   // crisp round badge in the top corner (Segoe Fluent Icons / MDL2 glyph, white on the tint or accent)
-                double br = s * 0.16, cx = s - inset - br * 1.02, cy = inset + br * 1.02;
-                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(0x70, 0, 0, 0)), null, new Point(cx, cy + s * 0.012), br + s * 0.012, br + s * 0.012);
-                dc.DrawEllipse(new SolidColorBrush(tc), new Pen(new SolidColorBrush(Color.FromArgb(0xE6, 255, 255, 255)), Math.Max(1, s / 64.0)), new Point(cx, cy), br, br);
-                try
-                {
-                    var ft = new FormattedText(badge, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                        new Typeface(FolderLook.Symbols, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), br * 1.05, Brushes.White, 1.0);
-                    var gb = ft.BuildGeometry(new Point(0, 0)).Bounds;
-                    if (!gb.IsEmpty) dc.DrawText(ft, new Point(cx - gb.X - gb.Width / 2, cy - gb.Y - gb.Height / 2));
-                }
-                catch { }
-            }
+            // v0.9.5 polish: the folder symbol is NOT drawn on the tile any more (it covered the top-right app icon);
+            // it sits inline next to the folder name under the tile (Widget) / in the sidebar, and next to the title in the open folder.
         }
         var rtb = new RenderTargetBitmap(s, s, 96, 96, PixelFormats.Pbgra32);
         rtb.Render(dv); rtb.Freeze();
@@ -882,12 +870,14 @@ class FolderWindow : Window
     int active = -1, colsN = 3;
     // v0.9.5: type-to-search (the query filters the tiles; view = the apps shown, in order)
     string query = ""; List<AppCfg> view = new List<AppCfg>();
+    readonly TranslateTransform pillShift = new TranslateTransform();
     Border searchPill; TextBlock searchTb; Border searchClear; double stackCx = double.NaN, stackTop = double.NaN;
     public string SearchQuery { get { return query; } }
     public List<AppCfg> VisibleApps { get { return view.ToList(); } }
     public Border SearchPill { get { return searchPill; } }
     public int ActiveIndex { get { return active; } }
 
+    public const int OpenZoomMs = 170, OpenFadeMs = 150, CloseMs = 120;
     public FolderWindow(FolderCfg cfg, bool hosted)
     {
         Cfg = cfg; this.hosted = hosted;
@@ -981,16 +971,14 @@ class FolderWindow : Window
         StartHoverTrack();
         if (RenameOnShow) { RenameOnShow = false; Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => RenameTitle())); }
         if (fa)
-            Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() =>
+        {   // v0.9.5 polish: snappy open (170ms zoom / 150ms fade, started right away instead of a frame later)
+            if (st.folderZoom)
             {
-                if (st.folderZoom)
-                {
-                    Motion.From(stackScale, ScaleTransform.ScaleXProperty, 0.92, 1, Fx.FMs(st, 280), Motion.Out);
-                    Motion.From(stackScale, ScaleTransform.ScaleYProperty, 0.92, 1, Fx.FMs(st, 280), Motion.Out);
-                }
-                if (st.folderFade) Motion.From(layers, UIElement.OpacityProperty, 0, 1, Fx.FMs(st, 200), Motion.Out);
-                AnimCache(curStack, Fx.FMs(st, 280) + 60);
-            }));
+                Motion.From(stackScale, ScaleTransform.ScaleXProperty, 0.94, 1, Fx.FMs(st, OpenZoomMs), Motion.Out);
+                Motion.From(stackScale, ScaleTransform.ScaleYProperty, 0.94, 1, Fx.FMs(st, OpenZoomMs), Motion.Out);
+            }
+            if (st.folderFade) Motion.From(layers, UIElement.OpacityProperty, 0, 1, Fx.FMs(st, OpenFadeMs), Motion.Out);
+        }
         var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
         t.Tick += (s, e) => { t.Stop(); if (visibleNow && !wasActive && !IsActive) Quit(); };
         t.Start();
@@ -1123,8 +1111,11 @@ class FolderWindow : Window
             CornerRadius = new CornerRadius(22), Padding = new Thickness(16, 8, 8, 8), Background = new SolidColorBrush(Color.FromArgb(0xC4, 30, 30, 38)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x55, 255, 255, 255)), BorderThickness = new Thickness(1), Child = row,
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed, Tag = "search-pill",
+            // Hebrew / Arabic are RTL: "Left" would mean the right edge and the margin would push the pill to the left side of the screen. Keep the pill's own coordinates physical.
+            FlowDirection = FlowDirection.LeftToRight,
             Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 4, Direction = 270, Opacity = 0.45 }
         };
+        searchPill.RenderTransform = pillShift;
         searchPill.MouseLeftButtonDown += (s, e) => e.Handled = true;
         searchPill.MouseRightButtonUp += (s, e) => e.Handled = true;
         layers.Children.Add(searchPill);
@@ -1141,14 +1132,20 @@ class FolderWindow : Window
         if (searchPill == null || searchPill.Visibility != Visibility.Visible || double.IsNaN(stackCx)) return;
         searchPill.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var d = searchPill.DesiredSize;
-        double l = stackCx - d.Width / 2, t = stackTop - d.Height - 14;
+        // v0.9.5 polish: centered on the folder card, right above it (above its title), never overlapping it.
+        // Coordinates are physical (left edge = 0) even in Hebrew / Arabic: the pill pins itself to the LEFT edge (see BuildSearchPill).
+        double l = stackCx - d.Width / 2, t = stackTop - d.Height - 18;
         if (!double.IsNaN(Width) && Width > 0) l = Math.Max(12, Math.Min(l, Width - d.Width - 12));
-        searchPill.Margin = new Thickness(Math.Max(12, l), Math.Max(12, t), 0, 0);
+        if (t < 8) t = 8;
+        searchPill.Margin = new Thickness(0);
+        pillShift.X = Math.Max(12, l); pillShift.Y = t;
     }
     bool CanSearch()
     {
         if (editing || closing || menuOpen || busy > 0 || dragging) return false;
-        return !(Keyboard.FocusedElement is TextBox);
+        // only a text box inside THIS folder (renaming the title / an app) takes the typing; a text box in another window must not block the search
+        var ftb = Keyboard.FocusedElement as TextBox;
+        return ftb == null || !IsInside(ftb, this);
     }
     // new search text: rebuild the tiles for the matches (the panel keeps its size)
     public void SetSearch(string q)
@@ -1174,20 +1171,6 @@ class FolderWindow : Window
     public bool SearchEscape() { if (query.Length == 0) return false; SetSearch(""); return true; }
     // Enter while searching: the highlighted match (the first one by default); null when nothing matches
     public AppCfg SearchPick() { if (view.Count == 0) return null; return view[active >= 0 && active < view.Count ? active : 0]; }
-    // bitmap cache while a zoom animation runs (cheap to scale on every monitor), crisp vector text again right after
-    static void AnimCache(UIElement el, int ms)
-    {
-        if (el == null) return;
-        try
-        {
-            double s = Glass.Dpi(); el.CacheMode = new BitmapCache { EnableClearType = false, RenderAtScale = Math.Max(1, s), SnapsToDevicePixels = true };
-            var t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(Math.Max(60, ms)) };
-            t.Tick += (o, e) => { t.Stop(); try { el.CacheMode = null; } catch { } };
-            t.Start();
-        }
-        catch { }
-    }
-
     // Hover inside an open folder must not depend on WPF mouse events: after the folder opens from a click on its (non-activating)
     // desktop icon, WPF can ignore mouse enter/move for this window until it is clicked. So while the folder is open, a light timer
     // reads the cursor position and hit-tests the tiles itself. It runs only while the folder is visible (0% CPU when closed).
@@ -1450,6 +1433,12 @@ class FolderWindow : Window
         OpenMenu(list);
     }
 
+    // the folder json changed (color / symbol / order / name) while this popup may be open: redraw it in place
+    public void RefreshLook()
+    {
+        if (!visibleNow || closing || editing || dragging) return;
+        try { st = Store.LoadSettings(); BuildContent(-1); } catch (Exception ex) { Crash.Log("FolderWindow.RefreshLook", ex); }
+    }
     public void SortBy(bool byUse)
     {
         if (byUse) FolderSort.ByMostUsed(Cfg); else FolderSort.ByName(Cfg);
@@ -1773,15 +1762,14 @@ class FolderWindow : Window
             if (Hidden != null) Hidden();
         };
         if (!st.folderAnim) { fin(); return; }
-        int qms = Fx.FMs(st, 160);
+        int qms = Fx.FMs(st, CloseMs);
         if (st.folderZoom)
         {
-            Motion.To(stackScale, ScaleTransform.ScaleXProperty, 0.94, qms, Motion.Out);
-            Motion.To(stackScale, ScaleTransform.ScaleYProperty, 0.94, qms, Motion.Out);
+            Motion.To(stackScale, ScaleTransform.ScaleXProperty, 0.96, qms, Motion.Out);
+            Motion.To(stackScale, ScaleTransform.ScaleYProperty, 0.96, qms, Motion.Out);
         }
         var a = new DoubleAnimation((double)layers.GetValue(UIElement.OpacityProperty), st.folderFade ? 0 : (double)layers.GetValue(UIElement.OpacityProperty), TimeSpan.FromMilliseconds(qms)) { EasingFunction = Motion.Out };
         Timeline.SetDesiredFrameRate(a, Motion.RateFor(layers));
-        if (curStack != null) AnimCache(curStack, qms + 60);
         a.Completed += (s, e) => fin();
         layers.BeginAnimation(UIElement.OpacityProperty, a, HandoffBehavior.SnapshotAndReplace);
         if (!hosted) { var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) }; t.Tick += (s, e) => Environment.Exit(0); t.Start(); }
@@ -1838,6 +1826,15 @@ class Widget : Window
     readonly ScaleTransform sc = new ScaleTransform(1, 1); readonly TranslateTransform lift = new TranslateTransform(); readonly TranslateTransform slide = new TranslateTransform();
     bool down, moved, glow, ctrlDown; Native.POINT sp; double sl, sTop; double dpi = 1; public double curL, curT;
     public static double WW = 108, WH = 124; StackPanel stp;
+    readonly TextBlock badgeTb; readonly StackPanel nameRow;
+    public TextBlock BadgeLabel { get { return badgeTb; } }
+    void ApplyBadge(FolderCfg c)
+    {
+        string b = FolderLook.NormBadge(c == null ? "" : c.badge);
+        badgeTb.Text = b; badgeTb.Visibility = b.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var col = FolderLook.HasTint(c) ? FolderLook.TintOr(c, Colors.White) : Colors.White;
+        badgeTb.Foreground = new SolidColorBrush(FolderLook.HasTint(c) ? FolderLook.Mix(col, Colors.White, 0.25) : Colors.White);
+    }
 
     public Widget(HostApp host, FolderCfg cfg, int index)
     {
@@ -1868,7 +1865,11 @@ class Widget : Window
         lbl = new TextBlock { Foreground = Brushes.White, FontFamily = new FontFamily("Segoe UI"), FontSize = 12.5, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
             MaxHeight = 36, Margin = new Thickness(4, 6, 4, 0), TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center,
             Effect = new DropShadowEffect { BlurRadius = 5, ShadowDepth = 1, Direction = 270, Opacity = 0.95 } };
-        st.Children.Add(img); st.Children.Add(lbl); grid.Children.Add(st);
+        badgeTb = new TextBlock { FontFamily = FolderLook.Symbols, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 5, 5, 0), Visibility = Visibility.Collapsed, Tag = "widget-badge" };
+        TextOptions.SetTextRenderingMode(badgeTb, TextRenderingMode.Grayscale);
+        nameRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, FlowDirection = L.Flow };
+        nameRow.Children.Add(badgeTb); nameRow.Children.Add(lbl);
+        st.Children.Add(img); st.Children.Add(nameRow); grid.Children.Add(st);
         var wrap = new Grid { RenderTransform = slide }; wrap.Children.Add(grid); Content = wrap;
         Refresh(cfg); ApplyMetrics();
 
@@ -1966,7 +1967,8 @@ class Widget : Window
     public void Refresh(FolderCfg c)
     {
         Cfg = c; lbl.Text = c.name; Title = c.name;
-        img.Source = FolderLook.Render(160, c, host.Settings.accent);   // v0.9.5: tint + badge
+        img.Source = FolderLook.Render(160, c, host.Settings.accent);   // v0.9.5: tint (the symbol sits next to the name)
+        ApplyBadge(c);
     }
     void Apply() { Native.MoveTo(this, curL, curT); }
     DragGhost ghost; SnapPreview prevWin;
@@ -2037,7 +2039,8 @@ class Widget : Window
         var m = Metrics.M; Width = m.CellW; Height = m.CellH;
         img.Width = m.Icon; img.Height = m.Icon; stp.Margin = new Thickness(0, m.IconTop, 0, 0);
         lbl.FontFamily = new FontFamily(m.Face); lbl.FontSize = m.FontSize; lbl.FontWeight = m.Bold ? FontWeights.Bold : FontWeights.Normal;
-        lbl.MaxWidth = Math.Max(30, m.CellW - 6); lbl.MaxHeight = m.FontSize * 1.4 * 2 + 2; lbl.Margin = new Thickness(0, 5, 0, 0);
+        badgeTb.FontSize = Math.Max(9, m.FontSize);
+        lbl.MaxWidth = Math.Max(30, m.CellW - 6 - (badgeTb.Visibility == Visibility.Visible ? m.FontSize + 6 : 0)); lbl.MaxHeight = m.FontSize * 1.4 * 2 + 2; lbl.Margin = new Thickness(0, 5, 0, 0);
         lbl.Effect = m.Shadow ? new DropShadowEffect { BlurRadius = 3, ShadowDepth = 1, Direction = 315, Opacity = 0.95, Color = Colors.Black } : null;
         hover.CornerRadius = new CornerRadius(6); hover.Margin = new Thickness(1);
         Apply();
@@ -2136,9 +2139,29 @@ class HostApp
     IntPtr hook; Native.WinEventDelegate hookProc; bool fsHidden;
 
     public readonly DeskHost Desk;
-    public HostApp(Application app) { App = app; Desk = new DeskHost(this); popups = new LazyMap<FolderWindow>(MakePopup); }
+    public HostApp(Application app) { Current = this; App = app; Desk = new DeskHost(this); popups = new LazyMap<FolderWindow>(MakePopup); }
     public IEnumerable<Widget> Widgets { get { return widgets.Values.ToList(); } }
     public void ReloadNow() { Reload(); }
+    // v0.9.5 polish: the settings window lives in the host process, so its folder-json writes count as "self writes" and the
+    // folder watcher ignores them. Refresh the desktop widget + popup directly so color / symbol / sort / rename show up at once.
+    public static HostApp Current;
+    public static void NotifyFolderChanged(string id)
+    {
+        var h = Current; if (h == null || string.IsNullOrEmpty(id)) return;
+        try
+        {
+            var f = Store.Load(id); if (f == null) return;
+            Widget w;
+            if (h.widgets.TryGetValue(id, out w))
+            {
+                if (w.Cfg.hasPos && !f.hasPos) { f.hasPos = true; f.px = w.Cfg.px; f.py = w.Cfg.py; }
+                w.Refresh(f);
+            }
+            FolderWindow p;
+            if (h.popups.TryGetValue(id, out p)) { p.Cfg = f; p.RefreshLook(); }
+        }
+        catch (Exception ex) { Crash.Log("NotifyFolderChanged", ex); }
+    }
     public void FolderChanged(FolderCfg f) { Widget w; if (widgets.TryGetValue(f.id, out w)) w.Refresh(f); FolderWindow p; if (popups.TryGetValue(f.id, out p)) p.Cfg = f; }
 
     public void Start()
@@ -2860,6 +2883,7 @@ class ManagerWindow : Window
         try { Store.Regenerate(cur); }
         catch (Exception ex) { Dlg.Info(this, L.T("השמירה נכשלה"), ex.Message); return false; }
         newIds.Remove(cur.id); dirty = false;
+        HostApp.NotifyFolderChanged(cur.id);   // v0.9.5 polish: Save updates the desktop widget right away (color, symbol, order, name)
         if (statusTxt != null) { statusTxt.Text = L.T("נשמר. האייקון בשולחן העבודה עודכן ✓"); statusTxt.Foreground = new SolidColorBrush(Color.FromRgb(0x6C, 0xE6, 0x8A)); }
         BuildSide();
         return true;
@@ -2889,7 +2913,16 @@ class ManagerWindow : Window
             RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
             g.Children.Add(img);
             var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-            var nm = UI.Lbl(f.name, 15.5, true, 1); nm.TextTrimming = TextTrimming.CharacterEllipsis; nm.TextWrapping = TextWrapping.NoWrap;
+            FrameworkElement nm;
+            var nmT = UI.Lbl(f.name, 15.5, true, 1); nmT.TextTrimming = TextTrimming.CharacterEllipsis; nmT.TextWrapping = TextWrapping.NoWrap;
+            if (FolderLook.HasBadge(f))
+            {   // v0.9.5 polish: the folder symbol beside its name (never on top of the tile)
+                var nr = new StackPanel { Orientation = Orientation.Horizontal };
+                var bg = new TextBlock { Text = FolderLook.NormBadge(f.badge), FontFamily = FolderLook.Symbols, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0), Tag = "side-badge",
+                    Foreground = new SolidColorBrush(FolderLook.HasTint(f) ? FolderLook.Mix(FolderLook.TintOr(f, Colors.White), Colors.White, 0.25) : Colors.White) };
+                nr.Children.Add(bg); nr.Children.Add(nmT); nm = nr;
+            }
+            else nm = nmT;
             sp.Children.Add(nm); sp.Children.Add(UI.Lbl(f.apps.Count + L.T(" אפליקציות") + (newIds.Contains(f.id) ? L.T(" · חדשה") : ""), 12.5, false, 0.55));
             Grid.SetColumn(sp, 1); g.Children.Add(sp);
             row.Child = g;
@@ -3000,6 +3033,7 @@ class ManagerWindow : Window
             sw.Children.Add(o);
         }
         sp.Children.Add(sw);
+        sp.Children.Add(CustomColorPicker(curTint));
         var bl = UI.Lbl(L.T("סמל"), 13, true, 0.7); bl.Margin = new Thickness(0, 8, 0, 6); sp.Children.Add(bl);
         var bw = new WrapPanel { Orientation = Orientation.Horizontal };
         var badges = new List<string> { "" }; badges.AddRange(FolderLook.Badges);
@@ -3017,6 +3051,92 @@ class ManagerWindow : Window
         sp.Children.Add(bw);
         card.Child = sp; return card;
     }
+    // ---- v0.9.5: detailed custom color picker (hue rainbow, saturation, brightness, hex)
+    double cpH = 210, cpS = 0.96, cpV = 1.0;
+    string cpShownFor = null;
+    Border cpPreview; TextBox cpHex; TextBlock cpHexErr;
+    Border cpHueFill, cpSatFill, cpValFill; Border cpHueKnob, cpSatKnob, cpValKnob; Grid cpHue, cpSat, cpVal;
+    public string CustomPickerHex { get { return ColorMath.Hex(ColorMath.FromHsv(cpH, cpS, cpV)); } }
+    public void SetCustomHsv(double h, double sat, double v) { cpH = h; cpS = sat; cpV = v; PaintPicker(); }
+    public bool ApplyCustomHex(string text)
+    {
+        string hx = ColorMath.ParseHex(text);
+        if (hx.Length == 0) { if (cpHexErr != null) cpHexErr.Visibility = Visibility.Visible; return false; }
+        if (cpHexErr != null) cpHexErr.Visibility = Visibility.Collapsed;
+        SetLook(hx, null);
+        return true;
+    }
+    public void ApplyCustomPicker() { ApplyCustomHex(CustomPickerHex); }
+    FrameworkElement ColorTrack(Func<Brush> fill, Func<double> frac, Action<double> set, out Border fillB, out Border knob, out Grid host)
+    {
+        var g = new Grid { Height = 26, Background = Brushes.Transparent, Cursor = Cursors.Hand, FlowDirection = FlowDirection.LeftToRight, Margin = new Thickness(0, 2, 0, 2) };
+        fillB = new Border { Height = 12, CornerRadius = new CornerRadius(6), Background = fill(), BorderBrush = new SolidColorBrush(W(0x30)), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(9, 0, 9, 0) };
+        knob = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = Brushes.White, BorderBrush = new SolidColorBrush(Color.FromArgb(0x80, 0, 0, 0)), BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Effect = new DropShadowEffect { BlurRadius = 4, ShadowDepth = 1, Opacity = 0.5 } };
+        g.Children.Add(fillB); g.Children.Add(knob);
+        var kb = knob; Action place = () => { double w = Math.Max(1, g.ActualWidth - 18); kb.Margin = new Thickness(frac() * w, 0, 0, 0); };
+        g.SizeChanged += (s, e) => place();
+        g.Tag = place;
+        bool drag = false;
+        Action<Point> mv = pt => { double w = Math.Max(1, g.ActualWidth - 18); set(Math.Max(0, Math.Min(1, (pt.X - 9) / w))); };
+        g.MouseLeftButtonDown += (s, e) => { drag = true; g.CaptureMouse(); mv(e.GetPosition(g)); e.Handled = true; };
+        g.MouseMove += (s, e) => { if (drag) mv(e.GetPosition(g)); };
+        g.MouseLeftButtonUp += (s, e) => { if (!drag) return; drag = false; g.ReleaseMouseCapture(); e.Handled = true; };
+        host = g; return g;
+    }
+    static LinearGradientBrush Grad(params Color[] cs)
+    {
+        var b = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5) };
+        for (int i = 0; i < cs.Length; i++) b.GradientStops.Add(new GradientStop(cs[i], cs.Length == 1 ? 0 : i / (double)(cs.Length - 1)));
+        return b;
+    }
+    void PaintPicker()
+    {
+        var c = ColorMath.FromHsv(cpH, cpS, cpV);
+        if (cpPreview != null) cpPreview.Background = new SolidColorBrush(c);
+        if (cpHex != null && !cpHex.IsKeyboardFocusWithin) cpHex.Text = ColorMath.Hex(c);
+        if (cpSatFill != null) cpSatFill.Background = Grad(ColorMath.FromHsv(cpH, 0, Math.Max(0.35, cpV)), ColorMath.FromHsv(cpH, 1, Math.Max(0.35, cpV)));
+        if (cpValFill != null) cpValFill.Background = Grad(ColorMath.FromHsv(cpH, cpS, 0.15), ColorMath.FromHsv(cpH, cpS, 1));
+        foreach (var g in new[] { cpHue, cpSat, cpVal }) { var a = g == null ? null : g.Tag as Action; if (a != null) a(); }
+    }
+    FrameworkElement CustomColorPicker(string curTint)
+    {
+        if (cpShownFor != curTint)
+        {   // start from the folder's current custom color (keep the chosen hue for grays)
+            cpShownFor = curTint;
+            if (curTint.Length > 0) { double h, sa, v; ColorMath.ToHsv(Gfx.Parse(curTint), out h, out sa, out v); if (sa > 0.01) cpH = h; cpS = sa; cpV = Math.Max(0.15, v); }
+        }
+        var box = new Border { Background = new SolidColorBrush(W(0x0E)), CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 10, 14, 12), Margin = new Thickness(0, 4, 0, 2), Tag = "custom-color", MaxWidth = 520, HorizontalAlignment = HorizontalAlignment.Left };
+        var sp = new StackPanel();
+        sp.Children.Add(UI.Lbl(L.T("צבע מותאם אישית"), 13, true, 0.85));
+        Action<string> lab = t => { var l = UI.Lbl(t, 12, false, 0.6); l.Margin = new Thickness(0, 6, 0, 0); sp.Children.Add(l); };
+        lab(L.T("גוון"));
+        sp.Children.Add(ColorTrack(() => Grad(Color.FromRgb(255, 0, 0), Color.FromRgb(255, 255, 0), Color.FromRgb(0, 255, 0), Color.FromRgb(0, 255, 255), Color.FromRgb(0, 0, 255), Color.FromRgb(255, 0, 255), Color.FromRgb(255, 0, 0)),
+            () => cpH / 360.0, f => { cpH = f * 360.0; PaintPicker(); }, out cpHueFill, out cpHueKnob, out cpHue));
+        cpHue.Tag = (Action)(() => { double w = Math.Max(1, cpHue.ActualWidth - 18); cpHueKnob.Margin = new Thickness(cpH / 360.0 * w, 0, 0, 0); });
+        lab(L.T("רוויה"));
+        sp.Children.Add(ColorTrack(() => Brushes.Gray, () => cpS, f => { cpS = f; PaintPicker(); }, out cpSatFill, out cpSatKnob, out cpSat));
+        lab(L.T("בהירות"));
+        sp.Children.Add(ColorTrack(() => Brushes.Gray, () => (cpV - 0.15) / 0.85, f => { cpV = 0.15 + f * 0.85; PaintPicker(); }, out cpValFill, out cpValKnob, out cpVal));
+        var row = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+        cpPreview = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(17), BorderBrush = Brushes.White, BorderThickness = new Thickness(2), Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, Tag = "custom-preview" };
+        row.Children.Add(cpPreview);
+        cpHex = new TextBox { Width = 110, MaxLength = 7, FontSize = 14, Padding = new Thickness(8, 5, 8, 5), VerticalAlignment = VerticalAlignment.Center, FlowDirection = FlowDirection.LeftToRight, Tag = "custom-hex",
+            FontFamily = new FontFamily("Consolas, Segoe UI") };
+        cpHex.Text = CustomPickerHex;
+        cpHex.KeyDown += (s, e) => { if (e.Key == Key.Enter) { e.Handled = true; ApplyCustomHex(cpHex.Text); } };
+        row.Children.Add(cpHex);
+        var ap = UI.Btn(rd, L.T("החל צבע"), Accent, Colors.White); ap.Padding = new Thickness(16, 7, 16, 7); ap.Margin = new Thickness(8, 0, 0, 0); ap.VerticalAlignment = VerticalAlignment.Center; ap.Tag = "custom-apply";
+        ap.Click += (s, e) => { string typed = cpHex.Text == null ? "" : cpHex.Text.Trim(); if (typed.Length > 0 && !string.Equals(ColorMath.ParseHex(typed), cpShownFor ?? "", StringComparison.OrdinalIgnoreCase) && ColorMath.ParseHex(typed) != CustomPickerHex) ApplyCustomHex(typed); else ApplyCustomPicker(); };
+        row.Children.Add(ap);
+        sp.Children.Add(row);
+        cpHexErr = UI.Lbl(L.T("קוד צבע לא תקין. לדוגמה: #0A84FF"), 12, false, 1); cpHexErr.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x7A, 0x70)); cpHexErr.Margin = new Thickness(0, 6, 0, 0); cpHexErr.Visibility = Visibility.Collapsed;
+        sp.Children.Add(cpHexErr);
+        box.Child = sp;
+        PaintPicker();
+        return box;
+    }
+
     // tint / badge: null = keep. Saved at once for a saved folder (the host redraws its widget from the folder json); a new folder keeps it until Save
     public void SetLook(string tint, string badge)
     {
@@ -3037,6 +3157,7 @@ class ManagerWindow : Window
         else if (statusTxt != null && !dirty) { statusTxt.Text = L.T("נשמר. האייקון בשולחן העבודה עודכן ✓"); statusTxt.Foreground = new SolidColorBrush(Color.FromRgb(0x6C, 0xE6, 0x8A)); }
         if (lookHost != null) lookHost.Child = LookCard();
         RefreshPreview(); BuildSide();
+        if (saved) HostApp.NotifyFolderChanged(cur.id);   // desktop widget + popup update immediately
     }
     public void SortCur(bool byUse)
     {

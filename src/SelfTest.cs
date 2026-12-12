@@ -1049,13 +1049,15 @@ static class SelfTest
                 var lk = new FolderCfg { id = "selftest_look", name = "Look", tint = "#bf5af2", badge = "\uE7FC" };
                 var rtL = jsF.Deserialize<FolderCfg>(jsF.Serialize(lk));
                 chk("folder look: tint + badge persist and normalize (#BF5AF2, game symbol); bad values fall back to the default look",
-                    FolderLook.NormTint(rtL.tint) == "#BF5AF2" && FolderLook.NormBadge(rtL.badge) == "\uE7FC" && FolderLook.NormTint("red") == "" && FolderLook.NormTint("#12345") == "" && FolderLook.NormBadge("X") == "" && FolderLook.Tints.Length == 6 && FolderLook.Badges.Length == 8);
+                    FolderLook.NormTint(rtL.tint) == "#BF5AF2" && FolderLook.NormBadge(rtL.badge) == "\uE7FC" && FolderLook.NormTint("red") == "" && FolderLook.NormTint("#12345") == "" && FolderLook.NormBadge("X") == "" && FolderLook.Tints.Length == 6 && FolderLook.Badges.Length == 24);
                 Func<BitmapSource, int, int, Color> px = (b, x, y) => { var buf = new byte[4]; b.CopyPixels(new Int32Rect(x, y, 1, 1), buf, 4, 0); return Color.FromArgb(buf[3], buf[2], buf[1], buf[0]); };
                 var plain = FolderLook.Render(160, new FolderCfg { id = "p", name = "p" }, "#0A84FF"); var tinted = FolderLook.Render(160, lk, "#0A84FF");
                 var pb = px(plain, 80, 140); var tb5 = px(tinted, 80, 140); var bdg = px(tinted, 132, 48); var nob = px(plain, 132, 48);
                 log.Add("INFO folder look pixels: plain " + pb + " tinted " + tb5 + " badge " + bdg);
                 chk("folder look: the tile is tinted (purple glass) and the default tile stays neutral", tb5.B - tb5.G > 15 && Math.Abs(pb.B - pb.G) < 14);
-                chk("folder look: a round badge in the tint color is drawn in the top corner (none without a badge)", Math.Abs(bdg.R - 0xBF) < 40 && Math.Abs(bdg.B - 0xF2) < 40 && Math.Abs(nob.R - 0xBF) > 40);
+                var tintOnly = FolderLook.Render(160, new FolderCfg { id = "p2", name = "p", tint = "#bf5af2" }, "#0A84FF");
+                bool sameTile = true; for (int yy = 0; yy < 160 && sameTile; yy += 2) for (int xx = 0; xx < 160; xx += 2) if (px(tintOnly, xx, yy) != px(tinted, xx, yy)) { sameTile = false; break; }
+                chk("folder look: the symbol is no longer drawn on the tile (the tile with a symbol is identical to the tinted tile without one, top-right app never covered)", sameTile);
                 var plcfg = new FolderCfg { id = "selftest_look2", name = "Look", tint = "#30D158", badge = "\uE943" }; plcfg.apps.Add(new AppCfg { name = "A", path = "c:\\x\\a.lnk" });
                 var lw = new FolderWindow(plcfg, true); lw.Warm();
                 var bfx = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
@@ -1065,6 +1067,22 @@ static class SelfTest
                 try { lw.Close(); } catch { }
                 foreach (var bg in FolderLook.Badges) { var ico = Gfx.RenderBitmap(32, new List<BitmapSource>(), "#FF375F", bg, Colors.Blue); if (ico == null) throw new Exception("badge render"); }
                 log.Add("PASS folder look: every badge renders at icon sizes (32px) without errors");
+                try
+                {
+                    var wh = new HostApp(Application.Current);
+                    var wcfg = new FolderCfg { id = "selftest_widget_badge", name = "Games", tint = "#BF5AF2", badge = "\uE7FC" };
+                    var wg = new Widget(wh, wcfg, 0); wg.ShowActivated = false; wg.Left = -20000; wg.Top = 0;
+                    var bl = wg.BadgeLabel;
+                    bool on1 = bl != null && bl.Visibility == Visibility.Visible && bl.Text == "\uE7FC";
+                    var par = bl == null ? null : bl.Parent as StackPanel;
+                    bool beside = par != null && par.Orientation == Orientation.Horizontal && par.Children.Contains(bl);
+                    wcfg.badge = ""; wg.Refresh(wcfg);
+                    bool off1 = bl.Visibility == Visibility.Collapsed;
+                    chk("folder symbol: on the desktop it sits inline beside the folder name under the tile (shown with a symbol, hidden without), not on the tile", on1 && beside && off1);
+                    HostApp.Current = null;
+                    try { wg.Close(); } catch { }
+                }
+                catch (Exception ex) { log.Add("FAIL widget badge " + (ex.InnerException ?? ex)); }
                 // ---- settings backup (pure helpers)
                 string bdir = System.IO.Path.Combine(tmp, "backup"); Directory.CreateDirectory(bdir);
                 string bf1 = System.IO.Path.Combine(bdir, SettingsBackup.DefaultFileName), bf2 = System.IO.Path.Combine(bdir, "bad.json");
@@ -1114,6 +1132,59 @@ static class SelfTest
             }
             catch (Exception ex) { log.Add("FAIL v0.9.5 features " + (ex.InnerException ?? ex)); }
             finally { try { if (f5Keep != null) Store.SaveSettings(f5Keep); } catch { } try { L.Apply(f5Lang); } catch { } }
+            try
+            {
+                // ---- v0.9.5: expanded symbol library + custom color picker (HSV)
+                chk("folder symbols: 24 symbols with a name each (was 8), all distinct", FolderLook.Badges.Length == 24 && FolderLook.BadgeNames.Length == 24 && FolderLook.Badges.Distinct().Count() == 24);
+                int tofu = 0; string tofuList = "";
+                foreach (var fam in new[] { "Segoe Fluent Icons", "Segoe MDL2 Assets" })
+                {
+                    GlyphTypeface gt = null; try { new Typeface(new FontFamily(fam), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal).TryGetGlyphTypeface(out gt); } catch { }
+                    foreach (var b in FolderLook.Badges) { ushort gi; if (gt == null || !gt.CharacterToGlyphMap.TryGetValue(char.ConvertToUtf32(b, 0), out gi) || gi == 0) { tofu++; tofuList += fam + ":" + ((int)b[0]).ToString("X4") + " "; } }
+                }
+                chk("folder symbols: every symbol exists in Segoe Fluent Icons and Segoe MDL2 Assets (missing glyphs: " + tofu + (tofu > 0 ? " " + tofuList : "") + ")", tofu == 0);
+                bool hsvOk = ColorMath.Hex(ColorMath.FromHsv(0, 1, 1)) == "#FF0000" && ColorMath.Hex(ColorMath.FromHsv(120, 1, 1)) == "#00FF00" && ColorMath.Hex(ColorMath.FromHsv(240, 1, 1)) == "#0000FF"
+                    && ColorMath.Hex(ColorMath.FromHsv(60, 1, 1)) == "#FFFF00" && ColorMath.Hex(ColorMath.FromHsv(300, 1, 1)) == "#FF00FF" && ColorMath.Hex(ColorMath.FromHsv(0, 0, 1)) == "#FFFFFF" && ColorMath.Hex(ColorMath.FromHsv(200, 1, 0)) == "#000000";
+                int rtBad = 0;
+                foreach (var hx in new[] { "#0A84FF", "#BF5AF2", "#FF375F", "#FF9F0A", "#30D158", "#64D2FF", "#123456", "#FFFFFF", "#808080", "#000000" })
+                { var c0 = Gfx.Parse(hx); double h0, s0, v0; ColorMath.ToHsv(c0, out h0, out s0, out v0); if (ColorMath.Hex(ColorMath.FromHsv(h0, s0, v0)) != hx) rtBad++; }
+                chk("custom color: HSV -> RGB is exact and RGB -> HSV -> RGB round-trips for 10 colors (bad " + rtBad + ")", hsvOk && rtBad == 0);
+                chk("custom color: hex parsing accepts #RGB / RRGGBB / lowercase, rejects junk", ColorMath.ParseHex("#0a84ff") == "#0A84FF" && ColorMath.ParseHex("f0a") == "#FF00AA" && ColorMath.ParseHex(" #123456 ") == "#123456" && ColorMath.ParseHex("blue") == "" && ColorMath.ParseHex("#12345") == "" && ColorMath.ParseHex(null) == "");
+            }
+            catch (Exception ex) { log.Add("FAIL symbols/custom color " + (ex.InnerException ?? ex)); }
+            try
+            {   // ---- v0.9.5 polish: snappy folder open/close + search pill centered above the folder (also in Hebrew / Arabic)
+                chk("folder animation: snappy defaults (open zoom " + FolderWindow.OpenZoomMs + "ms, fade " + FolderWindow.OpenFadeMs + "ms, close " + FolderWindow.CloseMs + "ms)",
+                    FolderWindow.OpenZoomMs <= 180 && FolderWindow.OpenFadeMs <= 160 && FolderWindow.CloseMs <= 150 && FolderWindow.CloseMs >= 80);
+                string langP = L.Setting;
+                foreach (var lg in new[] { "he", "en" })
+                {
+                    L.Apply(lg);
+                    var pcfg = new FolderCfg { id = "selftest_pill_" + lg, name = "Pill" };
+                    foreach (var nm in new[] { "Chrome", "Steam", "Spotify", "Discord", "Notepad", "Paint" }) pcfg.apps.Add(new AppCfg { name = nm, path = "c:\\x\\" + nm + ".lnk" });
+                    var pw = new FolderWindow(pcfg, true); pw.ShowActivated = false; pw.ShowInTaskbar = false; pw.Left = -20000; pw.Top = 0; pw.Width = 1200; pw.Height = 800;
+                    pw.Warm(); pw.Show(); pw.UpdateLayout(); Pump(60);
+                    pw.TypeSearch("o"); pw.UpdateLayout(); Pump(60);
+                    var pill = pw.SearchPill;
+                    var cs2 = (StackPanel)typeof(FolderWindow).GetField("curStack", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(pw);
+                    double pillCx = double.NaN, pillBottom = double.NaN, cardCx = double.NaN, cardTop = double.NaN;
+                    try
+                    {
+                        var pp = pill.TransformToAncestor(pw).Transform(new Point(0, 0));
+                        pillCx = pp.X + pill.ActualWidth / 2; pillBottom = pp.Y + pill.ActualHeight;
+                        var cp = cs2.TransformToAncestor(pw).Transform(new Point(0, 0));
+                        cardCx = cp.X + cs2.ActualWidth / 2; cardTop = cp.Y;
+                    }
+                    catch (Exception ex) { log.Add("INFO pill geometry " + ex.Message + " pillLoaded=" + pill.IsLoaded + " pillVis=" + pill.Visibility + " stackLoaded=" + (cs2 != null && cs2.IsLoaded) + " winVisible=" + pw.IsVisible + " query=" + pw.SearchQuery); }
+                    log.Add("INFO search pill (" + lg + ", window flow " + pw.FlowDirection + "): pill center x " + Math.Round(pillCx) + ", folder center x " + Math.Round(cardCx) + ", pill bottom " + Math.Round(pillBottom) + ", folder top " + Math.Round(cardTop));
+                    chk("search pill (" + lg + "): visible, horizontally centered on the folder (within 3px) and fully above it (gap " + Math.Round(cardTop - pillBottom) + "px)",
+                        pill.Visibility == Visibility.Visible && Math.Abs(pillCx - cardCx) <= 3 && pillBottom <= cardTop - 4);
+                    try { pw.Close(); } catch { }
+                    Pump(30);
+                }
+                L.Apply(langP);
+            }
+            catch (Exception ex) { log.Add("FAIL v0.9.5 polish " + (ex.InnerException ?? ex)); }
             L.Apply(langWas);
             File.WriteAllText(System.IO.Path.Combine(outDir, "selftest.txt"), string.Join("\r\n", log));
                 Environment.Exit(0);
