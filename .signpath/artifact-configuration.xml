@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Reference copy of the SignPath artifact configuration for DeskPods. SignPath reads the configuration that is
+  saved in the SignPath project, not this file, so paste this into the project's artifact configuration there.
+
+  .github/workflows/build.yml submits two signing requests per release, each a GitHub Actions artifact (a ZIP) with
+  exactly one .exe: first DeskPods.exe, then DeskPods-Setup.exe (built around the signed DeskPods.exe).
+  SignPath Foundation requires the product name and version metadata to be enforced: both files carry
+  ProductName "DeskPods" and ProductVersion = AssemblyInformationalVersion in src/DeskPods.cs (for example 0.9.5-beta),
+  which the workflow passes as the "version" parameter.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="DeskPods*.exe" product-name="DeskPods" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

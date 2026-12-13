@@ -16,9 +16,28 @@ jobs:
     name: Build & self-test (windows-latest)
     runs-on: windows-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write       # build provenance attestation (skipped on pull requests)
+      attestations: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      exe-artifact-id: ${{ steps.upload-exe.outputs.artifact-id }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Read version
+        id: version
+        shell: powershell
+        run: |
+          $m = Select-String -Path src\DeskPods.cs -Pattern 'AssemblyInformationalVersion\("([^"]+)"\)' | Select-Object -First 1
+          if (-not $m) { Write-Error "AssemblyInformationalVersion not found in src\DeskPods.cs"; exit 1 }
+          $v = $m.Matches[0].Groups[1].Value
+          Write-Host "DeskPods version: $v"
+          # a release tag must match the version compiled into the binaries
+          if ($env:GITHUB_REF -like 'refs/tags/v*' -and $env:GITHUB_REF_NAME -ne "v$v") { Write-Error "Tag $env:GITHUB_REF_NAME does not match the source version v$v"; exit 1 }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$v"
 
       - name: Build DeskPods.exe
         shell: powershell
@@ -180,24 +199,183 @@ jobs:
           Start-Sleep -Seconds 5
           Remove-Item $d2 -Recurse -Force -ErrorAction SilentlyContinue
 
-      - name: Package
+      - name: Package release files + SHA256SUMS.txt
         shell: powershell
         run: |
-          $pkg = 'dist-ci\DeskPods'
-          New-Item -ItemType Directory -Force -Path $pkg | Out-Null
-          Copy-Item .\DeskPods.exe, .\deskpods.ico, .\README.md, .\LICENSE, .\SECURITY.md -Destination $pkg
-          Copy-Item -LiteralPath '.\DeskPods RESTORE desktop.bat' -Destination $pkg
-          Copy-Item (Join-Path $env:RUNNER_TEMP 'deskpods-selftest\selftest.txt') -Destination $pkg
-          Copy-Item .\DeskPods-Setup.exe -Destination 'dist-ci\DeskPods-Setup.exe'
-          Compress-Archive -Path "$pkg\*" -DestinationPath 'dist-ci\DeskPods-ci.zip' -Force
-          Get-ChildItem $pkg | Format-Table Name, Length
+          # DeskPods.exe, DeskPods-Setup.exe, DeskPods-v<version>.zip (same layout as the Releases page) and SHA256SUMS.txt
+          powershell -ExecutionPolicy Bypass -File package.ps1 -Exe .\DeskPods.exe -Setup .\DeskPods-Setup.exe -OutDir dist-ci\release -Version '${{ steps.version.outputs.version }}'
+          if ($LASTEXITCODE -ne 0) { Write-Error "package.ps1 failed ($LASTEXITCODE)"; exit 1 }
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'deskpods-selftest\selftest.txt') -Destination dist-ci\release
+          Get-ChildItem dist-ci\release | Format-Table Name, Length
 
-      - name: Upload artifact
+      - name: Verify SHA256SUMS.txt (sha256sum -c)
+        shell: bash
+        working-directory: dist-ci/release
+        run: |
+          cat SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+
+      - name: Upload artifact (binaries + SHA256SUMS.txt)
         uses: actions/upload-artifact@v4
         with:
           name: DeskPods-windows-${{ github.sha }}
-          path: |
-            dist-ci/DeskPods-ci.zip
-            dist-ci/DeskPods-Setup.exe
-            dist-ci/installer-preview-*.png
+          path: dist-ci/release/
           if-no-files-found: error
+
+      - name: Upload installer screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeskPods-installer-screenshots-${{ github.sha }}
+          path: dist-ci/installer-preview-*.png
+          if-no-files-found: warn
+
+      - name: Attest build provenance
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist-ci/release/DeskPods.exe
+            dist-ci/release/DeskPods-Setup.exe
+            dist-ci/release/DeskPods-v*.zip
+
+      # SignPath signs a GitHub Actions artifact by its id; this one holds only DeskPods.exe (see the sign job below).
+      - name: Upload DeskPods.exe for code signing
+        id: upload-exe
+        if: vars.SIGNPATH_ORGANIZATION_ID != '' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeskPods-exe-unsigned-${{ github.sha }}
+          path: dist-ci/release/DeskPods.exe
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------------------------------------------
+  # Code signing with SignPath Foundation (https://signpath.org) - see CODE_SIGNING_POLICY.md.
+  # Skipped until the SignPath project is set up, so normal CI runs are unaffected. To turn it on, add in
+  # GitHub -> Settings -> Secrets and variables -> Actions:
+  #   secret   SIGNPATH_API_TOKEN                    API token of a SignPath user with submitter rights
+  #   variable SIGNPATH_ORGANIZATION_ID              SignPath organization id (turns this job on)
+  #   variable SIGNPATH_PROJECT_SLUG                 optional, default "DeskPods"
+  #   variable SIGNPATH_SIGNING_POLICY_SLUG          optional, default "release-signing" ("test-signing" for a dry run)
+  #   variable SIGNPATH_ARTIFACT_CONFIGURATION_SLUG  optional, default = the project's default artifact configuration
+  #                                                  (reference copy: .signpath/artifact-configuration.xml)
+  # Runs for release tags (v*) and manual runs, never for pull requests. Every release-signing request waits for
+  # manual approval in SignPath. DeskPods-Setup.exe embeds DeskPods.exe and checks its SHA-256, so the app is
+  # signed first, the installer is rebuilt around the signed app, and then the installer is signed.
+  # ---------------------------------------------------------------------------------------------------------------
+  sign:
+    name: Code signing (SignPath Foundation)
+    needs: build
+    if: vars.SIGNPATH_ORGANIZATION_ID != '' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+    runs-on: windows-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      actions: read         # SignPath reads the workflow run and downloads the artifact
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG || 'DeskPods' }}
+      SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Sign DeskPods.exe
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ env.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ needs.build.outputs.exe-artifact-id }}
+          parameters: |
+            version: ${{ toJSON(needs.build.outputs.version) }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed/exe
+
+      - name: Build installer around the signed DeskPods.exe
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path unsigned-setup | Out-Null
+          powershell -ExecutionPolicy Bypass -File installer\DeskPodsSetup\build-installer.ps1 -Exe .\signed\exe\DeskPods.exe -Version $env:VERSION -Out (Join-Path (Get-Location).Path 'unsigned-setup\DeskPods-Setup.exe')
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path .\unsigned-setup\DeskPods-Setup.exe)) { Write-Error "DeskPods-Setup.exe was not produced"; exit 1 }
+
+      - name: Upload DeskPods-Setup.exe for code signing
+        id: upload-setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeskPods-Setup-unsigned-${{ github.sha }}
+          path: unsigned-setup/DeskPods-Setup.exe
+          if-no-files-found: error
+
+      - name: Sign DeskPods-Setup.exe
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ env.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-setup.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(needs.build.outputs.version) }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed/setup
+
+      - name: Verify signatures and metadata
+        shell: powershell
+        run: |
+          # the test-signing policy uses a certificate Windows does not trust, so only require a signature there
+          $requireTrusted = $env:SIGNPATH_SIGNING_POLICY_SLUG -ne 'test-signing'
+          foreach ($f in @('signed\exe\DeskPods.exe', 'signed\setup\DeskPods-Setup.exe')) {
+            $s = Get-AuthenticodeSignature -LiteralPath $f
+            $vi = (Get-Item $f).VersionInfo
+            Write-Host ("{0}: {1}, signer: {2}, ProductName {3}, ProductVersion {4}" -f $f, $s.Status, $s.SignerCertificate.Subject, $vi.ProductName, $vi.ProductVersion)
+            if ($null -eq $s.SignerCertificate) { Write-Error "$f has no signature"; exit 1 }
+            if ($requireTrusted -and $s.Status -ne 'Valid') { Write-Error "$f signature status is $($s.Status)"; exit 1 }
+            if ($vi.ProductName -ne 'DeskPods' -or $vi.ProductVersion -ne $env:VERSION) { Write-Error "$f metadata does not match DeskPods $env:VERSION"; exit 1 }
+          }
+
+      - name: Test signed installer (silent install + uninstall)
+        shell: powershell
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'dp signed'
+          $setup = (Resolve-Path .\signed\setup\DeskPods-Setup.exe).Path
+          $p = Start-Process $setup -ArgumentList @('--silent','--no-launch','--no-startup','--dir',('"' + $dir + '"')) -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Write-Error "signed installer exit code $($p.ExitCode)"; exit 1 }
+          if ((Get-FileHash "$dir\DeskPods.exe" -Algorithm SHA256).Hash -ne (Get-FileHash .\signed\exe\DeskPods.exe -Algorithm SHA256).Hash) { Write-Error "installed DeskPods.exe is not the signed one"; exit 1 }
+          Write-Host "PASS: the signed installer installs the signed DeskPods.exe"
+          $p = Start-Process "$dir\Uninstall.exe" -ArgumentList @('--uninstall','--silent','--remove-data') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Write-Error "uninstall exit code $($p.ExitCode)"; exit 1 }
+
+      - name: Package signed release files + SHA256SUMS.txt
+        shell: powershell
+        run: |
+          powershell -ExecutionPolicy Bypass -File package.ps1 -Exe .\signed\exe\DeskPods.exe -Setup .\signed\setup\DeskPods-Setup.exe -OutDir dist-signed -Version $env:VERSION
+          if ($LASTEXITCODE -ne 0) { Write-Error "package.ps1 failed ($LASTEXITCODE)"; exit 1 }
+
+      - name: Verify SHA256SUMS.txt (sha256sum -c)
+        shell: bash
+        working-directory: dist-signed
+        run: |
+          cat SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+
+      - name: Upload signed release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeskPods-signed-v${{ needs.build.outputs.version }}-${{ github.sha }}
+          path: dist-signed/
+          if-no-files-found: error
+
+      - name: Attest build provenance (signed files)
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist-signed/DeskPods.exe
+            dist-signed/DeskPods-Setup.exe
+            dist-signed/DeskPods-v*.zip
