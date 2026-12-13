@@ -15,7 +15,7 @@
 
 <p align="center"><b>Modern frosted glass folders for your Windows 11 desktop.</b></p>
 
-<p align="center"><a href="https://github.com/MatanBoo/DeskPods/releases/latest/download/DeskPods-Setup.exe"><b>⬇️ Download DeskPods – one-click installer (always the latest version)</b></a><br><sub><a href="https://github.com/MatanBoo/DeskPods/releases/latest/download/DeskPods-Setup.exe">https://github.com/MatanBoo/DeskPods/releases/latest/download/DeskPods-Setup.exe</a><br>Windows 11 · no admin rights needed · portable ZIP on the <a href="../../releases/latest">Releases</a> page · news &amp; updates on X: <a href="https://x.com/MatanBoo1">@MatanBoo1</a></sub></p>
+<p align="center"><a href="https://github.com/MatanBoo/DeskPods/releases/latest/download/DeskPods-Setup.exe"><b>⬇️ Download DeskPods – one-click installer (always the latest version)</b></a><br><sub><a href="https://github.com/MatanBoo/DeskPods/releases/latest/download/DeskPods-Setup.exe">https://github.com/MatanBoo/DeskPods/releases/latest/download/DeskPods-Setup.exe</a><br>Windows 11 · no admin rights needed · portable ZIP on the <a href="../../releases/latest">Releases</a> page · news &amp; updates on X: <a href="https://x.com/MatanBoo1">@MatanBoo1</a> · <a href="CODE_SIGNING_POLICY.md">Code signing policy</a></sub></p>
 
 <p align="center"><img src="docs/deskpods-demo.gif" alt="DeskPods in action" width="720"></p>
 
@@ -88,7 +88,7 @@ Faster at every start: DeskPods shows your folders first and loads everything el
 3. Already installed? Run `DeskPods-Setup.exe` again: the window then offers **Update / Repair** (closes a running DeskPods, puts a fresh, verified copy of the program in place, refreshes the shortcuts and Windows entries, keeps your settings and folders) and a red **Uninstall Completely** button.
 4. To remove it: click **Uninstall Completely** in the installer, or use *Settings → Apps → DeskPods → Uninstall* (or `DeskPods-Setup.exe --uninstall`). It first gives you back your normal Windows desktop, then removes DeskPods. **Remove all app files and settings** is on by default and deletes the whole DeskPods folder, so nothing is left behind; switch it off to keep your settings. Your own files and the folders on your Desktop are never touched.
 
-The installer is a single file with `DeskPods.exe` inside (checked against its SHA-256 before it is written). It is unsigned like the app, so SmartScreen may say *"Windows protected your PC"* – click **More info → Run anyway** (see [Transparency & security note](#transparency--security-note)). Its source is in [`installer/DeskPodsSetup`](installer/DeskPodsSetup); unattended mode: `DeskPods-Setup.exe --silent [--no-startup] [--desktop-shortcut] [--no-launch] [--dir "C:\path"]` (uninstall: `--uninstall --silent [--remove-data]`).
+The installer is a single file with `DeskPods.exe` inside (checked against its SHA-256 before it is written). Like the app, it is not code-signed yet (free signing through SignPath Foundation is being set up, see the [Code signing policy](CODE_SIGNING_POLICY.md)), so SmartScreen may say *"Windows protected your PC"* – click **More info → Run anyway** (see [Transparency & security note](#transparency--security-note)). Its source is in [`installer/DeskPodsSetup`](installer/DeskPodsSetup); unattended mode: `DeskPods-Setup.exe --silent [--no-startup] [--desktop-shortcut] [--no-launch] [--dir "C:\path"]` (uninstall: `--uninstall --silent [--remove-data]`).
 
 ### Option 2 – Portable ZIP
 
@@ -115,7 +115,9 @@ After that you can simply delete the DeskPods folder. Your DeskPods folders stay
 
 DeskPods is open source so you don't have to trust a binary – you can read every line and build it yourself.
 
-- **Why does Windows SmartScreen warn me?** SmartScreen flags any `.exe` that is not signed with a paid code-signing certificate and doesn't yet have download reputation. DeskPods is an unsigned hobby project, so you will see *"Windows protected your PC"*. Click **More info → Run anyway** if you trust the source, or build the exe yourself (below).
+- **Why does Windows SmartScreen or my antivirus warn me?** The current beta builds are not code-signed yet. SmartScreen flags any `.exe` that has no code-signing certificate and not much download reputation, so you will see *"Windows protected your PC"*. For the same reason, a few antivirus engines on VirusTotal may flag the files with generic, heuristic detections; these are false positives triggered by a small, new, unsigned program that uses desktop mouse hooks (explained below). Click **More info → Run anyway** if you trust the source, or build the exe yourself (below).
+- **Code signing is on the way:** DeskPods has applied for free open-source code signing through [SignPath Foundation](https://signpath.org/). Once approved, every release will be signed by GitHub Actions straight from this public repository. See the [Code signing policy](CODE_SIGNING_POLICY.md).
+- **Check that your download is genuine:** every release and every [GitHub Actions build](https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml) comes with `SHA256SUMS.txt`. Run `Get-FileHash .\DeskPods-Setup.exe -Algorithm SHA256` in PowerShell and compare the result with that file. With the [GitHub CLI](https://cli.github.com/), `gh attestation verify DeskPods-Setup.exe --repo MatanBoo/DeskPods` shows the workflow run and commit that built it.
 - **Why does it use low-level mouse and keyboard hooks?** Windows has no API for "select several desktop icons with a rubber band that spans two monitors" or "right-click the empty desktop". DeskPods installs a low-level mouse hook to see clicks and drags on the *desktop only*, and a keyboard hook that reacts **only** to `Esc` and `Delete`, and only while a desktop selection exists. Nothing is logged, recorded or stored. The code is in [`src/DeskMouse.cs`](src/DeskMouse.cs).
 - **Does it go online?** Offline by default – only [`src/Updater.cs`](src/Updater.cs) uses `System.Net`, and only when you click **Check for updates** or turn on **Automatic updates** (off by default). It talks only to GitHub Releases of this repo and sends nothing about you or your PC (search the source for `System.Net` to confirm).
 - **Build it yourself and compare:** the whole app is 14 C# files in [`src/`](src). Run `build.ps1` (below) and audit anything you like.
@@ -131,7 +133,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 .\DeskPods.exe --selftest    # optional: runs the built-in self-test suite
 ```
 
-`build.ps1` writes `DeskPods.exe` (use `-Out MyName.exe` for a different file name).
+`build.ps1` writes `DeskPods.exe` (use `-Out MyName.exe` for a different file name). The installer is built with `installer\DeskPodsSetup\build-installer.ps1 -Exe .\DeskPods.exe`, and `package.ps1 -Exe .\DeskPods.exe -Setup .\DeskPods-Setup.exe` creates the portable ZIP and `SHA256SUMS.txt`, exactly like the [GitHub Actions workflow](.github/workflows/build.yml) that builds and tests every release.
 
 ## Supported languages
 
@@ -144,6 +146,10 @@ Pick one in *Settings → Language*, or leave it on *Auto* to follow Windows.
 DeskPods is free and open source. If you enjoy using it and want to support development, you can buy me a coffee on [Ko-fi](https://ko-fi.com/pizzaboo).
 
 Follow the project's news and updates on X: [@MatanBoo1](https://x.com/MatanBoo1).
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) (application pending approval; until then, builds are unsigned). Release binaries are built only by GitHub Actions from this repository. Team roles, the privacy policy and how to verify a download are in [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
 
 ## License
 
