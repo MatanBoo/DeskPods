@@ -37,15 +37,20 @@ What the hooks do **not** do: they do not log, record or store keystrokes or mou
 
 DeskPods runs as a normal user (`asInvoker`, no administrator rights). It only changes a few reversible per-user Windows settings (hiding the normal desktop icons while it draws its own, optional single-click opening, optional start with Windows), and all of them can be undone – see *Clean uninstall & emergency restore* in the [README](README.md).
 
-## Unsigned beta and Windows SmartScreen
+## Code signing, SmartScreen and antivirus false positives
 
-DeskPods is an unsigned open-source beta. Windows SmartScreen shows *"Windows protected your PC"* for any `.exe` that is not signed with a paid code-signing certificate and does not yet have download reputation. This warning does not mean the file is harmful, but you should only run it if you trust the source.
+The current DeskPods beta builds are not code-signed yet. DeskPods has applied for free open-source code signing through [SignPath Foundation](https://signpath.org/), and the application is pending. Once it is approved, every release of `DeskPods.exe` and `DeskPods-Setup.exe` will be signed by GitHub Actions straight from this public repository, with manual approval for each release. See the [Code signing policy](CODE_SIGNING_POLICY.md) for the team roles, the build process and the privacy policy.
+
+Until then, Windows SmartScreen shows *"Windows protected your PC"*, because it flags any `.exe` that has no code-signing certificate and not much download reputation. A few antivirus engines on [VirusTotal](https://www.virustotal.com) may also flag the files with generic, heuristic detections. These are false positives: a small, new, unsigned program that uses low-level mouse and keyboard hooks (explained above) matches some heuristics, even though the hooks never record or send anything. Still, only run a file if you trust its source.
 
 To be sure of what you run, you can:
 
-- **Build it yourself** from source with `build.ps1` (only the C# compiler that ships with Windows is needed) and compare it with the release.
-- **Check the GitHub Actions build**: every push to `main` is built and self-tested on GitHub's own Windows runners directly from the public source ([Build & Test workflow](https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml)). The built `DeskPods.exe` is available there as a downloadable artifact.
-- **Scan the download** on [VirusTotal](https://www.virustotal.com).
+- **Compare the SHA-256 checksum**: every release and every GitHub Actions build includes `SHA256SUMS.txt`. In PowerShell, run `Get-FileHash .\DeskPods-Setup.exe -Algorithm SHA256` and compare the result with the matching line (on Linux, macOS or Git Bash: `sha256sum -c SHA256SUMS.txt`).
+- **Verify the build provenance**: with the [GitHub CLI](https://cli.github.com/), run `gh attestation verify DeskPods-Setup.exe --repo MatanBoo/DeskPods` to see the workflow run and commit that built the file.
+- **Check the GitHub Actions build**: every push to `main` is built and self-tested on GitHub's own Windows runners directly from the public source ([Build & Test workflow](https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml)). `DeskPods.exe`, `DeskPods-Setup.exe`, the portable ZIP and `SHA256SUMS.txt` are available there as a downloadable artifact.
+- **Build it yourself** from source with `build.ps1` (only the C# compiler that ships with Windows is needed) and read every line that goes into it. Your build will work the same, but it will not be byte-for-byte identical, because that compiler stamps a build time and a unique ID into every `.exe`.
+
+If an antivirus product flags DeskPods, please report it to that vendor as a false positive, and feel free to open an [issue](https://github.com/MatanBoo/DeskPods/issues) with the detection name.
 
 ## Reporting a vulnerability
 
