@@ -365,13 +365,19 @@ static class RealFolders
         return any;
     }
     // folder removed (delete / convert): its directory stops being an app folder; leftovers go back to the Desktop; an empty dir is removed
-    public static void Release(FolderCfg f, bool keepAsWindowsFolder)
+    // returns the paths that were moved back to the Desktop (the caller places them tidily)
+    public static List<string> Release(FolderCfg f, bool keepAsWindowsFolder)
     {
+        var back = new List<string>();
         try
         {
-            if (string.IsNullOrEmpty(f.dir) || !Directory.Exists(f.dir) || MarkerId(f.dir) != f.id) return;
+            if (string.IsNullOrEmpty(f.dir) || !Directory.Exists(f.dir) || MarkerId(f.dir) != f.id) return back;
             if (!keepAsWindowsFolder)
-                foreach (var p in Entries(f.dir)) { try { MovePath(p, Store.UniquePath(DeskDir, System.IO.Path.GetFileName(p))); } catch { } }
+            {   // the folder is deleted: its shortcuts go with it (Recycle Bin, undoable; their targets are never touched), real files are only moved
+                var lnks = Entries(f.dir).Where(p => File.Exists(p) && FolderDelete.IsShortcut(p)).ToList();
+                if (lnks.Count > 0) { try { var err = ShellOps.RecycleMany(lnks); if (!string.IsNullOrEmpty(err)) Note("release " + f.name + ": recycle " + err); else Note("release " + f.name + ": " + lnks.Count + " shortcuts to the Recycle Bin"); } catch { } }
+                foreach (var p in Entries(f.dir)) { try { var dest = Store.UniquePath(DeskDir, System.IO.Path.GetFileName(p)); MovePath(p, dest); back.Add(dest); Note("release " + f.name + ": back to the desktop " + dest); } catch { } }
+            }
             foreach (var n in new[] { MarkerName, LegacyMarkerName, "desktop.ini" })
             {
                 var m = System.IO.Path.Combine(f.dir, n);
@@ -382,6 +388,7 @@ static class RealFolders
             else if (Root == null) Native.Notify(0x2000, f.dir);
         }
         catch { }
+        return back;
     }
     // a regular Windows folder in the Desktop becomes an app folder (its files stay where they are)
     public static FolderCfg Convert(string dir, double px, double py, bool hasPos)

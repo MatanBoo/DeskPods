@@ -122,6 +122,7 @@ static class Motion
         Init();
         var d = t as DependencyObject; double from = dest;
         try { from = Convert.ToDouble(d.GetValue(p)); } catch { }
+        if (Dormant) ms = 1;
         var a = new DoubleAnimation(from, dest, TimeSpan.FromMilliseconds(Math.Max(1, ms))) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd };
         Timeline.SetDesiredFrameRate(a, RateFor(t));
         t.BeginAnimation(p, a, HandoffBehavior.SnapshotAndReplace);
@@ -129,10 +130,36 @@ static class Motion
     public static void From(IAnimatable t, DependencyProperty p, double from, double dest, int ms, IEasingFunction ease)
     {
         Init();
+        if (Dormant) ms = 1;
         var a = new DoubleAnimation(from, dest, TimeSpan.FromMilliseconds(Math.Max(1, ms))) { EasingFunction = ease, FillBehavior = FillBehavior.HoldEnd };
         Timeline.SetDesiredFrameRate(a, RateFor(t));
         t.BeginAnimation(p, a, HandoffBehavior.SnapshotAndReplace);
     }
+    // every animation in the app goes through here: paced at the refresh rate chosen in Settings (auto = the fastest monitor), live
+    // WPF only raises CompositionTarget.Rendering as often as its running animations ask for; with nothing animating it falls to ~30 per
+    // second. Anything driven per frame (drag icon, drag landing frame, wheel scrolling) holds this pacer: an endless, invisible animation
+    // paced at the monitor rate, so every frame of a 144 Hz screen gets a tick. Reference-counted; nothing runs when nobody holds it.
+    static int paceRefs; static System.Windows.Media.TranslateTransform pacer;
+    public static void Pace(bool on)
+    {
+        try
+        {
+            if (on) { if (paceRefs++ > 0) return; pacer = new System.Windows.Media.TranslateTransform(); var a = P(new DoubleAnimation(0, 1, TimeSpan.FromSeconds(1)) { RepeatBehavior = RepeatBehavior.Forever }); pacer.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, a); }
+            else { if (paceRefs == 0) return; if (--paceRefs > 0) return; if (pacer != null) pacer.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, null); pacer = null; }
+        }
+        catch { }
+    }
+    public static T P<T>(T tl) where T : Timeline { try { Init(); Timeline.SetDesiredFrameRate(tl, RateFor(null)); } catch { } return tl; }
+    // safety net for anything created without P(): the default pace of every WPF animation is the chosen rate instead of WPF's 60 fps.
+    // (WPF allows this once per process, before the first animation; changes after that reach every animation through P / To / From)
+    static bool defInstalled;
+    public static void InstallDefaultRate()
+    {
+        if (defInstalled) return; defInstalled = true;
+        try { Init(); Timeline.DesiredFrameRateProperty.OverrideMetadata(typeof(Timeline), new FrameworkPropertyMetadata((int?)RateFor(null))); } catch { }
+    }
+    // Game Mode: animations finish at once (nothing moves while a game runs)
+    public static bool Dormant;
     public static void Cache(UIElement el)
     {
         try { double s = Glass.Dpi(); el.CacheMode = new BitmapCache { EnableClearType = false, RenderAtScale = Math.Max(1, s), SnapsToDevicePixels = true }; } catch { }
@@ -379,4 +406,38 @@ static class Ipc
         try { if (host != null) host.App.Shutdown(); else if (System.Windows.Application.Current != null) System.Windows.Application.Current.Shutdown(); else Environment.Exit(0); } catch { Environment.Exit(0); }
     }
     
+}
+
+
+// ---------------------------------------------------------------- display-synced pump for drag visuals
+// WPF raises CompositionTarget.Rendering from a coarse timer when nothing on screen needs re-rendering (a window that is only MOVED is
+// not a re-render), which measured ~33 ticks per second on the 144 Hz screen: the drag icon and the blue landing frame trailed the cursor.
+// This pump waits for each display refresh (DwmFlush = one tick per composed frame, 144 per second at 144 Hz) on its own thread and runs
+// the registered movers there; they only read the cursor and move their window with one asynchronous native move (no WPF, no layout).
+static class VsyncPump
+{
+    [DllImport("dwmapi.dll")] static extern int DwmFlush();
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    public const uint MoveFlags = 0x1 | 0x4 | 0x10 | 0x200 | 0x4000;   // NOSIZE | NOZORDER | NOACTIVATE | NOOWNERZORDER | ASYNCWINDOWPOS
+    static readonly object gate = new object(); static readonly List<Action> movers = new List<Action>(); static Thread th;
+    public static void Add(Action a)
+    {
+        lock (gate)
+        {
+            movers.Add(a);
+            if (th == null) { th = new Thread(Loop) { IsBackground = true, Name = "DeskPods vsync pump", Priority = ThreadPriority.AboveNormal }; th.Start(); }
+        }
+    }
+    public static void Remove(Action a) { lock (gate) movers.Remove(a); }
+    static void Loop()
+    {
+        while (true)
+        {
+            Action[] now;
+            lock (gate) { if (movers.Count == 0) { th = null; return; } now = movers.ToArray(); }
+            bool ok = false; try { ok = DwmFlush() == 0; } catch { }
+            if (!ok) Thread.Sleep(4);
+            foreach (var a in now) { try { a(); } catch { } }
+        }
+    }
 }

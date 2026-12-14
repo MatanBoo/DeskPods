@@ -37,7 +37,8 @@ static class UpdateNotice
     };
     // v0.9.5-beta highlights (Welcome button in Settings, live refresh) + the faster startup from v0.9.4 + the always-true "featherweight" line
     // v0.9.5: type-to-search, smart sort, folder color + symbol, settings backup, smooth mixed-refresh-rate animations
-    public static readonly string[] Highlights = Features095.Highlights;
+    // v0.10.0: Games folder, Game Mode, All folders view, smoothness, safe folder delete, Recycle Bin
+    public static readonly string[] Highlights = Release010.LangKeys;
 
     // pure decision (self-tested):
     //  * same lastSeenVersion as this build            -> no notice
@@ -174,8 +175,8 @@ class UpdateBanner : Window
             var wa = SystemParameters.WorkArea;
             Left = L.IsRtl ? wa.Left + 6 : wa.Right - ActualWidth - 6; Top = wa.Bottom - ActualHeight - 6;
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(26, 0, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease });
-            BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
+            tt.BeginAnimation(TranslateTransform.YProperty, Motion.P(new DoubleAnimation(26, 0, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease }));
+            BeginAnimation(OpacityProperty, Motion.P(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))));
             life.Start();
         };
     }
@@ -184,7 +185,7 @@ class UpdateBanner : Window
     public void Dismiss()
     {
         if (gone) return; gone = true; life.Stop();
-        var f = new DoubleAnimation(0, TimeSpan.FromMilliseconds(220)); f.Completed += (s, e) => { try { Close(); } catch { } };
+        var f = Motion.P(new DoubleAnimation(0, TimeSpan.FromMilliseconds(220))); f.Completed += (s, e) => { try { Close(); } catch { } };
         BeginAnimation(OpacityProperty, f);
     }
 }
@@ -281,4 +282,17 @@ class InAppUpdateBanner : Border
         Grid.SetColumn(CloseBtn, 3); g.Children.Add(CloseBtn);
         Child = g;
     }
+}
+
+// ---------------------------------------------------------------- v0.10.0-beta: built-in "What's new" lines (all 9 languages, self-tested)
+static class Release010
+{
+    public static readonly string[] LangKeys = {
+        "תיקיית משחקים: כל המשחקים שלך במקום אחד, עם חלון פרטים ומיון לפי שם או לפי המשחק האחרון.",
+        "מצב משחק: בזמן משחק הסמלים נשארים על המסך, בלי אפקטים, כדי שהמחשב יישאר מהיר.",
+        "תצוגת \"כל התיקיות\": עריכה וסידור של כמה תיקיות בבת אחת.",
+        "גלילה חלקה, וכל האנימציות (כולל ריבוע הגרירה) רצות בקצב הרענון של המסך.",
+        "מחיקת תיקייה מחזירה את הקבצים שלך לשולחן העבודה ושולחת את קיצורי הדרך לסל המיחזור.",
+        "סל המיחזור בתפריט וגם כאריח, ופחות זיכרון בזמן מנוחה.",
+    };
 }

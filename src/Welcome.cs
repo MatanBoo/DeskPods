@@ -90,6 +90,7 @@ class WelcomeWindow : Window
         Build();
     }
     public void SetAutoUpdate(bool on) { St.autoUpdate = on; Build(); }
+    public void SetGamesFolder(bool on) { St.gamesFolder = on; Build(); }
     // accent swatch: the window repaints with it right away and it is saved to settings.json
     public void SelectAccent(string hex)
     {
@@ -103,9 +104,11 @@ class WelcomeWindow : Window
     public void Finish()
     {
         St.language = L.Norm(St.language); St.firstRunDone = true; St.lastSeenVersion = Updater.Current; Done = true;
+        bool gamesWas = false;
         if (Reopened)
         {   // keep everything else the user changed meanwhile (folders, settings window): only the welcome choices are written
-            try { var cur = Store.LoadSettings(); cur.language = St.language; cur.accent = St.accent; cur.autoUpdate = St.autoUpdate; cur.firstRunDone = true; cur.lastSeenVersion = Updater.Current; Saver(cur); } catch { }
+            try { var cur = Store.LoadSettings(); gamesWas = cur.gamesFolder; cur.language = St.language; cur.accent = St.accent; cur.autoUpdate = St.autoUpdate; if (gamesWas && !St.gamesFolder && !Glass.Offscreen && !GamesHost.ConfirmOff(this)) St.gamesFolder = true; cur.gamesFolder = St.gamesFolder; if (!St.gamesFolder) cur.gamesOnlineArt = false; cur.firstRunDone = true; cur.lastSeenVersion = Updater.Current; Saver(cur); } catch { }
+            if (gamesWas != St.gamesFolder && !Glass.Offscreen) { try { GamesHost.Apply(St.gamesFolder); } catch (Exception ex) { Crash.Log("Welcome(games)", ex); } }
             try { L.Apply(St.language); } catch { }
         }
         else { try { Saver(St); } catch { } }
@@ -182,6 +185,17 @@ class WelcomeWindow : Window
         g.Children.Add(tx);
         var tog = Toggle(St.autoUpdate, v => { St.autoUpdate = v; }); tog.Tag = "autoUpdate"; Grid.SetColumn(tog, 1); g.Children.Add(tog);
         box.Child = g; sp.Children.Add(box);
+        // Games folder (opt-in): asked once here, can be changed anytime in Settings
+        var gbox = new Border { Background = new SolidColorBrush(W(0x12)), CornerRadius = new CornerRadius(16), Padding = new Thickness(18, 14, 18, 14), Margin = new Thickness(0, 0, 0, 10) };
+        var gg = new Grid();
+        gg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        gg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var gtx = new StackPanel();
+        gtx.Children.Add(UI.Lbl(L.T("רוצה תיקיית משחקים?"), 15.5, true, 1));
+        var gpn = UI.Lbl(L.T("DeskPods יכול למצוא לבד את המשחקים שלך מ-Steam, Epic ו-Xbox ולהציג אותם בתיקייה אחת עם התמונות, שעות המשחק ומתי שיחקת לאחרונה. אפשר להדליק ולכבות בכל רגע בהגדרות."), 12.5, false, 0.6); gpn.Margin = new Thickness(0, 3, 16, 0); gtx.Children.Add(gpn);
+        gg.Children.Add(gtx);
+        var gtog = Toggle(St.gamesFolder, v => { St.gamesFolder = v; }); gtog.Tag = "gamesFolder"; Grid.SetColumn(gtog, 1); gg.Children.Add(gtog);
+        gbox.Child = gg; sp.Children.Add(gbox);
         var note = UI.Lbl(L.T("אפשר לשנות הכל בכל רגע בהגדרות."), 12, false, 0.45); note.Margin = new Thickness(2, 0, 0, 20); sp.Children.Add(note);
 
         card.BorderBrush = new SolidColorBrush(Color.FromArgb(0x88, Accent.R, Accent.G, Accent.B));

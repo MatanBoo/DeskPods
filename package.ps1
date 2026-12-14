@@ -1,7 +1,7 @@
 # Packages the DeskPods release files into one folder: DeskPods.exe, DeskPods-Setup.exe, the portable
 # DeskPods-v<version>.zip (same layout as the Releases page) and SHA256SUMS.txt (sha256sum format, so `sha256sum -c` works).
 # Used by the GitHub Actions build (unsigned) and by the SignPath signing job (signed). Windows PowerShell 5.1 compatible.
-# Usage:  powershell -ExecutionPolicy Bypass -File package.ps1 -Exe .\DeskPods.exe -Setup .\DeskPods-Setup.exe [-OutDir release] [-Version 0.9.5-beta]
+# Usage:  powershell -ExecutionPolicy Bypass -File package.ps1 -Exe .\DeskPods.exe -Setup .\DeskPods-Setup.exe [-OutDir release] [-Version 0.10.0-beta]
 param(
   [Parameter(Mandatory=$true)][string]$Exe,
   [Parameter(Mandatory=$true)][string]$Setup,

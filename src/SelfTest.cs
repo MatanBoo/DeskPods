@@ -97,7 +97,7 @@ static class SelfTest
             {   // ---- v0.9.2-beta: version metadata, marker migration (.deskpods.json + legacy .matanfolder.json), data-folder fallback
                 var fvi = System.Diagnostics.FileVersionInfo.GetVersionInfo(Store.Exe);
                 var asm = System.Reflection.Assembly.GetExecutingAssembly();
-                chk("version metadata: AssemblyVersion 0.9.5.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.9.5.0" && fvi.FileVersion == "0.9.5.0" && fvi.ProductVersion == "0.9.5-beta" && Updater.Current == fvi.ProductVersion);
+                chk("version metadata: AssemblyVersion 0.10.0.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.10.0.0" && fvi.FileVersion == "0.10.0.0" && fvi.ProductVersion == "0.10.0-beta" && Updater.Current == fvi.ProductVersion);
                 chk("version metadata: product / description / copyright (" + fvi.ProductName + " | " + fvi.Comments + " | " + fvi.LegalCopyright + ")", fvi.ProductName == "DeskPods" && !string.IsNullOrEmpty(fvi.Comments) && fvi.Comments.Contains("frosted glass") && !string.IsNullOrEmpty(fvi.LegalCopyright) && fvi.LegalCopyright.Contains("2026"));
                 {   // Unicode shortcuts (IShellLinkW / IPersistFile): non-ASCII folder + file names must round-trip on any Windows locale
                     string uni = System.IO.Path.Combine(tmp, "uni_\u05D1\u05D3\u05D9\u05E7\u05D4_\u0627\u062E\u062A\u0628\u0627\u0631_\u0442\u0435\u0441\u0442_\u6D4B\u8BD5");
@@ -252,7 +252,9 @@ static class SelfTest
                     chk("i18n: every v0.9.4 string (faster startup, multi-core JIT, background sync) translated in all 9 languages (missing " + miss4 + ")", miss4 == 0 && StartupBoost.LangKeys.Length == 3);
                     int missAll = 0; foreach (var k in L.Keys) foreach (var c in L.Codes) { if (string.IsNullOrEmpty(L.In(c, k))) missAll++; }
                     chk("i18n: all " + lk4.Count + " keys have a non-empty text in all 9 languages (missing " + missAll + ")", missAll == 0 && lk4.Count > 200);
-                    chk("what's new: v0.9.5 highlights (search, smart sort, folder look, settings backup, mixed-Hz smoothness)", UpdateNotice.Highlights.Length == 5 && UpdateNotice.Highlights[0] == Features095.LangKeys[27] && UpdateNotice.Highlights[4] == Features095.LangKeys[31]);
+                    chk("what's new: v0.10.0 highlights (games folder, game mode, all folders, smoothness, safe delete, recycle bin)", UpdateNotice.Highlights.Length == 6 && UpdateNotice.Highlights[0] == Release010.LangKeys[0] && UpdateNotice.Highlights[5] == Release010.LangKeys[5]);
+                    int miss10 = 0; foreach (var k in Release010.LangKeys) { if (!lk4.Contains(k)) { miss10 += 9; continue; } foreach (var c in L.Codes) { string v = L.In(c, k); if (string.IsNullOrEmpty(v) || (c != "he" && v == k)) miss10++; } }
+                    chk("i18n: every v0.10.0 what's-new line translated in all 9 languages (missing " + miss10 + ")", miss10 == 0);
                 }
                 {
                     string vdir = System.IO.Path.Combine(tmp, "upd"); Directory.CreateDirectory(vdir); string why;
@@ -1281,6 +1283,141 @@ static class SelfTest
                 try { smw.Close(); } catch { }
             }
             catch (Exception ex) { log.Add("FAIL folder settings scroll " + (ex.InnerException ?? ex)); }
+
+            try
+            {   // ---- Games folder (opt-in): parsers on fixtures, fallback tracker, no-launcher behaviour, on / off / on lifecycle, integration guards, details window
+                GamesSelfTest.Run(chk, tmp);
+                var gc = GamesHost.BuildCfg(new List<GameInfo> { new GameInfo { Key = "steam:1", Launcher = "Steam", Id = "1", Name = "Alpha" } });
+                chk("games folder: a virtual folder (no Desktop directory, no shortcut) with a translated name and game launch entries", GamesHost.IsGames(gc) && string.IsNullOrEmpty(gc.dir) && gc.name == L.T("משחקים") && gc.apps.Count == 1 && GamesHost.IsGamePath(gc.apps[0].path) && GamesHost.KeyOf(gc.apps[0].path) == "steam:1");
+                string gfile = System.IO.Path.Combine(tmp, "g_drop.txt"); File.WriteAllText(gfile, "x");
+                chk("games folder: files can't be dropped or moved into it, and a game can't be moved into another folder",
+                    Items.AddPaths(gc, new[] { gfile }).Count == 0 && !Items.Adopt(gc, new AppCfg { name = "f", path = gfile }) && !Items.Adopt(new FolderCfg { id = "st_other" }, gc.apps[0]) && gc.apps.Count == 1);
+                chk("games folder: off by default (opt-in), online art off by default; Reset keeps the user's choice",
+                    !new Settings().gamesFolder && !new Settings().gamesOnlineArt && !Store.ParseSettings("{}").gamesFolder && Fx.ResetVisual(new Settings { gamesFolder = true, gamesOnlineArt = true }).gamesFolder && Store.ParseSettings("{\"gamesFolder\":true}").gamesFolder);
+                int gmiss = 0; var gbad = new List<string>(); var gall = new HashSet<string>(L.Keys);
+                foreach (var k in GamesHost.LangKeys) foreach (var c in L.Codes) { string v = L.In(c, k); if (string.IsNullOrEmpty(v) || (c != "he" && (v == k || !gall.Contains(k))) || (k.Contains("{0}") && !v.Contains("{0}"))) { gmiss++; gbad.Add(c + ":" + k.Substring(0, Math.Min(12, k.Length))); } }
+                chk("i18n: every Games folder string (" + GamesHost.LangKeys.Length + ") translated in all 9 languages and format-safe ({0}) (missing " + gmiss + (gbad.Count > 0 ? " " + string.Join(",", gbad.Distinct().Take(5).ToArray()) : "") + ")", gmiss == 0);
+                string gLangWas = L.Setting;
+                try
+                {
+                    var gd = new GameInfo { Key = "steam:730", Launcher = "Steam", Id = "730", Name = "Counter-Strike 2", InstallDir = tmp, SizeBytes = 35000000000L, InstalledUnix = GameScan.Unix(DateTime.UtcNow.AddDays(-40)),
+                        LauncherMinutes = 6150, LauncherLastPlayed = GameScan.Unix(DateTime.UtcNow.AddDays(-3)), LaunchUri = "steam://rungameid/730", StoreUri = "steam://store/730", VerifyUri = "steam://validate/730", UninstallUri = "steam://uninstall/730" };
+                    L.Apply("en");
+                    var gw = new GameDetailsWindow(gd); gw.WindowStartupLocation = WindowStartupLocation.Manual; gw.ShowActivated = false; gw.Left = -20000; gw.Top = 0; gw.Show(); gw.UpdateLayout(); Pump(120);
+                    var tags = gw.Actions.Select(b => b.Tag as string).ToList();
+                    chk("game details: Play + open folder / store / verify / uninstall buttons for a Steam game (" + string.Join(",", tags.ToArray()) + ")", gw.PlayButton != null && tags.SequenceEqual(new[] { "folder", "store", "verify", "uninstall" }));
+                    chk("game details: playtime and last played from Steam, shown in English (" + gw.PlaytimeText.Text + " / " + gw.LastPlayedText.Text + " / " + gw.SizeText.Text + ")", gw.PlaytimeText.Text == "103 hours" && gw.LastPlayedText.Text == "3 days ago" && gw.SizeText.Text.EndsWith("GB"));
+                    try { ShotWindow(gw, System.IO.Path.Combine(outDir, "selftest-game-details.png")); } catch { }
+                    gw.Close();
+                    L.Apply("he");
+                    var gw2 = new GameDetailsWindow(new GameInfo { Key = "epic:Fortnite", Launcher = "Epic", Id = "Fortnite", Name = "Fortnite", LaunchUri = "com.epicgames.launcher://apps/x", LibraryUri = "com.epicgames.launcher://library" });
+                    gw2.WindowStartupLocation = WindowStartupLocation.Manual; gw2.ShowActivated = false; gw2.Left = -20000; gw2.Top = 0; gw2.Show(); gw2.UpdateLayout(); Pump(80);
+                    chk("game details: Hebrew is right-to-left; an Epic game without data shows Unknown and the Epic library button", gw2.FlowDirection == FlowDirection.RightToLeft && gw2.PlaytimeText.Text == "לא ידוע" && gw2.Actions.Any(b => (b.Tag as string) == "library"));
+                    try { ShotWindow(gw2, System.IO.Path.Combine(outDir, "selftest-game-details-he.png")); } catch { }
+                    gw2.Close();
+                }
+                finally { L.Apply(gLangWas); }
+            }
+            catch (Exception ex) { log.Add("FAIL games folder " + (ex.InnerException ?? ex)); }
+            try
+            {   // ---- smooth wheel scrolling inside a folder that holds more than fits (every folder, the Games folder too)
+                FolderWindow.TestOffscreen = true;
+                try
+                {
+                    var bigCfg = new FolderCfg { id = "selftest_scroll", name = "Scroll" };
+                    for (int i = 0; i < 40; i++) bigCfg.apps.Add(new AppCfg { name = "App " + i, path = @"C:\Windows\notepad.exe" });
+                    var bw2 = new FolderWindow(bigCfg, true); bw2.Present(); bw2.UpdateLayout(); Pump(450);
+                    var sv2 = bw2.AppsScroll; bool scrollable = sv2 != null && sv2.ScrollableHeight > 0 && bw2.Scroller != null && bw2.Scroller.Scrollable;
+                    var wa = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120) { RoutedEvent = UIElement.PreviewMouseWheelEvent };
+                    if (sv2 != null) sv2.RaiseEvent(wa);
+                    double rightAfter = sv2 != null ? sv2.VerticalOffset : -1, tgt = bw2.Scroller != null ? bw2.Scroller.Target : 0;
+                    Pump(500);
+                    chk("folders scroll: 40 apps -> the folder scrolls with the mouse wheel, gliding to the next row instead of jumping (target " + tgt.ToString("0") + ", right after " + rightAfter.ToString("0") + ", end " + (sv2 != null ? sv2.VerticalOffset.ToString("0") : "-") + ")",
+                        scrollable && wa.Handled && tgt > 50 && rightAfter < tgt - 1 && Math.Abs(sv2.VerticalOffset - tgt) < 1);
+                    chk("folders scroll: a slim scroll bar shows there is more", bw2.Scroller.Bar.Opacity > 0.05 && bw2.Scroller.Bar.Height >= 30);
+                    for (int i = 0; i < 12; i++) { var w2 = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120) { RoutedEvent = UIElement.PreviewMouseWheelEvent }; sv2.RaiseEvent(w2); }
+                    Pump(700);
+                    chk("folders scroll: stops exactly at the last row", Math.Abs(sv2.VerticalOffset - sv2.ScrollableHeight) < 1);
+                    for (int i = 0; i < 12; i++) { var w3 = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, 120) { RoutedEvent = UIElement.PreviewMouseWheelEvent }; sv2.RaiseEvent(w3); }
+                    Pump(700);
+                    chk("folders scroll: back up to the first row", sv2.VerticalOffset < 1);
+                    try { ShotWindow(bw2, System.IO.Path.Combine(outDir, "selftest-folder-scroll.png")); } catch { }
+                    try { bw2.Close(); } catch { }
+                    var smallCfg = new FolderCfg { id = "selftest_scroll2", name = "Small" };
+                    for (int i = 0; i < 6; i++) smallCfg.apps.Add(new AppCfg { name = "App " + i, path = @"C:\Windows\notepad.exe" });
+                    var sw2 = new FolderWindow(smallCfg, true); sw2.Present(); sw2.UpdateLayout(); Pump(200);
+                    var wa2 = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120) { RoutedEvent = UIElement.PreviewMouseWheelEvent };
+                    sw2.AppsScroll.RaiseEvent(wa2);
+                    chk("folders scroll: a folder that fits ignores the wheel (no bar)", !sw2.Scroller.Scrollable && !wa2.Handled && sw2.Scroller.Bar.Opacity < 0.01);
+                    try { sw2.Close(); } catch { }
+                }
+                finally { FolderWindow.TestOffscreen = false; }
+                // ---- Settings: the Games category with its own switch on the category button
+                var gbf = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
+                var gmw = new ManagerWindow(true); gmw.ShowActivated = false; gmw.Left = -20000; gmw.Top = 0; gmw.Show();
+                Func<DependencyObject, string, bool> ghas = null;
+                ghas = (d, txt) => { if (d == null) return false; var tb = d as TextBlock; if (tb != null && tb.Text == txt) return true; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) if (ghas(VisualTreeHelper.GetChild(d, i), txt)) return true; return false; };
+                typeof(ManagerWindow).GetField("settingsPage", gbf).SetValue(gmw, 2);
+                typeof(ManagerWindow).GetMethod("BuildSettings", gbf, null, Type.EmptyTypes, null).Invoke(gmw, null);
+                gmw.UpdateLayout(); Pump(80);
+                var groot = gmw.Content as DependencyObject;
+                bool gOn = Store.LoadSettings().gamesFolder;
+                chk("settings: a Games category with its own on/off switch right on the category button; the page holds the switch" + (gOn ? " + details window / add game" : " + the 'off = no data' note"),
+                    gmw.GamesNavToggle != null && ghas(groot, L.T("תיקיית המשחקים האוטומטית")) && ghas(groot, L.T("תיקיית משחקים אוטומטית")) && ghas(groot, L.T("תיקיית המשחקים: הפעלה, חלון פרטים, הוספה והסתרה של משחקים"))
+                    && (gOn ? ghas(groot, L.T("חלון פרטי משחק")) : ghas(groot, L.T("כשהתיקייה כבויה, DeskPods לא סורק משחקים ולא שומר עליהם שום מידע."))));
+                typeof(ManagerWindow).GetField("settingsPage", gbf).SetValue(gmw, 0);
+                typeof(ManagerWindow).GetMethod("BuildSettings", gbf, null, Type.EmptyTypes, null).Invoke(gmw, null);
+                gmw.UpdateLayout();
+                chk("settings: the Games switch moved out of the General page into its own category", !ghas(gmw.Content as DependencyObject, L.T("הורד תמונות משחקים חסרות")) && gmw.GamesNavToggle != null);
+                try { gmw.Close(); } catch { }
+                chk("games off asks first (offscreen test: auto-yes) and a click on a game respects 'no details window'", GamesHost.ConfirmOff(null) && !new Settings().gamesNoDetails && Fx.ResetVisual(new Settings { gamesNoDetails = true }).gamesNoDetails);
+                // ---- folder tiles: every game gets an icon (exe icon / launcher icon / initial)
+                string tdir = System.IO.Path.Combine(tmp, "dp_tiles", "tiles");
+                var tg1 = new GameInfo { Key = "manual:t1", Launcher = "Manual", Name = "Notepad Game", Exe = @"C:\Windows\notepad.exe" };
+                string t1 = GamesHost.MakeTile(tg1, tdir); string k1 = GamesHost.TileKind;
+                var tg2 = new GameInfo { Key = "manual:t2", Launcher = "Manual", Name = "Zeta" };
+                string t2 = GamesHost.MakeTile(tg2, tdir); string k2 = GamesHost.TileKind;
+                chk("games icons: no cover art -> the game's own exe icon; nothing at all -> a letter tile (" + k1 + ", " + k2 + ")", t1 != null && File.Exists(t1) && k1 == "icon" && t2 != null && File.Exists(t2) && k2 == "letter");
+                var ex1 = GamesHost.ExtractIcon(@"C:\Windows\notepad.exe", 256);
+                chk("games icons: big icon extraction from an exe works off the UI thread too", ex1 != null && ex1.Width >= 48); if (ex1 != null) ex1.Dispose();
+            }
+            catch (Exception ex) { log.Add("FAIL games v2 / folder scroll " + (ex.InnerException ?? ex)); }
+            try
+            {   // ---- the scroll range ends exactly at the last row of icons (many / few items, partial last rows); a folder that fits doesn't scroll
+                FolderWindow.TestOffscreen = true;
+                try
+                {
+                    var bad = new List<string>();
+                    foreach (var cnt in new[] { 1, 5, 9, 12, 16, 17, 18, 21, 34, 40, 61 })
+                    {
+                        var fc = new FolderCfg { id = "selftest_rng" + cnt, name = "R" + cnt };
+                        for (int i = 0; i < cnt; i++) fc.apps.Add(new AppCfg { name = "App " + i, path = @"C:\Windows\notepad.exe" });
+                        var fw = new FolderWindow(fc, true); fw.Present(); fw.UpdateLayout(); Pump(150);
+                        var sv3 = fw.AppsScroll; var gr3 = sv3.Content as Grid;
+                        int cols = gr3.ColumnDefinitions.Count, rowsNeed = (cnt + cols - 1) / cols; double cellH = gr3.RowDefinitions[0].Height.Value;
+                        double wantScroll = Math.Max(0, rowsNeed - 4) * cellH;
+                        bool rowsOk = gr3.RowDefinitions.Count == rowsNeed && Math.Abs(sv3.ScrollableHeight - wantScroll) < 1 && (rowsNeed > 4 || sv3.ScrollableHeight < 0.5);
+                        for (int i = 0; i < 30; i++) fw.Scroller.Wheel(-120);
+                        Pump(900);
+                        double bottom = gr3.TransformToAncestor(sv3).Transform(new Point(0, gr3.ActualHeight)).Y;
+                        bool endOk = rowsNeed <= 4 ? sv3.VerticalOffset < 0.5 : (Math.Abs(bottom - sv3.ViewportHeight) < 1.5 && Math.Abs(sv3.VerticalOffset - sv3.ScrollableHeight) < 1);
+                        fw.Scroller.ScrollBy(100000); Pump(400);
+                        bool clampOk = sv3.VerticalOffset <= sv3.ScrollableHeight + 0.5 && fw.Scroller.Target <= sv3.ScrollableHeight + 0.5;
+                        if (!rowsOk || !endOk || !clampOk) bad.Add(cnt + ":" + (rowsOk ? "" : "rows") + (endOk ? "" : "end(" + bottom.ToString("0") + "/" + sv3.ViewportHeight.ToString("0") + ")") + (clampOk ? "" : "clamp"));
+                        try { fw.Close(); } catch { }
+                    }
+                    chk("folders scroll: the range ends exactly at the last row of icons (1..61 items, partial last rows), never past it or before it; folders that fit don't scroll" + (bad.Count > 0 ? " (" + string.Join(" ", bad.ToArray()) + ")" : ""), bad.Count == 0);
+                    var tfc = new FolderCfg { id = "selftest_type", name = "Type" }; foreach (var nm in new[] { "Alpha", "Beta", "Gamma" }) tfc.apps.Add(new AppCfg { name = nm, path = @"C:\Windows\notepad.exe" });
+                    var tfw = new FolderWindow(tfc, true); tfw.Present(); Pump(80);
+                    bool fwd = FolderWindow.Visible == tfw && tfw.ForwardText("b");
+                    chk("folder search: the very first letter typed while the desktop / folder icon still had the keyboard reaches the open folder's search", fwd && tfw.SearchQuery == "b" && tfw.VisibleApps.Count == 1 && tfw.VisibleApps[0].name == "Beta");
+                    try { tfw.Close(); } catch { }
+                }
+                finally { FolderWindow.TestOffscreen = false; }
+            }
+            catch (Exception ex) { log.Add("FAIL folder scroll range / typing " + (ex.InnerException ?? ex)); }
+
+
 
             File.WriteAllText(System.IO.Path.Combine(outDir, "selftest.txt"), string.Join("\r\n", log));
                 Environment.Exit(0);

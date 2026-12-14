@@ -5,7 +5,7 @@
 <h1 align="center">DeskPods</h1>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-v0.9.5--beta-orange">
+  <img alt="version" src="https://img.shields.io/badge/version-v0.10.0--beta-orange">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2011-0A84FF">
   <img alt="license" src="https://img.shields.io/badge/license-GPL--3.0-blue">
   <a href="https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml"><img alt="build" src="https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml/badge.svg"></a>
@@ -21,7 +21,7 @@
 
 <p align="center"><b>Featherweight:</b> ~0% CPU while idle · ~35 MB of RAM · one small native <code>.exe</code> (no Electron, no hidden browser)</p>
 
-> **Beta:** DeskPods `v0.9.5-beta` is feature-complete but young. It never deletes your files, and one click restores your normal Windows desktop (see [Clean uninstall & emergency restore](#clean-uninstall--emergency-restore)).
+> **Beta:** DeskPods `v0.10.0-beta` is feature-complete but young. It never deletes your files, and one click restores your normal Windows desktop (see [Clean uninstall & emergency restore](#clean-uninstall--emergency-restore)).
 
 > ⚠️ **Heads up:** Windows Defender or SmartScreen may warn about DeskPods because the installer isn't code-signed yet. This is a false positive. It has been reported to Microsoft, and code signing through SignPath Foundation is in progress. Signed builds are coming soon.
 
@@ -45,6 +45,12 @@ If you run into any bugs or have ideas for new features, I'd love to hear them �
 
 ## Key features
 
+- **Games folder (new, optional)** – turn it on in the welcome screen or in *Settings → Games* and DeskPods gathers your installed games (Steam, Epic, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, Xbox and more) into one folder. Click a game for a details window with its picture, play time and a Play button, and sort by **name** or **recently played**.
+- **Game Mode (new)** – while a game is running, DeskPods goes quiet: your icons and folders stay on the desktop, but in a lite look with no blur, glow or animations, and background work pauses until you stop playing. Turn it on or off in *Settings → Games*; an optional **Hide icons while a game is full screen** setting hides them completely instead.
+- **All folders view (new)** – see every folder on one page, select several and edit, rename (with automatic numbering) or arrange them in one go. The *My folders* sections in Settings can be collapsed.
+- **Smoother everything (new)** – smooth scrolling, the refresh-rate setting now drives every animation, and the blue drop square follows the mouse on every frame (even at 144 Hz and above).
+- **Safer folder delete (new)** – deleting a folder gives your real files back on the desktop, right where the folder was, and sends only its shortcuts to the Recycle Bin. A new folder shows up instantly.
+- **Recycle Bin (new)** – open it from the desktop menu or pin it as a tile. DeskPods never empties it for you.
 - **Barely uses your PC** – measured on a real Windows 11 desktop (16 threads, two monitors, 8 folders): the idle desktop process sits at **~0% CPU (0.02%)** and **~35 MB of RAM** (working set), and the small watchdog next to it uses about **1.4 MB**. See [Resource usage](#resource-usage).
 - **Fast cold start** – your folders appear on the desktop right away; their popup windows, the Desktop scan and the sync warm up quietly in the background, and .NET multi-core JIT (a tiny `deskpods-startup.profile` file next to `DeskPods.exe`) compiles the startup code in parallel from the second start on.
 - **Instant folder open & close** – the backdrop is captured in the background the moment you press a folder, so the animation starts ~10 ms after the click (open ~170 ms, close ~120 ms), with no live full-screen blur.
@@ -61,7 +67,7 @@ If you run into any bugs or have ideas for new features, I'd love to hear them �
 - **Zero external dependencies** – a single `.exe` built on the .NET Framework that already ships with Windows. No installer, no runtime to download.
 - **Drag out exactly where you drop** – drag an app out of a folder and it lands right under the mouse, on any monitor. Drop it on another folder and it moves straight into that folder.
 - **"Update succeeded" notice + What's new** – after an update DeskPods opens as usual and shows a small notice in your accent color, with an **Info** button (what's new, plus a button to this GitHub page) and a **Welcome** button that reopens the setup screen. The same welcome screen is also one click away at the very bottom of *Settings* (**Open welcome screen**), and anything you change there (language, accent color, automatic updates) shows up in *Settings* right away.
-- **Offline by default – zero telemetry, no accounts** – DeskPods never connects to the internet unless you click **Check for updates** in *Settings* or turn on **Automatic updates** (off by default; the first-run welcome screen asks). Even then it only contacts `api.github.com/repos/MatanBoo/DeskPods/releases` and GitHub's release downloads, and nothing about you or your PC is sent.
+- **Offline by default – zero telemetry, no accounts** – DeskPods never connects to the internet unless you click **Check for updates** in *Settings* or turn on **Automatic updates** (off by default; the first-run welcome screen asks). Even then it only contacts `api.github.com/repos/MatanBoo/DeskPods/releases` and GitHub's release downloads, and nothing about you or your PC is sent. (The Games folder's optional *Download missing game pictures* setting, also off by default, can fetch a missing Steam game picture from Steam's public image server.)
 
 ## Resource usage
 
@@ -75,6 +81,12 @@ DeskPods is built to stay out of your way. These are real numbers read with `Get
 Why so light? DeskPods is a native .NET Framework 4.8 app (WPF + WinForms/GDI+) that already ships with Windows: no Electron, no Chromium, no bundled runtime and no background services. When nothing moves, nothing redraws – animations only run while you hover, drag or open a folder.
 
 Faster at every start: DeskPods shows your folders first and loads everything else after, in the background. .NET reuses the same startup recipe on the next start through the standard .NET multi-core JIT profile (`deskpods-startup.profile`, a few KB, stored next to the app; deleting it is harmless).
+
+## Changelog
+
+- **v0.10.0-beta** – Games folder with a details window and sorting, Game Mode (lite, no-effects icons while you play), optional *Hide icons while a game is full screen*, All folders view with bulk edit, rename numbering and arrange, collapsible *My folders* sections, smooth scrolling, refresh rate for all animations, a smoother drag square, instant new folders, safer folder delete (files back on the desktop, shortcuts to the Recycle Bin), Recycle Bin menu item and tile, lower idle RAM, and a fix for the settings page jumping back to the top.
+- **v0.9.5-beta** – type-to-search inside a folder, Smart Sort, custom folder colors and symbols, settings export/import, smooth mixed-refresh-rate animations, one-click installer with Repair and Complete Uninstall.
+- Older versions: see [Releases](https://github.com/MatanBoo/DeskPods/releases).
 
 ## Requirements
 
@@ -94,7 +106,7 @@ The installer is a single file with `DeskPods.exe` inside (checked against its S
 
 ### Option 2 – Portable ZIP
 
-1. Download `DeskPods-v0.9.5-beta.zip` from the [Releases](../../releases) page and extract it to **any writable folder** (for example `Documents\DeskPods`).
+1. Download `DeskPods-v0.10.0-beta.zip` from the [Releases](../../releases) page and extract it to **any writable folder** (for example `Documents\DeskPods`).
 2. Run `DeskPods.exe`. On the first start a short welcome screen explains DeskPods and lets you pick the language, your accent color, and whether DeskPods may check GitHub for updates (off by default).
 3. Create your first folder, then turn on **Desktop / Host Mode** in *Settings* so your folders appear on the desktop.
 
@@ -121,8 +133,8 @@ DeskPods is open source so you don't have to trust a binary – you can read eve
 - **Code signing is on the way:** DeskPods has applied for free open-source code signing through [SignPath Foundation](https://signpath.org/). Once approved, every release will be signed by GitHub Actions straight from this public repository. See the [Code signing policy](CODE_SIGNING_POLICY.md).
 - **Check that your download is genuine:** every release and every [GitHub Actions build](https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml) comes with `SHA256SUMS.txt`. Run `Get-FileHash .\DeskPods-Setup.exe -Algorithm SHA256` in PowerShell and compare the result with that file. With the [GitHub CLI](https://cli.github.com/), `gh attestation verify DeskPods-Setup.exe --repo MatanBoo/DeskPods` shows the workflow run and commit that built it.
 - **Why does it use low-level mouse and keyboard hooks?** Windows has no API for "select several desktop icons with a rubber band that spans two monitors" or "right-click the empty desktop". DeskPods installs a low-level mouse hook to see clicks and drags on the *desktop only*, and a keyboard hook that reacts **only** to `Esc` and `Delete`, and only while a desktop selection exists. Nothing is logged, recorded or stored. The code is in [`src/DeskMouse.cs`](src/DeskMouse.cs).
-- **Does it go online?** Offline by default – only [`src/Updater.cs`](src/Updater.cs) uses `System.Net`, and only when you click **Check for updates** or turn on **Automatic updates** (off by default). It talks only to GitHub Releases of this repo and sends nothing about you or your PC (search the source for `System.Net` to confirm).
-- **Build it yourself and compare:** the whole app is 14 C# files in [`src/`](src). Run `build.ps1` (below) and audit anything you like.
+- **Does it go online?** Offline by default – only [`src/Updater.cs`](src/Updater.cs) uses `System.Net`, and only when you click **Check for updates** or turn on **Automatic updates** (off by default). It talks only to GitHub Releases of this repo and sends nothing about you or your PC. The one other optional exception is the Games folder setting **Download missing game pictures** (off by default): when a Steam game has no picture on your PC, [`src/GamesUi.cs`](src/GamesUi.cs) fetches it once from Steam's public image server (only the game's public app ID is in the address). Search the source for `System.Net` to confirm.
+- **Build it yourself and compare:** the whole app is 24 C# files in [`src/`](src). Run `build.ps1` (below) and audit anything you like.
 
 ## Build from source
 

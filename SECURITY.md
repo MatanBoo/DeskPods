@@ -13,7 +13,10 @@ DeskPods is a young beta. Security fixes are released as a new beta on the [Rele
 
 DeskPods has no telemetry, no analytics and no account. By default it never connects to the internet.
 
-The only network code is the optional update check in [`src/Updater.cs`](src/Updater.cs). It runs only when you:
+There are only two pieces of network code, and both are off by default:
+
+1. The optional **Games folder** setting *Download missing game pictures* in [`src/GamesUi.cs`](src/GamesUi.cs). When it is on and a Steam game has no picture on your PC, DeskPods downloads that picture once over HTTPS from Steam's public image server (`cdn.akamai.steamstatic.com`). The address contains only the game's public Steam app ID.
+2. The optional update check in [`src/Updater.cs`](src/Updater.cs). It runs only when you:
 
 - click **Check for updates** in *Settings*, or
 - turn on **Automatic updates** (off by default; the first-run welcome screen asks). Then DeskPods checks at most once every 12 hours.

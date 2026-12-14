@@ -628,6 +628,7 @@ static class ShellOps
 
 static class DeskItems
 {
+    public static bool ForceRecycle;   // Settings: the Recycle Bin tile on DeskPods' desktop even when Windows' own desktop-icon setting hides it
     static readonly string[] SpecialIds = { "{645FF040-5081-101B-9F08-00AA002F954E}", "{20D04FE0-3AEA-1069-A2D8-08002B30309D}", "{59031a47-3f72-44a7-89c5-5595fe6b30ee}", "{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}", "{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}" };
     public static List<DeskItem> Enumerate()
     {
@@ -671,6 +672,11 @@ static class DeskItems
             }
         }
         catch { }
+        if (ForceRecycle && !res.Any(x => x.Special && string.Equals(x.Path, RecycleBin.Clsid, StringComparison.OrdinalIgnoreCase)))
+        {
+            string parse = RecycleBin.Parse;
+            res.Add(new DeskItem { Key = parse.ToLowerInvariant(), Path = RecycleBin.Clsid, Parse = parse, Special = true, Dir = true, Name = ShellOps.DisplayName(parse, true) });
+        }
         return res;
     }
 }

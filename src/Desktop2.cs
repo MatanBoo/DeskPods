@@ -86,7 +86,7 @@ class DeskWidget : Window
         };
         MouseEnter += (s, e) => { if (!dragging && !dh.Banding) Hov(true); };
         MouseLeave += (s, e) => { down = false; Hov(false); };
-        MouseLeftButtonDown += (s, e) => { down = true; Native.GetCursorPos(out sp); To(sc, 0.92, 60); };
+        MouseLeftButtonDown += (s, e) => { down = true; Native.GetCursorPos(out sp); To(sc, 0.92, 60); DesktopSurface.Warm(); };
         MouseMove += (s, e) =>
         {
             if (!down || e.LeftButton != MouseButtonState.Pressed) return;
@@ -178,8 +178,9 @@ class DeskWidget : Window
         GiveFeedbackEventHandler gf = (s2, e2) => { if (!ghost.Shown) return; ghost.SetEffect(e2.Effects); e2.UseDefaultCursors = false; Mouse.SetCursor(Cursors.None); e2.Handled = true; };
         GiveFeedback += gf; ghost.Begin();
         DesktopSurface.Catch(true);
+        DeskDropPreview.Begin(grpF, group, "icon drag", false);
         try { DragDrop.DoDragDrop(this, d, sc2.Count == 0 ? DragDropEffects.Move : (DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link)); }
-        finally { DesktopSurface.Catch(false); GiveFeedback -= gf; ghost.End(); }
+        finally { DeskDropPreview.End(true); DesktopSurface.Catch(false); GiveFeedback -= gf; ghost.End(); }
         dragging = false; foreach (var g in group) { try { g.Opacity = 1; } catch { } } foreach (var f in grpF) { try { f.SetGroupOpacity(1); } catch { } }
         dh.DragFinished();
     }
@@ -238,9 +239,25 @@ class DesktopSurface : Window
         {
             var s = Current; if (s == null) return;
             var h = new WindowInteropHelper(s).Handle; if (h == IntPtr.Zero) return;
+            if (on && s.parked) { s.parked = false; s.Fit(); }      // full size only while our own drag runs
+            else if (!on && !s.parked) { s.parked = true; s.Fit(); }   // otherwise 1x1: no full-screen buffers kept in memory
             int ex = Native.GetWindowLong(h, -20);
             int nx = on ? (ex & ~0x20) : (ex | 0x20);
             if (nx != ex) Native.SetWindowLong(h, -20, nx);
+        }
+        catch { }
+    }
+    // mouse pressed on an icon / app / folder: grow to full size now (still click-through), so the one big first render happens before
+    // the drag starts instead of on its first frames; parked again shortly after when no drag took it
+    public static void Warm()
+    {
+        try
+        {
+            var s = Current; if (s == null || !s.parked) return;
+            s.parked = false; s.Fit();
+            var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            t.Tick += (o, e) => { if (Catching) return; t.Stop(); try { if (!s.parked) { s.parked = true; s.Fit(); } } catch { } };
+            t.Start();
         }
         catch { }
     }
@@ -248,15 +265,18 @@ class DesktopSurface : Window
     [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
     public DesktopSurface(DeskHost dh)
     {
+        PreviewTextInput += (s, e) => { var fw = FolderWindow.Visible; if (fw != null && fw.ForwardText(e.Text)) e.Handled = true; };
         this.dh = dh;
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; ShowActivated = false; Topmost = false; AllowDrop = true;
         AllowsTransparency = true; Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)); WindowStartupLocation = WindowStartupLocation.Manual;
-        Left = SystemParameters.VirtualScreenLeft; Top = SystemParameters.VirtualScreenTop; Width = SystemParameters.VirtualScreenWidth; Height = SystemParameters.VirtualScreenHeight;
+        Left = SystemParameters.VirtualScreenLeft; Top = SystemParameters.VirtualScreenTop; Width = 1; Height = 1;   // parked until a drag needs it (see Catch)
         SourceInitialized += (s, e) =>
         {
             var h = new WindowInteropHelper(this).Handle;
             int ex = Native.GetWindowLong(h, -20); Native.SetWindowLong(h, -20, ex | 0x20 | 0x80 | 0x08000000);   // TRANSPARENT | TOOLWINDOW | NOACTIVATE: the bare desktop stays Explorer's own (clicks, selection, focus); see Catch()
             Current = this;
+            // RAM: an invisible, click-through window needs no GPU surfaces; software rendering keeps a single small buffer
+            try { var src = HwndSource.FromHwnd(h); if (src != null && src.CompositionTarget != null) src.CompositionTarget.RenderMode = RenderMode.SoftwareOnly; } catch { }
             ZGuard.Attach(this); Fit();
             HwndSource.FromHwnd(h).AddHook((IntPtr hh, int msg, IntPtr wp, IntPtr lp, ref bool hd) => { if (msg == 0x47 && !fitting && !Fits()) dh.Refit(); return IntPtr.Zero; });
         };
@@ -267,9 +287,11 @@ class DesktopSurface : Window
     }
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
     // exact fit to the whole virtual screen (all monitors) in physical pixels; re-run on every display change
-    bool fitting;
+    bool fitting; public bool parked = true;
+    public bool Parked { get { return parked; } }
     public bool Fits()
     {
+        if (parked) return true;
         RECTW r; var h = new WindowInteropHelper(this).Handle; if (h == IntPtr.Zero || !GetWindowRect(h, out r)) return true;
         return r.l == GetSystemMetrics(76) && r.t == GetSystemMetrics(77) && r.r - r.l == GetSystemMetrics(78) && r.b - r.t == GetSystemMetrics(79);
     }
@@ -282,6 +304,7 @@ class DesktopSurface : Window
     void FitCore()
     {
         int x = GetSystemMetrics(76), y = GetSystemMetrics(77), w = GetSystemMetrics(78), hh = GetSystemMetrics(79); double s = Glass.Dpi();
+        if (parked) { w = 1; hh = 1; }
         Left = x / s; Top = y / s; Width = w / s; Height = hh / s;
         var h = new WindowInteropHelper(this).Handle;
         if (h != IntPtr.Zero) Native.SetWindowPos(h, IntPtr.Zero, x, y, w, hh, 0x4 | 0x10 | 0x200);
@@ -290,7 +313,7 @@ class DesktopSurface : Window
     static POINTL Cur() { Native.POINT p; Native.GetCursorPos(out p); return new POINTL { x = p.x, y = p.y }; }
     void OnOver(object s, DragEventArgs e)
     {
-        e.Handled = true;
+        e.Handled = true; DeskDropPreview.LastOverDesk = Stopwatch.GetTimestamp();
         if (e.Data.GetDataPresent("DeskPodsDeskItem")) { e.Effects = DragDropEffects.Move; return; }
         var com = e.Data as ComIDataObject; int eff = 0;
         if (com != null)
@@ -320,7 +343,73 @@ class DesktopSurface : Window
     }
 }
 
-// grid-cell landing preview shown while a folder widget is dragged
+// ---------------------------------------------------------------- the blue landing frame for EVERY drag on the desktop (icons, apps dragged out of a folder, folders)
+// Driven by the compositor clock: every rendered frame (144 per second on a 144 Hz screen) it reads the cursor, picks the cell from the
+// snapshot taken at drag start and moves the frame with one native window move. No throttling, no debounce, no WPF layout.
+static class DeskDropPreview
+{
+    public static long LastOverDesk;   // last DragOver on the bare desktop (an OLE drag over another target hides the frame)
+    static SnapPreview win; static IntPtr hwnd; static DragSnap snap; static bool always, hidden, vis; static Func<Native.POINT> cursor; static string what;
+    static double dpi, cw, ch; static Action mover;
+    static readonly List<double> gaps = new List<double>(); static long lastTs; static int moves; static readonly object gl = new object();
+    public static bool Active { get { return win != null; } }
+    public static void Begin(IEnumerable<Widget> skipW, IEnumerable<DeskWidget> skipD, string label, bool alwaysShow, Func<Native.POINT> cur = null, bool hide = false)
+    {
+        End(false);
+        try
+        {
+            var dh = DeskHost.Instance; if (dh == null || !dh.Active || (!dh.Host.Settings.snapPreview && cur == null)) return;
+            if (GameMode.Lite && cur == null) return;   // Game Mode lite: no landing frame (the drop still snaps to the grid)
+            var m = Metrics.M; cw = m.CellW; ch = m.CellH; dpi = Glass.Dpi();
+            var pick = dh.SnapPickerFor(skipW, skipD);   // grid + occupied cells: one snapshot at drag start, read-only afterwards
+            snap = new DragSnap((x, y) => { var p = pick(new Rect(x, y, cw, ch)); return new[] { p.X, p.Y }; });
+            win = new SnapPreview(Gfx.Parse(dh.Host.Settings.accent)); win.Width = cw; win.Height = ch; win.Left = -20000;
+            always = alwaysShow; hidden = hide; cursor = cur; what = label; lock (gl) { gaps.Clear(); lastTs = 0; moves = 0; } vis = false;
+            if (hide) win.Opacity = 0;
+            win.Show(); hwnd = new WindowInteropHelper(win).Handle;
+            var myWin = win; mover = () => Frame(myWin); VsyncPump.Add(mover);
+        }
+        catch (Exception ex) { Crash.Log("DeskDropPreview", ex); End(false); }
+    }
+    // runs on the vsync pump thread, once per displayed frame
+    static void Frame(SnapPreview mine)
+    {
+        if (mine != win || snap == null) return;
+        long now = Stopwatch.GetTimestamp();
+        lock (gl) { if (lastTs != 0) gaps.Add((now - lastTs) * 1000.0 / Stopwatch.Frequency); lastTs = now; }
+        Native.POINT p; var c = cursor; if (c != null) p = c(); else Native.GetCursorPos(out p);
+        bool show = always || (now - LastOverDesk) * 1000.0 / Stopwatch.Frequency < 250;
+        double[] t; bool moved = snap.Update(p.x / dpi - cw / 2, p.y / dpi - ch / 2, out t);
+        if (moved) lock (gl) moves++;
+        if (t == null) return;
+        if (show != vis || moved)
+        {
+            vis = show;
+            if (show) VsyncPump.SetWindowPos(hwnd, IntPtr.Zero, (int)Math.Round(t[0] * dpi), (int)Math.Round(t[1] * dpi), 0, 0, VsyncPump.MoveFlags);
+            else VsyncPump.SetWindowPos(hwnd, IntPtr.Zero, -30000, -30000, 0, 0, VsyncPump.MoveFlags);
+        }
+    }
+    public static string Stats()
+    {
+        lock (gl)
+        {
+            if (gaps.Count < 3) return what + ": frames=" + gaps.Count;
+            var o = gaps.OrderBy(x => x).ToList(); double med = o[o.Count / 2], p95 = o[Math.Min(o.Count - 1, (int)(o.Count * 0.95))];
+            return string.Format("{0}: frame updates={1} median={2:0.0}ms (~{3:0}/s) p95={4:0.0}ms max={5:0.0}ms cell moves={6} (moved on the same refresh the cursor enters a new cell)", what, gaps.Count, med, 1000 / med, p95, o[o.Count - 1], moves);
+        }
+    }
+    public static void End(bool log)
+    {
+        if (mover != null) { VsyncPump.Remove(mover); mover = null; }
+        if (win == null) return;
+        int n; lock (gl) n = gaps.Count;
+        if (log && n > 10) MemProbe.Note(Stats());
+        var w = win; win = null; snap = null; cursor = null; hwnd = IntPtr.Zero;
+        try { w.Close(); } catch { }
+    }
+}
+
+// grid-cell landing frame window
 class SnapPreview : Window
 {
     public SnapPreview(Color acc)
@@ -331,6 +420,13 @@ class SnapPreview : Window
         SourceInitialized += (s, e) => { var h = new WindowInteropHelper(this).Handle; Native.SetWindowLong(h, -20, Native.GetWindowLong(h, -20) | 0x20 | 0x80 | 0x08000000); };
     }
     public void SetRect(double l, double t, double w, double h) { Width = w; Height = h; Left = l; Top = t; }
+    // drag path: move only (the size never changes during a drag), straight through SetWindowPos so the frame is where the folder is on this very frame
+    public void MoveFast(double l, double t)
+    {
+        var h = new WindowInteropHelper(this).Handle; if (h == IntPtr.Zero) { Left = l; Top = t; return; }
+        double s = Glass.Dpi();
+        Native.SetWindowPos(h, IntPtr.Zero, (int)Math.Round(l * s), (int)Math.Round(t * s), 0, 0, 0x1 | 0x4 | 0x10 | 0x200);
+    }
 }
 
 // ---------------------------------------------------------------- rubber-band rectangle: a small click-through glass window that is only shown while a band is drawn
@@ -503,8 +599,20 @@ class DeskHost
     // something (Windows, a monitor waking/sleeping, a display change) moved our desktop layer: re-fit everything soon
     public void Refit() { if (dispF != null) { dispF.Stop(); dispF.Start(); } }
     [DllImport("user32.dll")] static extern IntPtr RegisterPowerSettingNotification(IntPtr h, ref Guid g, int f);
+    // the Recycle Bin tile shows the live empty / full icon (a cheap read-only check every 15 s; resting in Game Mode)
+    DispatcherTimer binT; long binLast = -2;
+    void BinTick()
+    {
+        if (!Active || GameMode.Active) return;
+        DeskWidget w; if (!items.TryGetValue(RecycleBin.Parse.ToLowerInvariant(), out w)) return;
+        long n = RecycleBin.Count(); bool full = n > 0, wasFull = binLast > 0;
+        if (binLast != -2 && full == wasFull) { binLast = n; return; }
+        binLast = n; try { w.LoadIcon(); } catch { }
+    }
     public void Init()
     {
+        DeskItems.ForceRecycle = Host.Settings.recycleTile;
+        binT = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(15) }; binT.Tick += (s0, e0) => BinTick(); binT.Start();
         RememberPos = (rp, x, y) => { try { saved[rp.ToLowerInvariant()] = new[] { x, y }; SaveSaved(); } catch { } };
         Metrics.Refresh(Host.Settings); ApplyStatic(); lastSize = Host.Settings.widgetSize; lastCustom = Host.Settings.widgetCustom;
         var d = Host.App.Dispatcher;
@@ -666,13 +774,80 @@ class DeskHost
             foreach (var mv in movs.OrderBy(x => x.Fresh ? 1 : 0))
             {
                 // an item whose saved spot is on a monitor that is gone right now (asleep/unplugged) is parked temporarily; its saved spot is kept so it returns with the monitor
+                // the saved spot is the user's: exact when free (no re-snapping = no drift), otherwise shown nearby for now WITHOUT overwriting it
                 Rect o = mv.Get(); bool lost = !mv.Fresh && g.MonitorStrict(o) < 0;
-                Point p = mv.Fresh ? g.FirstFree(occ) : g.Pick(o, occ);
-                if (lost) mv.Temp(p); else mv.Set(p); occ.Add(new Rect(p.X, p.Y, m.CellW, m.CellH));
+                bool free = !mv.Fresh && LayoutRestore.Free(o.Left, o.Top, m.CellW, m.CellH, occ.Select(r => new[] { r.Left, r.Top, r.Width, r.Height }));
+                var dec = LayoutRestore.Decide(mv.Fresh, lost, free);
+                Point p = dec == LayoutRestore.Decision.NewSpot ? g.FirstFree(occ) : dec == LayoutRestore.Decision.Exact ? new Point(o.Left, o.Top) : g.Pick(o, occ);
+                if (LayoutRestore.Persist(dec)) mv.Set(p); else mv.Temp(p); occ.Add(new Rect(p.X, p.Y, m.CellW, m.CellH));
             }
             SaveSaved();
         }
         catch { }
+    }
+    // a folder is deleted: its items (just moved back to the Desktop) land as one tidy block where the folder was, snapped to the desktop
+    // grid, nearest free cells, in the folder's order, never on another icon or DeskPods folder. Takeover: DeskPods' own desktop places
+    // them from these saved spots; otherwise Explorer's view is told each spot (IFolderView::SelectAndPositionItems). Files are only moved.
+    public void PlaceRestored(FolderCfg f, List<string> paths)
+    {
+        if (f == null || paths == null || paths.Count == 0) return;
+        try
+        {
+            ReadLv(); var g = Grid(); var m = Metrics.M; var occ = Occupied(); Widget fw = null;
+            foreach (var o in Host.Widgets) { if (o.Cfg.id == f.id) { fw = o; continue; } occ.Add(new Rect(o.curL, o.curT, m.CellW, m.CellH)); }
+            foreach (var d in items.Values) if (d.HasPos) occ.Add(new Rect(d.CurL, d.CurT, m.CellW, m.CellH));
+            double ox = fw != null ? fw.curL : f.px, oy = fw != null ? fw.curT : f.py;
+            var home = new Rect(ox, oy, m.CellW, m.CellH); int mi = g.MonitorOf(home); Rect wa = mi >= 0 && mi < g.Work.Count ? g.Work[mi] : new Rect(ox, oy, 1e6, 1e6);
+            var want = RestorePlan.Wanted(paths.Count, ox, oy, m.CellW, m.CellH, wa.Left, wa.Top, wa.Right, wa.Bottom);
+            double s = Glass.Dpi();
+            for (int i = 0; i < paths.Count; i++)
+            {
+                var p = g.Pick(new Rect(want[i][0], want[i][1], m.CellW, m.CellH), occ);
+                occ.Add(new Rect(p.X, p.Y, m.CellW, m.CellH));
+                if (Active) saved[paths[i].ToLowerInvariant()] = new[] { p.X, p.Y };
+                else DropPlace.At(paths[i], new Native.POINT { x = (int)Math.Round(p.X + m.CellW / 2), y = (int)Math.Round(p.Y + m.CellH / 4) });
+            }
+            if (Active) SaveSaved();
+        }
+        catch (Exception ex) { Crash.Log("PlaceRestored", ex); }
+    }
+    // v0.10 "All folders": arrange the folder icons on the desktop in the given order (first free grid cells, saved like a drag, so they stay),
+    // or only align them (each to its nearest free grid cell). Desktop icons are never moved.
+    public void ArrangeFolders(List<string> ids, bool alignOnly)
+    {
+        try
+        {
+            ReadLv(); var g = Grid(); var m = Metrics.M; var occ = Occupied();
+            foreach (var d in items.Values) if (d.HasPos) occ.Add(new Rect(d.CurL, d.CurT, m.CellW, m.CellH));
+            var ws = Host.Widgets.ToList();
+            var ordered = ids != null ? ids.Select(id => ws.FirstOrDefault(w => w.Cfg.id == id)).Where(w => w != null).ToList() : new List<Widget>();
+            foreach (var w in ws) if (!ordered.Contains(w)) ordered.Add(w);
+            foreach (var w in ordered)
+            {
+                Point p = alignOnly ? g.Pick(new Rect(w.curL, w.curT, m.CellW, m.CellH), occ) : g.FirstFree(occ);
+                occ.Add(new Rect(p.X, p.Y, m.CellW, m.CellH));
+                w.SmoothTo(p.X, p.Y);
+                w.Cfg.hasPos = true; w.Cfg.px = p.X; w.Cfg.py = p.Y; try { Store.SaveJson(w.Cfg); } catch { }
+            }
+            PlaceAll();
+        }
+        catch (Exception ex) { Crash.Log("ArrangeFolders", ex); }
+    }
+    // drag start: one snapshot of the grid and of every other item's cell; the returned picker is cheap enough for every mouse move
+    public Func<Rect, Point> SnapPickerFor(IEnumerable<Widget> skipW, IEnumerable<DeskWidget> skipD)
+    {
+        var sw = new HashSet<Widget>(skipW ?? new Widget[0]); var sd = new HashSet<DeskWidget>(skipD ?? new DeskWidget[0]);
+        var g = Grid(); var m = Metrics.M; var occ = Occupied();
+        foreach (var o in Host.Widgets) if (!sw.Contains(o)) occ.Add(new Rect(o.curL, o.curT, m.CellW, m.CellH));
+        foreach (var d in items.Values) if (!sd.Contains(d) && d.HasPos) occ.Add(new Rect(d.CurL, d.CurT, m.CellW, m.CellH));
+        return want => g.Pick(want, occ);
+    }
+    public Func<Rect, Point> SnapPicker(Widget w)
+    {
+        var g = Grid(); var m = Metrics.M; var occ = Occupied();
+        foreach (var o in Host.Widgets) if (o != w) occ.Add(new Rect(o.curL, o.curT, m.CellW, m.CellH));
+        foreach (var d in items.Values) occ.Add(new Rect(d.CurL, d.CurT, m.CellW, m.CellH));
+        return want => g.Pick(want, occ);
     }
     public Point PickFor(Widget w, Rect want, bool refresh)
     {
@@ -706,9 +881,15 @@ class DeskHost
         if (surface != null) surface.Fit(); Reflow(!Active);
         PlaceAll();
     }
+    public void ApplyRecycle(bool on)
+    {
+        if (DeskItems.ForceRecycle == on) return; DeskItems.ForceRecycle = on;
+        if (Active) { try { Sync(); Reflow(false); PlaceAll(); } catch { } }
+    }
     void ApplySettings()
     {
         var ns = Store.LoadSettings(); Host.Settings = ns; Motion.Apply(ns);
+        if (DeskItems.ForceRecycle != ns.recycleTile) { DeskItems.ForceRecycle = ns.recycleTile; if (Active) { try { Sync(); Reflow(false); PlaceAll(); } catch { } } }
         bool sizeCh = ns.widgetSize != lastSize || ns.widgetCustom != lastCustom; lastSize = ns.widgetSize; lastCustom = ns.widgetCustom;
         bool want = ns.hostMode && ns.takeover;
         if (want && !Active) Enable(); else if (!want && Active) Disable();
@@ -764,8 +945,21 @@ class DeskHost
             StartWatchers();
             PlaceAll();
             DeskMouse.DesktopMenuOn = true;
+            // after login Explorer, the taskbar and the monitors keep settling for a while: lay out again from the saved spots (nothing is re-saved)
+            foreach (var sec in new[] { 4, 15, 40 })
+            {
+                var st2 = new DispatcherTimer { Interval = TimeSpan.FromSeconds(sec) };
+                st2.Tick += (s, e) => { st2.Stop(); try { if (Active) { ReadLv(); Reflow(false); PlaceAll(); } } catch { } };
+                st2.Start();
+            }
         }
         catch (Exception ex) { try { File.AppendAllText(System.IO.Path.Combine(Store.Dir, "takeover.log"), DateTime.Now + " enable: " + ex + Environment.NewLine); } catch { } Disable(); }
+    }
+    // Game Mode: the Desktop folder watchers rest while a game runs; waking up syncs once
+    public void PauseWatchers(bool on)
+    {
+        foreach (var w in new[] { f1, f2 }) { try { if (w != null) w.EnableRaisingEvents = !on; } catch { } }
+        if (!on && Active) { try { Sync(); } catch { } }
     }
     public void Disable()
     {
@@ -1073,7 +1267,7 @@ class DeskHost
             {
                 msg = string.Format(L.T("למחוק את {0} הפריטים שנבחרו?"), rec.Count + folders.Count);
                 if (rec.Count > 0) msg += "\n" + L.T("קבצים וקיצורים יועברו לסל המיחזור.");
-                msg += "\n" + string.Format(L.T("תיקיות אפליקציות ({0}) יוסרו, וכל הקבצים והקיצורים שבתוכן יחזרו לשולחן העבודה - שום דבר לא נמחק."), folders.Count);
+                msg += "\n" + string.Format(L.T("תיקיות אפליקציות ({0}) יימחקו יחד עם קיצורי הדרך שבתוכן (לסל המיחזור). קבצים אמיתיים שבתוכן לא יימחקו ויחזרו לשולחן העבודה."), folders.Count);
                 int r = Dlg.Show(null, L.T("מחיקת תיקייה"), msg, new[] { L.T("מחק"), L.T("ביטול") }, -1, 0);
                 if (r != 0) return;
             }
@@ -1153,6 +1347,7 @@ class DeskHost
         var list = new List<MItem>();
         list.Add(Ipc.CreatorItem(null));
         list.Add(MItem.Separator());
+        list.Add(new MItem(RecycleBin.Label(RecycleBin.Count(), L.T), "\uE74D", () => RecycleBin.Open()));   // opens it; DeskPods never empties it
         list.Add(new MItem(L.T("רענן"), "\uE72C", () => RefreshAll()));
         list.Add(new MItem(L.T("תיקיית אפליקציות חדשה"), "\uE8F4", () => NewFolderAt(new Point(cp.x, cp.y))));
         list.Add(new MItem(L.T("תיקיית Windows חדשה"), "\uE8B7", () => NewWinFolderAt(new Point(cp.x, cp.y), true)));

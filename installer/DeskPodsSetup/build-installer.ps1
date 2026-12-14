@@ -1,6 +1,6 @@
 # Builds DeskPods-Setup.exe: a one-file, per-user installer with DeskPods.exe embedded (GZip + SHA-256).
 # Uses the C# compiler that ships with Windows (.NET Framework 4.8) - no SDK needed, same as build.ps1 for DeskPods.exe.
-# Usage:  powershell -ExecutionPolicy Bypass -File installer\DeskPodsSetup\build-installer.ps1 -Exe .\DeskPods.exe [-Version 0.9.5-beta] [-Out DeskPods-Setup.exe]
+# Usage:  powershell -ExecutionPolicy Bypass -File installer\DeskPodsSetup\build-installer.ps1 -Exe .\DeskPods.exe [-Version 0.10.0-beta] [-Out DeskPods-Setup.exe]
 param(
   [Parameter(Mandatory=$true)][string]$Exe,
   [string]$Version = '',

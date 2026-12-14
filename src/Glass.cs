@@ -81,7 +81,7 @@ class DragGhost : Window
 
     public DragGhost(ImageSource icon, double size)
     {
-        var cs = Store.LoadSettings(); show = cs.dragGhost; tilt = cs.dragTilt; settle = cs.dragSettle; tau = Fx.Tau(cs);
+        var cs = Store.LoadSettings(); show = cs.dragGhost && !GameMode.Lite; tilt = cs.dragTilt; settle = cs.dragSettle; tau = Fx.Tau(cs);
         WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false; Topmost = true;
         ShowActivated = false; ResizeMode = ResizeMode.NoResize; IsHitTestVisible = false;
         dpi = Glass.Dpi(); accent = Gfx.Parse(Store.LoadSettings().accent);
@@ -112,13 +112,29 @@ class DragGhost : Window
         Motion.Cache(holder);
         Closed += (s, e) => Unhook();
     }
-    void Hook() { if (!hooked) { hooked = true; CompositionTarget.Rendering += OnRender; } }
-    void Unhook() { if (hooked) { hooked = false; CompositionTarget.Rendering -= OnRender; } }
+    // position: on the vsync pump (every displayed frame); tilt / wobble: on WPF's own frames
+    IntPtr hwnd; Action mover; double pgx, pgy; long pTs;
+    void Hook()
+    {
+        if (hooked) return; hooked = true; Motion.Pace(true); CompositionTarget.Rendering += OnRender;
+        hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle; pgx = gx; pgy = gy; pTs = 0;
+        double w2 = Width / 2, h2 = Height / 2;
+        mover = () =>
+        {
+            if (ended || hwnd == IntPtr.Zero) return;
+            Native.POINT p; Native.GetCursorPos(out p); long now = Stopwatch.GetTimestamp();
+            double dt = pTs == 0 ? 0.007 : Math.Min(0.05, (now - pTs) / (double)Stopwatch.Frequency); pTs = now;
+            double k = 1 - Math.Exp(-dt / tau);
+            pgx += (p.x / dpi - w2 - pgx) * k; pgy += (p.y / dpi - h2 - pgy) * k;
+            VsyncPump.SetWindowPos(hwnd, IntPtr.Zero, (int)Math.Round(pgx * dpi), (int)Math.Round(pgy * dpi), 0, 0, VsyncPump.MoveFlags);
+        };
+        VsyncPump.Add(mover);
+    }
+    void Unhook() { if (hooked) { hooked = false; CompositionTarget.Rendering -= OnRender; Motion.Pace(false); if (mover != null) { VsyncPump.Remove(mover); mover = null; } } }
     long lastR;
     void OnRender(object s, EventArgs e)
     {
         long n = Stopwatch.GetTimestamp();
-        if (lastR != 0 && (n - lastR) / (double)Stopwatch.Frequency < Motion.FrameGap() * 0.85) return;   // honour the animation-rate setting
         lastR = n; Tick();
     }
     void Tick()
@@ -130,8 +146,7 @@ class DragGhost : Window
         double tx = p.x / dpi - Width / 2, ty = p.y / dpi - Height / 2;
         // tight time-based follow (~16ms lag) so 60Hz and 144Hz feel the same
         double k = 1 - Math.Exp(-dt / tau);
-        gx += (tx - gx) * k; gy += (ty - gy) * k;
-        Native.MoveTo(this, gx, gy);
+        gx += (tx - gx) * k; gy += (ty - gy) * k;   // (the window itself is moved by the vsync pump)
         double vx = (p.x - last.x) / dpi / Math.Max(dt, 0.001) * 0.016; last = p;
         double target = Math.Max(-12, Math.Min(12, vx * 1.1));
         ang += (target - ang) * (1 - Math.Exp(-dt / 0.05));
@@ -174,7 +189,7 @@ class DragGhost : Window
         if (ended) return; ended = true; Unhook();
         if (!show) { try { Close(); } catch { } return; }
         Glass.To(sc, ScaleTransform.ScaleXProperty, 0.7, 140, Glass.Smooth()); Glass.To(sc, ScaleTransform.ScaleYProperty, 0.7, 140, Glass.Smooth());
-        var a = new DoubleAnimation(0, TimeSpan.FromMilliseconds(120)); a.Completed += (s, e) => { try { Close(); } catch { } };
+        var a = Motion.P(new DoubleAnimation(0, TimeSpan.FromMilliseconds(120))); a.Completed += (s, e) => { try { Close(); } catch { } };
         BeginAnimation(OpacityProperty, a);
     }
 }
@@ -287,7 +302,7 @@ class MenuWindow : Window
         }
         if (Glass.Offscreen) { ShowActivated = false; Show(); } else { Show(); Activate(); }
         Glass.From(ms, ScaleTransform.ScaleXProperty, 0.88, 1, 380, Glass.Spring()); Glass.From(ms, ScaleTransform.ScaleYProperty, 0.88, 1, 380, Glass.Spring());
-        mainP.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120)));
+        mainP.BeginAnimation(OpacityProperty, Motion.P(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120))));
     }
 
     Grid BuildPanel(List<MItem> list, double w, double h, BitmapSource snap, double sx, double sy, double sw, double sh, bool isMain)
@@ -366,13 +381,13 @@ class MenuWindow : Window
         subFor = it; ownerSet = set;
         subP.Visibility = Visibility.Visible;
         Glass.From(subScale, ScaleTransform.ScaleXProperty, 0.9, 1, 320, Glass.Spring()); Glass.From(subScale, ScaleTransform.ScaleYProperty, 0.9, 1, 320, Glass.Spring());
-        subP.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120)));
+        subP.BeginAnimation(OpacityProperty, Motion.P(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120))));
     }
     void HideSub()
     {
         if (subP == null || subFor == null) return;
         subFor = null; if (ownerSet != null) { ownerSet(false); ownerSet = null; }
-        var a = new DoubleAnimation(0, TimeSpan.FromMilliseconds(90)); a.Completed += (s, e) => { if (subFor == null) subP.Visibility = Visibility.Collapsed; };
+        var a = Motion.P(new DoubleAnimation(0, TimeSpan.FromMilliseconds(90))); a.Completed += (s, e) => { if (subFor == null) subP.Visibility = Visibility.Collapsed; };
         subP.BeginAnimation(OpacityProperty, a);
     }
     void Pick(MItem it, Action<bool> set)
@@ -397,7 +412,7 @@ class MenuWindow : Window
     void CloseMenu(Action after)
     {
         if (closing) return; closing = true;
-        var a = new DoubleAnimation(0, TimeSpan.FromMilliseconds(90));
+        var a = Motion.P(new DoubleAnimation(0, TimeSpan.FromMilliseconds(90)));
         a.Completed += (s, e) =>
         {
             try { Close(); } catch { }
@@ -488,13 +503,13 @@ class DialogWindow : Window
         {
             try { if (!Glass.Offscreen) { Activate(); Focus(); } if (input != null) { input.Focus(); input.SelectAll(); } } catch { }
             Glass.From(ps, ScaleTransform.ScaleXProperty, 0.88, 1, 400, Glass.Spring()); Glass.From(ps, ScaleTransform.ScaleYProperty, 0.88, 1, 400, Glass.Spring());
-            panelHost.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(130)));
+            panelHost.BeginAnimation(OpacityProperty, Motion.P(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(130))));
         };
     }
     void Finish(int r)
     {
         if (closing) return; closing = true; Result = r; if (input != null) Text = input.Text;
-        var a = new DoubleAnimation(0, TimeSpan.FromMilliseconds(90)); a.Completed += (s, e) => { try { Close(); } catch { } };
+        var a = Motion.P(new DoubleAnimation(0, TimeSpan.FromMilliseconds(90))); a.Completed += (s, e) => { try { Close(); } catch { } };
         BeginAnimation(OpacityProperty, a);
     }
 }
