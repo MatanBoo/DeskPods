@@ -1332,7 +1332,7 @@ static class SelfTest
                     var wa = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120) { RoutedEvent = UIElement.PreviewMouseWheelEvent };
                     if (sv2 != null) sv2.RaiseEvent(wa);
                     double rightAfter = sv2 != null ? sv2.VerticalOffset : -1, tgt = bw2.Scroller != null ? bw2.Scroller.Target : 0;
-                    Pump(500);
+                    Pump(500); for (int w = 0; w < 40 && bw2.Scroller.Animating; w++) Pump(100);   // slow CI renderers: wait for the glide to finish
                     chk("folders scroll: 40 apps -> the folder scrolls with the mouse wheel, gliding to the next row instead of jumping (target " + tgt.ToString("0") + ", right after " + rightAfter.ToString("0") + ", end " + (sv2 != null ? sv2.VerticalOffset.ToString("0") : "-") + ")",
                         scrollable && wa.Handled && tgt > 50 && rightAfter < tgt - 1 && Math.Abs(sv2.VerticalOffset - tgt) < 1);
                     chk("folders scroll: a slim scroll bar shows there is more", bw2.Scroller.Bar.Opacity > 0.05 && bw2.Scroller.Bar.Height >= 30);
