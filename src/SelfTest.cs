@@ -614,7 +614,7 @@ static class SelfTest
                     Items.Detach(oneApp);
                     chk("real folder: remove from folder returns it to the Desktop", File.Exists(System.IO.Path.Combine(desk, "App One.lnk")) && !File.Exists(System.IO.Path.Combine(rf2.dir, "App One.lnk")));
                     string rdir = rf.dir; RealFolders.Release(rf, false);
-                    chk("real folder: release returns files to the Desktop, removes marker + empty dir", !Directory.Exists(rdir) && File.Exists(System.IO.Path.Combine(desk, "outside.lnk")) && File.Exists(System.IO.Path.Combine(desk, "added in explorer.txt")));
+                    chk("real folder: release returns real files to the Desktop, recycles its shortcuts, removes marker + empty dir", !Directory.Exists(rdir) && !File.Exists(System.IO.Path.Combine(desk, "outside.lnk")) && File.Exists(System.IO.Path.Combine(desk, "added in explorer.txt")));   // v0.10: a deleted folder's shortcuts go to the Recycle Bin, real files come back
                     RealFolders.Release(rf2, false);
                     // a missing desktop is never nested
                     var rf3 = new FolderCfg { id = "st_rf3", name = "רגילה" }; Directory.CreateDirectory(System.IO.Path.Combine(desk, "רגילה")); RealFolders.Normalize(rf3, false);
@@ -1258,6 +1258,7 @@ static class SelfTest
                     var fcS = new FolderCfg { id = "selftest-scroll", name = "Scroll", apps = new List<AppCfg>() };
                     for (int k = 0; k < 6; k++) fcS.apps.Add(new AppCfg { name = "App " + k });
                     flS.Add(fcS);
+                    { var os = typeof(ManagerWindow).GetField("openSecs", bfS).GetValue(smw) as HashSet<string>; if (os != null) { os.Add("look"); os.Add("apps"); } }   // sections are folded by default: open them for this test
                     typeof(ManagerWindow).GetMethod("Select", bfS).Invoke(smw, new object[] { fcS });
                     smw.UpdateLayout(); Pump(80);
                 }
@@ -1336,10 +1337,10 @@ static class SelfTest
                         scrollable && wa.Handled && tgt > 50 && rightAfter < tgt - 1 && Math.Abs(sv2.VerticalOffset - tgt) < 1);
                     chk("folders scroll: a slim scroll bar shows there is more", bw2.Scroller.Bar.Opacity > 0.05 && bw2.Scroller.Bar.Height >= 30);
                     for (int i = 0; i < 12; i++) { var w2 = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120) { RoutedEvent = UIElement.PreviewMouseWheelEvent }; sv2.RaiseEvent(w2); }
-                    Pump(700);
+                    Pump(700); for (int w = 0; w < 40 && bw2.Scroller.Animating; w++) Pump(100);   // slow CI renderers: wait for the glide to finish
                     chk("folders scroll: stops exactly at the last row", Math.Abs(sv2.VerticalOffset - sv2.ScrollableHeight) < 1);
                     for (int i = 0; i < 12; i++) { var w3 = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, 120) { RoutedEvent = UIElement.PreviewMouseWheelEvent }; sv2.RaiseEvent(w3); }
-                    Pump(700);
+                    Pump(700); for (int w = 0; w < 40 && bw2.Scroller.Animating; w++) Pump(100);
                     chk("folders scroll: back up to the first row", sv2.VerticalOffset < 1);
                     try { ShotWindow(bw2, System.IO.Path.Combine(outDir, "selftest-folder-scroll.png")); } catch { }
                     try { bw2.Close(); } catch { }
@@ -1398,10 +1399,10 @@ static class SelfTest
                         double wantScroll = Math.Max(0, rowsNeed - 4) * cellH;
                         bool rowsOk = gr3.RowDefinitions.Count == rowsNeed && Math.Abs(sv3.ScrollableHeight - wantScroll) < 1 && (rowsNeed > 4 || sv3.ScrollableHeight < 0.5);
                         for (int i = 0; i < 30; i++) fw.Scroller.Wheel(-120);
-                        Pump(900);
+                        Pump(900); for (int w = 0; w < 40 && fw.Scroller.Animating; w++) Pump(100);
                         double bottom = gr3.TransformToAncestor(sv3).Transform(new Point(0, gr3.ActualHeight)).Y;
                         bool endOk = rowsNeed <= 4 ? sv3.VerticalOffset < 0.5 : (Math.Abs(bottom - sv3.ViewportHeight) < 1.5 && Math.Abs(sv3.VerticalOffset - sv3.ScrollableHeight) < 1);
-                        fw.Scroller.ScrollBy(100000); Pump(400);
+                        fw.Scroller.ScrollBy(100000); Pump(400); for (int w = 0; w < 40 && fw.Scroller.Animating; w++) Pump(100);
                         bool clampOk = sv3.VerticalOffset <= sv3.ScrollableHeight + 0.5 && fw.Scroller.Target <= sv3.ScrollableHeight + 0.5;
                         if (!rowsOk || !endOk || !clampOk) bad.Add(cnt + ":" + (rowsOk ? "" : "rows") + (endOk ? "" : "end(" + bottom.ToString("0") + "/" + sv3.ViewportHeight.ToString("0") + ")") + (clampOk ? "" : "clamp"));
                         try { fw.Close(); } catch { }

@@ -770,7 +770,7 @@ public static class GameFmt
         if (minutes == 0) return tr("עוד לא שוחק");
         if (minutes < 60) return string.Format(tr("{0} דקות"), minutes);
         double h = minutes / 60.0;
-        return string.Format(tr("{0} שעות"), h < 10 ? h.ToString("0.#", CultureInfo.CurrentCulture) : Math.Round(h).ToString("N0", CultureInfo.CurrentCulture));
+        return string.Format(tr("{0} שעות"), h < 10 ? h.ToString("0.#", CultureInfo.CurrentCulture) : Math.Round(h, MidpointRounding.AwayFromZero).ToString("N0", CultureInfo.CurrentCulture));
     }
     public static string Size(long bytes)
     {
