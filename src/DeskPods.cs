@@ -480,7 +480,7 @@ static class Store
     public static void SaveJson(FolderCfg c)
     {
         if (c.locked) LockedVault.SaveIfOwned(c);   // v0.11: the decrypted list goes only into the encrypted index
-        File.WriteAllText(System.IO.Path.Combine(FDir, c.id + ".json"), JsonFor(c), U8); lastSelf = Environment.TickCount;
+        lastSelf = Environment.TickCount; WriteAtomic(System.IO.Path.Combine(FDir, c.id + ".json"), JsonFor(c)); lastSelf = Environment.TickCount;
     }
     // a locked folder's json never holds its items (names, paths, icons)
     public static string JsonFor(FolderCfg c)
@@ -508,7 +508,26 @@ static class Store
     public static string SeenVersion;
     // v0.9.5: the in-app update notice is shared by the host and the settings window; a Settings object loaded before it was set / dismissed must not undo it
     public static string PendingNotice;
-    public static void SaveSettings(Settings s) { if (SeenVersion != null && s != null) s.lastSeenVersion = SeenVersion; if (PendingNotice != null && s != null) s.pendingUpdateNotice = PendingNotice; File.WriteAllText(System.IO.Path.Combine(Dir, "settings.json"), js.Serialize(s), U8); }
+    public static void SaveSettings(Settings s) { if (SeenVersion != null && s != null) s.lastSeenVersion = SeenVersion; if (PendingNotice != null && s != null) s.pendingUpdateNotice = PendingNotice; WriteAtomic(System.IO.Path.Combine(Dir, "settings.json"), js.Serialize(s)); }
+    // v0.13.5 a save never leaves a half-written file (a crash / power cut mid-write used to make a folder or the settings vanish):
+    // the full text goes to a temp file first, then replaces the old one in one step; if that fails it falls back to the old direct write
+    public static void WriteAtomic(string path, string text)
+    {
+        string tmp = path.Substring(0, path.Length - 5) + ".tmp~";   // not *.json, so the folder watcher ignores it
+        for (int i = 0; i < 4; i++)
+        {
+            try
+            {
+                File.WriteAllText(tmp, text, U8);
+                if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+                return;
+            }
+            catch (IOException) { System.Threading.Thread.Sleep(25); }
+            catch (UnauthorizedAccessException) { System.Threading.Thread.Sleep(25); }
+        }
+        try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+        File.WriteAllText(path, text, U8);
+    }
     // the x on the in-app update banner: the notice is gone for good
     public static void ClearPendingNotice() { PendingNotice = ""; try { SaveSettings(LoadSettings()); } catch { } }
 

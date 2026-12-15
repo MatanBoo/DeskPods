@@ -430,6 +430,31 @@ static class CommunityStore
         WidgetStore.Update(c => { var w = c.community.FirstOrDefault(x => x.id == id); if (w == null) { w = new WCfg { id = id, anchor = "tr" }; c.community.Add(w); } w.on = true; });
         return true;
     }
+    // v0.13.5 installed community widgets follow the catalog: a newer version whose checksum matched replaces the old one (settings and position stay)
+    public static bool IsNewer(CwEntry e, CwPackage installed)
+    {
+        return e != null && e.Pkg != null && e.Bytes != null && installed != null && e.Pkg.Id == installed.Id && e.Pkg.Version == e.Version && Updater.CompareVersions(e.Version, installed.Version) > 0;
+    }
+    public static List<string> UpdateFrom(IEnumerable<CwEntry> catalog)
+    {
+        var done = new List<string>(); if (catalog == null) return done;
+        foreach (var e in catalog)
+        {
+            try
+            {
+                if (e == null || !Installed(e.Id)) continue;
+                var cur = Load(e.Id); if (!IsNewer(e, cur)) continue;
+                List<string> pe; var p = CwPackage.Parse(Encoding.UTF8.GetString(e.Bytes), out pe); if (p == null || p.Id != e.Id) continue;
+                string f = FileOf(e.Id), tmp = f + ".tmp";
+                File.WriteAllBytes(tmp, e.Bytes); if (File.Exists(f)) File.Replace(tmp, f, null); else File.Move(tmp, f);
+                try { File.WriteAllLines(System.IO.Path.Combine(Dir, e.Id + ".src"), new[] { e.Loc ?? "", e.Catalog ?? "" }); } catch { }
+                done.Add(e.Id);
+            }
+            catch (Exception ex) { Crash.Log("community update " + (e == null ? "" : e.Id), ex); }
+        }
+        return done;
+    }
+    public static DateTime Stamp(string id) { try { var f = FileOf(id); return f != null && File.Exists(f) ? File.GetLastWriteTimeUtc(f) : DateTime.MinValue; } catch { return DateTime.MinValue; } }
     public static string[] Source(string id) { try { var f = FileOf(id); var s = f == null ? null : System.IO.Path.ChangeExtension(f, ".src"); return s != null && File.Exists(s) ? File.ReadAllLines(s) : new[] { "", "" }; } catch { return new[] { "", "" }; } }
     public static void Remove(string id)
     {

@@ -150,8 +150,14 @@ partial class ManagerWindow
     {
         if (communityBusy) return; communityBusy = true; communityErr = null; string url = (wcfg ?? WidgetStore.Load()).storeUrl;
         WNet.Async(Dispatcher, () => { string err; var l = CwCatalog.Load(url, out err); if (err != "") throw new InvalidOperationException(err); return l; },
-            l => { communityBusy = false; communityList = l; if (OnWidgetPage && widgetPage == "store") BuildMain(); },
+            l => { communityBusy = false; communityList = l; try { CommunityStore.UpdateFrom(l); } catch { } if (OnWidgetPage && widgetPage == "store") BuildMain(); },
             ex => { communityBusy = false; communityList = null; communityErr = (ex is System.Net.WebException && ((System.Net.WebException)ex).Response is System.Net.HttpWebResponse && (int)((System.Net.HttpWebResponse)((System.Net.WebException)ex).Response).StatusCode == 404) ? L.T("הקטלוג של הקהילה עוד לא באוויר.") : L.T("אי אפשר לטעון את הקטלוג כרגע.") + " (" + ex.Message + ")"; if (OnWidgetPage && widgetPage == "store") BuildMain(); });
+    }
+    // v0.13.5 the line under the name on a details page: a verified community widget no longer says "not checked by the developer"
+    public static string TrustLine(bool official, bool verified)
+    {
+        if (official) return "\u2713 " + L.T("רשמי ומאומת");
+        return verified ? "\u2713 " + L.T("קהילה · נבדק ואומת על ידי המפתח") : L.T("קהילה · לא נבדק על ידי המפתח");
     }
     FrameworkElement CommunityOptions(string id)
     {
@@ -230,7 +236,8 @@ partial class ManagerWindow
             by.MouseLeftButtonUp += (s, e) => StoreMedia.Open(prof, null);
         }
         hs.Children.Add(by);
-        var badge = UI.Lbl(d.Official ? "\u2713 " + L.T("רשמי ומאומת") : L.T("קהילה · לא נבדק על ידי המפתח"), 12, true, d.Official ? 1 : 0.7); badge.Margin = new Thickness(0, 6, 0, 0); if (d.Official) badge.Foreground = new SolidColorBrush(Accent); hs.Children.Add(badge);
+        bool chk = !d.Official && d.Entry != null && d.Entry.Verified && StoreQuery.Trusted(wcfg != null ? wcfg.storeUrl : "");   // v0.13.5 same rule as the verified badge icon
+        var badge = UI.Lbl(TrustLine(d.Official, chk), 12, true, d.Official || chk ? 1 : 0.7); badge.Margin = new Thickness(0, 6, 0, 0); if (d.Official || chk) badge.Foreground = new SolidColorBrush(Accent); hs.Children.Add(badge);
         Grid.SetColumn(hs, 1); hg.Children.Add(hs); root.Children.Add(hg);
         // add / remove
         var bt = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };

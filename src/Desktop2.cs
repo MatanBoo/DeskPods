@@ -642,9 +642,9 @@ class DeskHost
         });
         RegisterRaw(msgSrc.Handle);
         try { var gd = new Guid("6FE69556-704A-47A0-8F24-C28D936FDA47"); RegisterPowerSettingNotification(msgSrc.Handle, ref gd, 0); } catch { }   // GUID_CONSOLE_DISPLAY_STATE: monitor off/on
-        sf = new FileSystemWatcher(Store.Dir, "settings.json") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size, EnableRaisingEvents = true };
+        sf = new FileSystemWatcher(Store.Dir, "settings.json") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName, EnableRaisingEvents = true };
         FileSystemEventHandler sh = (s, e) => d.BeginInvoke(new Action(() => { setT.Stop(); setT.Start(); }));
-        sf.Changed += sh; sf.Created += sh;
+        sf.Changed += sh; sf.Created += sh; sf.Renamed += (s, e) => sh(s, null);   // v0.13.5 settings are saved by replacing the file
         // safety: whatever way the host ends, Explorer's desktop icons come back
         HardExit.OnExit(() => { try { ListenLog.Finish(); } catch { } if (!(Crash.Fatal && Take.GuardAlive())) Take.Restore(); });   // v0.12.3: also on the clean (hard) exit   // a crash with a live guard: the guard restarts the host, no need to flash the icons
         Host.App.SessionEnding += (s, e) => Take.Restore();

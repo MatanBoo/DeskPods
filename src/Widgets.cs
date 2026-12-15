@@ -498,7 +498,8 @@ abstract class DeskCard : Window
 static class WidgetHost
 {
     static readonly Dictionary<string, DeskCard> live = new Dictionary<string, DeskCard>();
-    static FileSystemWatcher fw; static DispatcherTimer deb; static string lastRaw; static Dispatcher disp;
+    static FileSystemWatcher fw, cfw; static DispatcherTimer deb, upd; static string lastRaw; static Dispatcher disp;
+    static readonly Dictionary<string, DateTime> cwStamp = new Dictionary<string, DateTime>();   // v0.13.5 the package file each community widget was built from
     public static IEnumerable<Window> Windows { get { return live.Values.Cast<Window>().ToList(); } }
     public static int Count { get { return live.Count; } }
     public static DeskCard Find(string kind) { DeskCard w; return live.TryGetValue(kind, out w) ? w : null; }
@@ -516,9 +517,35 @@ static class WidgetHost
             fw.Changed += h; fw.Created += h; fw.Renamed += (s, e) => h(s, null);
         }
         catch (Exception ex) { Crash.Log("widgets-watch", ex); }
+        try
+        {   // v0.13.5 a community widget that was updated (here or from the store window) is rebuilt with its new package
+            Directory.CreateDirectory(CommunityStore.Dir);
+            cfw = new FileSystemWatcher(CommunityStore.Dir, "*.json") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName, EnableRaisingEvents = true };
+            FileSystemEventHandler ch = (s, e) => { try { d.BeginInvoke(new Action(() => { lastRaw = null; deb.Stop(); deb.Start(); })); } catch { } };
+            cfw.Changed += ch; cfw.Created += ch; cfw.Renamed += (s, e) => ch(s, null);
+        }
+        catch (Exception ex) { Crash.Log("community-watch", ex); }
+        upd = new DispatcherTimer(DispatcherPriority.Background, d) { Interval = TimeSpan.FromMinutes(2) };
+        upd.Tick += (s, e) => { upd.Interval = TimeSpan.FromHours(6); CheckCommunityUpdates(); };
+        upd.Start();
         Reload(true);
     }
-    public static void Stop() { foreach (var w in live.Values.ToList()) { try { w.Stop(); w.Close(); } catch { } } live.Clear(); }
+    // looks for newer versions of the installed community widgets in the store catalog (only when some are installed; background thread)
+    static bool checking;
+    public static void CheckCommunityUpdates()
+    {
+        if (checking || !Pkg.CommunityAllowed) return;
+        WidgetsCfg c; try { c = WidgetStore.Load(); } catch { return; }
+        if (!c.community.Any(x => CommunityStore.Installed(x.id))) return;
+        string url = string.IsNullOrEmpty(c.storeUrl) ? CwCatalog.DefaultUrl : c.storeUrl; checking = true;
+        System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try { string err; var l = CwCatalog.Load(url, out err); if (err == "") CommunityStore.UpdateFrom(l); }
+            catch (Exception ex) { Crash.Log("community-updates", ex); }
+            finally { checking = false; }
+        });
+    }
+    public static void Stop() { try { if (upd != null) upd.Stop(); if (cfw != null) cfw.Dispose(); } catch { } foreach (var w in live.Values.ToList()) { try { w.Stop(); w.Close(); } catch { } } live.Clear(); }
     static void Reload(bool force)
     {
         string raw = WidgetStore.ReadRaw(); if (raw == null) return;
@@ -532,13 +559,14 @@ static class WidgetHost
         foreach (var p in c.pins) want["pin:" + p.id] = p;
         if (c.note.added) foreach (var n in c.notes) if (n.on) want["note:" + n.id] = n;   // v0.13.1 more notes
         if (Pkg.CommunityAllowed) foreach (var p in c.community) if (p.on && CommunityStore.Installed(p.id)) want["cw:" + p.id] = p;
-        foreach (var k in live.Keys.ToList()) if (!want.ContainsKey(k)) { var w = live[k]; live.Remove(k); try { w.Stop(); w.Close(); } catch { } }
+        foreach (var k in live.Keys.ToList()) if (!want.ContainsKey(k) || (k.StartsWith("cw:") && cwStamp.ContainsKey(k) && cwStamp[k] != CommunityStore.Stamp(k.Substring(3)))) { var w = live[k]; live.Remove(k); try { w.Stop(); w.Close(); } catch { } }
         bool added = false;
         foreach (var kv in want)
         {
             DeskCard w;
             if (live.TryGetValue(kv.Key, out w)) { if (WidgetStore.Serialize(new WidgetsCfg { pins = new List<WCfg> { w.C } }) != WidgetStore.Serialize(new WidgetsCfg { pins = new List<WCfg> { kv.Value } })) w.Apply(kv.Value); else w.Refresh(c); continue; }
             w = Make(kv.Key, kv.Value); if (w == null) continue;
+            if (kv.Key.StartsWith("cw:")) cwStamp[kv.Key] = CommunityStore.Stamp(kv.Key.Substring(3));
             live[kv.Key] = w; w.Apply(kv.Value); w.Refresh(c);
             try { w.Show(); added = true; } catch (Exception ex) { Crash.Log("widget-show " + kv.Key, ex); live.Remove(kv.Key); }
         }

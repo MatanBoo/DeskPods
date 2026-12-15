@@ -440,6 +440,30 @@ static class WidgetSelfTest
                 string cu4 = L.Code; L.Apply("de"); string gde = PerfInfo.Gb(3.2); L.Apply("ru"); string gru = PerfInfo.Gb(3.2); L.Apply(cu4);
                 chk("widgets: sizes use the language's number format and unit (3,2 GB / 3,2 ГБ)", gde == "3,2 GB" && gru == "3,2 ГБ");
             }
+            // ---- v0.13.5 bug fixes
+            {
+                string cur5 = L.Code; L.Apply("en");
+                string tl1 = ManagerWindow.TrustLine(false, true), tl2 = ManagerWindow.TrustLine(false, false), tl3 = ManagerWindow.TrustLine(true, false);
+                L.Apply(cur5);
+                chk("fix: a verified community widget's details page no longer says 'not checked by the developer'", !tl1.Contains("not checked") && tl1.Contains("verified") && tl2.Contains("not checked") && tl3.Contains("Official"));
+                string oldDir = CommunityStore.DirOverride; string cdir5 = Path.Combine(tmp, "cw-upd-" + Guid.NewGuid().ToString("N").Substring(0, 6)); CommunityStore.DirOverride = cdir5;
+                try
+                {
+                    Directory.CreateDirectory(cdir5);
+                    Func<string, string> pkgJ = v => "{\"format\":1,\"type\":\"declarative\",\"id\":\"tt.upd\",\"name\":\"Upd\",\"description\":\"d\",\"author\":\"a\",\"version\":\"" + v + "\",\"layout\":[{\"type\":\"title\",\"text\":\"v" + v + "\"}]}";
+                    File.WriteAllText(Path.Combine(cdir5, "tt.upd.json"), pkgJ("1.0.0"));
+                    Func<string, bool, CwEntry> ent = (v, ok) => { List<string> pe5; var b = System.Text.Encoding.UTF8.GetBytes(pkgJ(v)); return new CwEntry { Id = "tt.upd", Version = v, Bytes = ok ? b : null, Pkg = ok ? CwPackage.Parse(pkgJ(v), out pe5) : null }; };
+                    var u0 = CommunityStore.UpdateFrom(new[] { ent("1.0.0", true) });
+                    var u1 = CommunityStore.UpdateFrom(new[] { ent("1.1.0", false) });   // checksum failed: never installed
+                    var u2 = CommunityStore.UpdateFrom(new[] { ent("1.1.0", true), new CwEntry { Id = "tt.other", Version = "9.0.0" } });
+                    var after = CommunityStore.Load("tt.upd");
+                    chk("fix: installed community widgets update to a newer checked catalog version (same version / failed checksum / not installed: untouched)", u0.Count == 0 && u1.Count == 0 && u2.Count == 1 && after != null && after.Version == "1.1.0" && !CommunityStore.Installed("tt.other") && !File.Exists(Path.Combine(cdir5, "tt.upd.json.tmp")));
+                }
+                finally { CommunityStore.DirOverride = oldDir; }
+                string ap = Path.Combine(tmp, "atomic-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".json");
+                Store.WriteAtomic(ap, "{\"a\":1}"); bool first = File.ReadAllText(ap) == "{\"a\":1}"; Store.WriteAtomic(ap, "{\"a\":2}");
+                chk("fix: folders and settings are saved in one step (a crash mid-save can't leave a broken file), no temp file left", first && File.ReadAllText(ap) == "{\"a\":2}" && !File.Exists(ap.Substring(0, ap.Length - 5) + ".tmp~"));
+            }
             // ---- v0.13.2 the Recycle Bin goes into folders by dragging (read-only: nothing is emptied or deleted)
             {
                 chk("recycle bin: its shortcut is recognised in every language (also 'Recycle Bin (2)')", RecycleBin.IsShortcut(@"C:\x\Recycle Bin.lnk") && RecycleBin.IsShortcut(@"C:\x\סל מיחזור (2).lnk") && RecycleBin.IsShortcut(@"C:\x\" + L.In("ru", "סל מיחזור") + ".lnk") && !RecycleBin.IsShortcut(@"C:\x\Notes.lnk") && !RecycleBin.IsShortcut(@"C:\x\Recycle Bin.exe"));

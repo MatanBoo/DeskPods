@@ -6,6 +6,7 @@ static class WidgetLang
     public static readonly string[] KeysForTest = {
         "שעונים בעולם",
         "GB",
+        "קהילה · נבדק ואומת על ידי המפתח",
         "TB",
         "כולם",
         "השעה עכשיו בערים שאתה בוחר מכל העולם, בסדר שלך.",
@@ -551,6 +552,7 @@ static class WidgetLang
         if (!tr.ContainsKey("ירוק")) tr["ירוק"] = new[] { "Green", "Зелёный", "أخضر", "Verde", "Vert", "Grün", "Verde", "绿色" };
         if (!tr.ContainsKey("אפור")) tr["אפור"] = new[] { "Gray", "Серый", "رمادي", "Gris", "Gris", "Grau", "Cinza", "灰色" };
             if (!tr.ContainsKey("TB")) tr["TB"] = new[] { "TB", "ТБ", "تيرابايت", "TB", "To", "TB", "TB", "TB" };
+        if (!tr.ContainsKey("קהילה · נבדק ואומת על ידי המפתח")) tr["קהילה · נבדק ואומת על ידי המפתח"] = new[] { "Community · checked and verified by the developer", "Сообщество · проверено разработчиком", "المجتمع · تم فحصها والتحقق منها من قبل المطور", "Comunidad · revisado y verificado por el desarrollador", "Communauté · vérifié par le développeur", "Community · vom Entwickler geprüft und verifiziert", "Comunidade · verificado pelo desenvolvedor", "社区 · 已由开发者检查并验证" };
         if (!tr.ContainsKey("GB")) tr["GB"] = new[] { "GB", "ГБ", "غيغابايت", "GB", "Go", "GB", "GB", "GB" };
         if (!tr.ContainsKey("כולם")) tr["כולם"] = new[] { "All", "Все", "الكل", "Todos", "Tous", "Alle", "Todos", "全部" };   // the store filter (not "all time")
         if (!tr.ContainsKey("שעונים בעולם")) tr["שעונים בעולם"] = new[] { "World clocks", "Мировое время", "ساعات العالم", "Relojes mundiales", "Horloges mondiales", "Weltuhren", "Relógios mundiais", "世界时钟" };
