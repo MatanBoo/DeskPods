@@ -330,6 +330,7 @@ static class Ipc
         catch (Exception ex) { Crash.Log("OpenCreator", ex); }
     }
     static bool DisposeTrue(Mutex m) { try { m.Dispose(); } catch { } return true; }
+    public static void ShowWidget(string kind) { ShowSettings(false); if (man != null) man.OpenWidget(kind); }
     public static void ShowSettings(bool newFolder)
     {
         if (Environment.GetEnvironmentVariable("MF_TEST_NOSETTINGS") == "1") { Crash.Note("[test] settings window suppressed"); return; }

@@ -37,7 +37,8 @@ static class SelfTest
         }
     }    static ScrollViewer FindScroll(DependencyObject d)
     {
-        if (d == null) return null; var s = d as ScrollViewer; if (s != null && s.ScrollableHeight > 0) return s;
+        if (d == null) return null; var s = d as ScrollViewer; if (s != null && (s.Tag as string) == "side-scroll") return null;   // the sidebar (folders + widgets) is not the page
+        if (s != null && s.ScrollableHeight > 0) return s;
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) { var r = FindScroll(VisualTreeHelper.GetChild(d, i)); if (r != null) return r; }
         return null;
     }
@@ -1288,7 +1289,7 @@ static class SelfTest
             try
             {   // ---- Games folder (opt-in): parsers on fixtures, fallback tracker, no-launcher behaviour, on / off / on lifecycle, integration guards, details window
                 GamesSelfTest.Run(chk, tmp);
-                LockedSelfTest.Run(chk, tmp);
+                LockedSelfTest.Run(chk, tmp); WidgetSelfTest.Run(chk, tmp);
                 var gc = GamesHost.BuildCfg(new List<GameInfo> { new GameInfo { Key = "steam:1", Launcher = "Steam", Id = "1", Name = "Alpha" } });
                 chk("games folder: a virtual folder (no Desktop directory, no shortcut) with a translated name and game launch entries", GamesHost.IsGames(gc) && string.IsNullOrEmpty(gc.dir) && gc.name == L.T("משחקים") && gc.apps.Count == 1 && GamesHost.IsGamePath(gc.apps[0].path) && GamesHost.KeyOf(gc.apps[0].path) == "steam:1");
                 string gfile = System.IO.Path.Combine(tmp, "g_drop.txt"); File.WriteAllText(gfile, "x");

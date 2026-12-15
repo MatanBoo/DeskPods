@@ -295,7 +295,7 @@ abstract class DeskCard : Window
                 RECT r; GetWindowRect(new WindowInteropHelper(this).Handle, out r);
                 int nx = r.l, ny = r.t; string k = Kind;
                 C.placed = true; C.x = nx; C.y = ny;
-                WidgetHost.SaveQuiet(c => { var w = c.Get(k); if (w != null) { w.placed = true; w.x = nx; w.y = ny; } });
+                WidgetHost.SaveQuiet(wc => { var w = wc.Get(k); if (w != null) { w.placed = true; w.x = nx; w.y = ny; } });
             }
             else OnBodyClick();
         };
@@ -389,6 +389,7 @@ abstract class DeskCard : Window
     }
     protected abstract void Build();
     public virtual void Stop() { }
+    public virtual void Refresh(WidgetsCfg all) { }
 
     // ---- position (physical pixels). first show / preset / screen gone: use the anchor corner
     public void Place(bool first)

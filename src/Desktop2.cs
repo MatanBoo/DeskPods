@@ -726,6 +726,7 @@ class DeskHost
     {
         foreach (var w in Wins) if (new WindowInteropHelper(w).Handle == h) return true;
         foreach (var w in Host.Widgets) if (new WindowInteropHelper(w).Handle == h) return true;
+        if (WidgetHost.IsOurs(h)) return true;
         return false;
     }
     public void PlaceAll()
@@ -735,6 +736,7 @@ class DeskHost
             IntPtr b = Native.DesktopLayer();
             if (surface != null) { var sh = new WindowInteropHelper(surface).Handle; if (sh != IntPtr.Zero) { PlaceAbove(sh, b); b = sh; } }
             foreach (var w in Host.Widgets) { var h = new WindowInteropHelper(w).Handle; if (h != IntPtr.Zero) PlaceAbove(h, b); }
+            foreach (var w in WidgetHost.Windows) { var h = new WindowInteropHelper(w).Handle; if (h != IntPtr.Zero) PlaceAbove(h, b); }
             foreach (var w in items.Values) { var h = new WindowInteropHelper(w).Handle; if (h != IntPtr.Zero) PlaceAbove(h, b); }
         }
         catch { }

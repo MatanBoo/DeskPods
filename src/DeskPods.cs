@@ -3063,7 +3063,7 @@ class PickerWindow : Window
 }
 
 // ---------------------------------------------------------------- manager
-class ManagerWindow : Window
+partial class ManagerWindow : Window
 {
     readonly List<FolderCfg> folders = Store.LoadAll();
     readonly HashSet<string> newIds = new HashSet<string>();
@@ -3099,8 +3099,8 @@ class ManagerWindow : Window
         sg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         sg.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         sg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var hd = UI.Lbl(L.T("התיקיות שלי"), 22, true, 1); hd.Margin = new Thickness(6, 0, 0, 16); sg.Children.Add(hd); sideHd = hd;
-        var ssv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = sideList };
+        var hd = UI.Lbl(L.T("התיקיות שלי"), 22, true, 1); hd.Margin = new Thickness(6, 0, 0, 16); sg.Children.Add(FoldersHeader(hd)); sideHd = hd;
+        var ssv = new ScrollViewer { Tag = "side-scroll", VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = sideList };
         Grid.SetRow(ssv, 1); sg.Children.Add(ssv);
         var bot = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
         newBtn = UI.Btn(rd, L.T("＋  תיקייה חדשה"), Accent, Colors.White); newBtn.Margin = new Thickness(0, 0, 0, 8); newBtn.Click += (s, e) => NewFolder();
@@ -3366,8 +3366,8 @@ class ManagerWindow : Window
     void BuildSide()
     {
         sideList.Children.Clear();
-        sideList.Children.Add(AllRow());
-        foreach (var f in Ordered())
+        if (foldersOpen) sideList.Children.Add(AllRow());
+        if (foldersOpen) foreach (var f in Ordered())
         {
             var fc = f; bool sel = f == cur && !showSettings;
             var row = new Border { CornerRadius = new CornerRadius(16), Padding = new Thickness(10), Margin = new Thickness(0, 0, 0, 6), Cursor = Cursors.Hand,
@@ -3396,7 +3396,8 @@ class ManagerWindow : Window
             MakeDrop(row, () => fc, on => row.Background = on ? new SolidColorBrush(Color.FromArgb(0x66, Accent.R, Accent.G, Accent.B)) : ((fc == cur && !showSettings) ? new SolidColorBrush(W(0x2A)) : Brushes.Transparent));
             sideList.Children.Add(row);
         }
-        if (folders.Count == 0) { var t = UI.Lbl(L.T("עדיין אין תיקיות"), 13.5, false, 0.5); t.Margin = new Thickness(8, 10, 8, 0); sideList.Children.Add(t); }
+        if (foldersOpen && folders.Count == 0) { var t = UI.Lbl(L.T("עדיין אין תיקיות"), 13.5, false, 0.5); t.Margin = new Thickness(8, 10, 8, 0); sideList.Children.Add(t); }
+        AddWidgetsSide();   // widgets: a collapsible section under the folders
         if (settingsBtn != null) settingsBtn.Background = new SolidColorBrush(showSettings ? Color.FromArgb(0x55, 255, 255, 255) : W(0x24));
         if (newBtn != null) newBtn.Background = new SolidColorBrush(Accent);
     }
@@ -3406,6 +3407,7 @@ class ManagerWindow : Window
     {
         nameBox = null; statusTxt = null; appsPanel = null; previewImg = null; appsCount = null;
         if (showSettings) { BuildSettings(); return; }
+        if (OnWidgetPage) { BuildWidgetPage(); return; }
         if (showAll && cur == null) { BuildAllFolders(); return; }
         if (cur == null)
         {
@@ -4703,6 +4705,7 @@ static class Program
             LockedVault.Install(app.Dispatcher);   // v0.11: idle timeout + Windows lock
             LockedVault.AutoLock += lid => { try { var hp = HostApp.Current; if (hp != null && hp.HasPopup(lid)) { var pw = hp.EnsurePopup(lid); if (pw != null && pw.IsOpen) pw.Quit(); } } catch { } };
             app.Exit += (s0, e0) => LockedVault.Shutdown();
+            try { WidgetHost.Start(app.Dispatcher); app.Exit += (s0, e0) => WidgetHost.Stop(); } catch (Exception ex) { Crash.Log("widgets", ex); }   // desktop widgets (all off until turned on in settings)
             Updater.OnAutoFound = u => { if (!GameMode.Active) Ipc.UpdateBalloon(u); };   // never a popup while a game runs
             Updater.StartAuto(app.Dispatcher);   // does nothing (no network) unless Settings.autoUpdate is on
             // v0.9.5: no floating corner popup any more; Decide stored the notice and the DeskPods window shows it as an in-app banner

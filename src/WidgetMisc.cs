@@ -292,7 +292,7 @@ class ClockWidget : DeskCard
     {
         var g = new Grid { Width = S, Height = S, FlowDirection = FlowDirection.LeftToRight };
         g.Children.Add(new Ellipse { Stroke = Fg(0.14), StrokeThickness = 7 });
-        var arc = new Path { Stroke = new SolidColorBrush(AccentC), StrokeThickness = 7, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+        var arc = new System.Windows.Shapes.Path { Stroke = new SolidColorBrush(AccentC), StrokeThickness = 7, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
         g.Children.Add(arc);
         var tt = T("", 34, false, 1); tt.FontWeight = FontWeights.Light; tt.HorizontalAlignment = HorizontalAlignment.Center; tt.VerticalAlignment = VerticalAlignment.Center; g.Children.Add(tt);
         var dd = T("", 13, true, 0.75);
@@ -389,7 +389,7 @@ static class Weather
             if (!day)
             {
                 var moon = Geometry.Combine(new EllipseGeometry(new Point(cx, cy), r, r), new EllipseGeometry(new Point(cx + r * 0.55, cy - r * 0.35), r * 0.85, r * 0.85), GeometryCombineMode.Exclude, null);
-                cv.Children.Add(new Path { Data = moon, Fill = new SolidColorBrush(Color.FromRgb(0xF2, 0xE6, 0xB8)) }); return;
+                cv.Children.Add(new System.Windows.Shapes.Path { Data = moon, Fill = new SolidColorBrush(Color.FromRgb(0xF2, 0xE6, 0xB8)) }); return;
             }
             for (int i = 0; i < 8; i++) { double a = i * Math.PI / 4; cv.Children.Add(new Line { X1 = cx + r * 1.3 * Math.Cos(a), Y1 = cy + r * 1.3 * Math.Sin(a), X2 = cx + r * 1.65 * Math.Cos(a), Y2 = cy + r * 1.65 * Math.Sin(a), Stroke = new SolidColorBrush(sunC), StrokeThickness = Math.Max(1.2, S / 22), StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round }); }
             var e = new Ellipse { Width = r * 2, Height = r * 2, Fill = new SolidColorBrush(sunC) }; Canvas.SetLeft(e, cx - r); Canvas.SetTop(e, cy - r); cv.Children.Add(e);
@@ -401,7 +401,7 @@ static class Weather
             g.Children.Add(new EllipseGeometry(new Point(x + w * 0.55, y + w * 0.22), w * 0.26, w * 0.24));
             g.Children.Add(new EllipseGeometry(new Point(x + w * 0.78, y + w * 0.35), w * 0.2, w * 0.17));
             g.Children.Add(new RectangleGeometry(new Rect(x + w * 0.12, y + w * 0.3, w * 0.8, w * 0.22), w * 0.11, w * 0.11));
-            cv.Children.Add(new Path { Data = g.GetFlattenedPathGeometry(), Fill = new SolidColorBrush(c) });
+            cv.Children.Add(new System.Windows.Shapes.Path { Data = g.GetFlattenedPathGeometry(), Fill = new SolidColorBrush(c) });
         };
         Action<Color, int> drops = (c, kind) =>
         {

@@ -17,7 +17,7 @@ class StocksWindow : Window
     {
         try
         {
-            if (open == null || !open.IsLoaded && open.closed) open = new StocksWindow();
+            if (open == null || open.closed) open = new StocksWindow();
             var w = open;
             if (!w.IsVisible) w.Show();
             if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
@@ -45,7 +45,7 @@ class StocksWindow : Window
     readonly DispatcherTimer searchT, liveT;
     Color Acc = Color.FromRgb(0x0A, 0x84, 0xFF);
     readonly Dictionary<string, Series> shown = new Dictionary<string, Series>();
-    int reqId;
+    int reqId, chartId;
 
     static Color Wc(byte a) { return Color.FromArgb(a, 255, 255, 255); }
     static TextBlock Lb(string t, double s, bool b, double a) { return UI.Lbl(t, s, b, a); }
@@ -306,7 +306,7 @@ class StocksWindow : Window
     // ---- chart
     void LoadChart()
     {
-        var syms = ChartSyms(); string range = cfg.range; int id = ++reqId;
+        var syms = ChartSyms(); string range = cfg.range; int id = ++chartId;
         shown.Clear(); chartMsg.Text = L.T("טוען…"); Draw();
         int left = syms.Count;
         foreach (var s0 in syms)
@@ -314,11 +314,11 @@ class StocksWindow : Window
             string s = s0;
             Market.Chart(Dispatcher, s, range, ser =>
             {
-                if (closed || id != reqId) return;
+                if (closed || id != chartId) return;
                 shown[s] = ser; left--; if (left <= 0 || s == selSym) { chartMsg.Text = ""; Draw(); UpdateHead(); }
             }, msg =>
             {
-                if (closed || id != reqId) return;
+                if (closed || id != chartId) return;
                 left--; if (s == selSym) chartMsg.Text = msg; Draw();
             });
         }
