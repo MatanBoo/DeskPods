@@ -930,7 +930,7 @@ public class GamesEngine
     }
     // something changed when games were last played (tracker tick, a game just closed): re-sort the folder live
     public void Resort() { if (enabled && SortMode == GameSort.Recent) Publish(); }
-    void SaveChoices() { try { Directory.CreateDirectory(DataDir); File.WriteAllText(ChoicesFile, choices.ToJson(), new UTF8Encoding(false)); } catch { } }
+    void SaveChoices() { try { Directory.CreateDirectory(DataDir); Store.WriteAtomic(ChoicesFile, choices.ToJson());   /* v0.13.6 one-step save */ } catch { } }
     void Publish()
     {
         List<GameInfo> vis;
@@ -1113,7 +1113,7 @@ public class GamesEngine
             {
                 if (!enabled) return;
                 ch = Play.Tick(nowUtc, running);
-                if (ch) { Directory.CreateDirectory(DataDir); File.WriteAllText(PlayFile, Play.ToJson(), new UTF8Encoding(false)); }
+                if (ch) { Directory.CreateDirectory(DataDir); Store.WriteAtomic(PlayFile, Play.ToJson());   /* v0.13.6 one-step save: play time survives a crash mid-save */ }
             }
             if (ch) Resort();
         }

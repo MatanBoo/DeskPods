@@ -440,6 +440,17 @@ static class WidgetSelfTest
                 string cu4 = L.Code; L.Apply("de"); string gde = PerfInfo.Gb(3.2); L.Apply("ru"); string gru = PerfInfo.Gb(3.2); L.Apply(cu4);
                 chk("widgets: sizes use the language's number format and unit (3,2 GB / 3,2 ГБ)", gde == "3,2 GB" && gru == "3,2 ГБ");
             }
+            // ---- v0.13.6 bug fixes
+            {
+                var me6 = System.Diagnostics.Process.GetCurrentProcess(); var other6 = System.Diagnostics.Process.GetProcesses().FirstOrDefault(x => { try { return !string.Equals(x.ProcessName, me6.ProcessName, StringComparison.OrdinalIgnoreCase); } catch { return false; } });
+                chk("fix: stopping the host can only end DeskPods itself, never another app with a reused id", Store.IsDeskPods(me6) && other6 != null && !Store.IsDeskPods(other6) && !Store.IsDeskPods(null));
+                string wf6 = Path.Combine(tmp, "cw-w6-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".json");
+                CommunityStore.WriteFile(wf6, System.Text.Encoding.UTF8.GetBytes("one")); bool w6a = File.ReadAllText(wf6) == "one"; CommunityStore.WriteFile(wf6, System.Text.Encoding.UTF8.GetBytes("two"));
+                chk("fix: installing a community widget writes its package in one step (no half-written package, no temp left)", w6a && File.ReadAllText(wf6) == "two" && !File.Exists(wf6 + ".tmp"));
+                string d6 = Path.Combine(tmp, "atomic6-" + Guid.NewGuid().ToString("N").Substring(0, 6)); Directory.CreateDirectory(d6);
+                foreach (var n6 in new[] { "takeover.json", "choices.json", "playtime.json" }) { Store.WriteAtomic(Path.Combine(d6, n6), "{\"v\":1}"); Store.WriteAtomic(Path.Combine(d6, n6), "{\"v\":2}"); }
+                chk("fix: desktop icon layout, game choices and play time are saved in one step", Directory.GetFiles(d6).Length == 3 && Directory.GetFiles(d6).All(x => File.ReadAllText(x) == "{\"v\":2}"));
+            }
             // ---- v0.13.5 bug fixes
             {
                 string cur5 = L.Code; L.Apply("en");

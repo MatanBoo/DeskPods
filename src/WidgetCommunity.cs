@@ -424,7 +424,7 @@ static class CommunityStore
         if (e == null || e.Pkg == null || e.Bytes == null) { err = e == null ? "" : e.Problem; return false; }
         List<string> pe; var p = CwPackage.Parse(Encoding.UTF8.GetString(e.Bytes), out pe);
         if (p == null || p.Id != e.Id) { err = "invalid package"; return false; }
-        Directory.CreateDirectory(Dir); File.WriteAllBytes(FileOf(p.Id), e.Bytes);
+        Directory.CreateDirectory(Dir); WriteFile(FileOf(p.Id), e.Bytes);   /* v0.13.6 one-step write */
         try { File.WriteAllLines(System.IO.Path.Combine(Dir, p.Id + ".src"), new[] { e.Loc ?? "", e.Catalog ?? "" }); } catch { }   // where its logo / screenshots live
         string id = p.Id;
         WidgetStore.Update(c => { var w = c.community.FirstOrDefault(x => x.id == id); if (w == null) { w = new WCfg { id = id, anchor = "tr" }; c.community.Add(w); } w.on = true; });
@@ -445,14 +445,19 @@ static class CommunityStore
                 if (e == null || !Installed(e.Id)) continue;
                 var cur = Load(e.Id); if (!IsNewer(e, cur)) continue;
                 List<string> pe; var p = CwPackage.Parse(Encoding.UTF8.GetString(e.Bytes), out pe); if (p == null || p.Id != e.Id) continue;
-                string f = FileOf(e.Id), tmp = f + ".tmp";
-                File.WriteAllBytes(tmp, e.Bytes); if (File.Exists(f)) File.Replace(tmp, f, null); else File.Move(tmp, f);
+                WriteFile(FileOf(e.Id), e.Bytes);
                 try { File.WriteAllLines(System.IO.Path.Combine(Dir, e.Id + ".src"), new[] { e.Loc ?? "", e.Catalog ?? "" }); } catch { }
                 done.Add(e.Id);
             }
             catch (Exception ex) { Crash.Log("community update " + (e == null ? "" : e.Id), ex); }
         }
         return done;
+    }
+    // v0.13.6 a widget package is written to a temp file first and then swapped in, so a crash mid-install can't leave a broken package
+    public static void WriteFile(string f, byte[] b)
+    {
+        string tmp = f + ".tmp";
+        File.WriteAllBytes(tmp, b); if (File.Exists(f)) File.Replace(tmp, f, null); else File.Move(tmp, f);
     }
     public static DateTime Stamp(string id) { try { var f = FileOf(id); return f != null && File.Exists(f) ? File.GetLastWriteTimeUtc(f) : DateTime.MinValue; } catch { return DateTime.MinValue; } }
     public static string[] Source(string id) { try { var f = FileOf(id); var s = f == null ? null : System.IO.Path.ChangeExtension(f, ".src"); return s != null && File.Exists(s) ? File.ReadAllLines(s) : new[] { "", "" }; } catch { return new[] { "", "" }; } }

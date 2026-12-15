@@ -609,8 +609,13 @@ static class Store
         for (int i = 0; i < 30 && HostRunning(); i++) System.Threading.Thread.Sleep(100);
         if (HostRunning())
         {
-            try { int pid = int.Parse(File.ReadAllText(System.IO.Path.Combine(Dir, "host.pid"))); Process.GetProcessById(pid).Kill(); } catch { }
+            try { int pid = int.Parse(File.ReadAllText(System.IO.Path.Combine(Dir, "host.pid")).Trim()); var hp = Process.GetProcessById(pid); if (IsDeskPods(hp)) hp.Kill(); } catch { }   /* v0.13.6 never another app that reused an old id */
         }
+    }
+    // v0.13.6 the forced stop only ever ends a DeskPods process (a stale host.pid can point at another app that got the same id)
+    public static bool IsDeskPods(Process p)
+    {
+        try { return p != null && string.Equals(p.ProcessName, Process.GetCurrentProcess().ProcessName, StringComparison.OrdinalIgnoreCase); } catch { return false; }
     }
     public static void SetHostMode(bool on)
     {

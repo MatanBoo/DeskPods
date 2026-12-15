@@ -922,7 +922,7 @@ class DeskHost
         try { if (File.Exists(SaveFile)) { var d = js.Deserialize<Dictionary<string, double[]>>(File.ReadAllText(SaveFile)); if (d != null) { double[] sg; bool ok = d.TryGetValue("__sig", out sg) && sg.Length == 3 && sg.SequenceEqual(Sig()); if (ok) foreach (var kv in d) if (kv.Key != "__sig" && kv.Value != null && kv.Value.Length == 2) saved[kv.Key] = kv.Value; } } } catch { }
     }
     double[] Sig() { return new[] { Math.Round(Metrics.M.CellW), Math.Round(Metrics.M.CellH), Math.Round(Metrics.M.Icon) }; }
-    void SaveSaved() { if (!Active) return; try { var d = new Dictionary<string, double[]>(saved); d["__sig"] = Sig(); File.WriteAllText(SaveFile, js.Serialize(d)); } catch { } }
+    void SaveSaved() { if (!Active) return; try { var d = new Dictionary<string, double[]>(saved); d["__sig"] = Sig(); Store.WriteAtomic(SaveFile, js.Serialize(d)); }   /* v0.13.6 one-step save: the desktop icon layout survives a crash mid-save */ catch { } }
     public void Enable()
     {
         if (Active) return;
