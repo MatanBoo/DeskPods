@@ -511,7 +511,7 @@ static class WidgetHost
         var want = new Dictionary<string, WCfg>();
         foreach (var k in WidgetStore.Kinds) { var w = c.Get(k); if (w != null && w.on) want[k] = w; }
         foreach (var p in c.pins) want["pin:" + p.id] = p;
-        foreach (var p in c.community) if (p.on && CommunityStore.Installed(p.id)) want["cw:" + p.id] = p;
+        if (Pkg.CommunityAllowed) foreach (var p in c.community) if (p.on && CommunityStore.Installed(p.id)) want["cw:" + p.id] = p;
         foreach (var k in live.Keys.ToList()) if (!want.ContainsKey(k)) { var w = live[k]; live.Remove(k); try { w.Stop(); w.Close(); } catch { } }
         bool added = false;
         foreach (var kv in want)
@@ -525,6 +525,7 @@ static class WidgetHost
         if (added) PlaceZ();
         if (live.Count == 0) Market.StopAll();
     }
+    public static DeskCard MakeForTest(string kind, WCfg c) { return Make(kind, c); }
     static DeskCard Make(string kind, WCfg c)
     {
         switch (kind)
@@ -540,7 +541,7 @@ static class WidgetHost
             case "listen": return new ListenWidget(c);
         }
         if (kind.StartsWith("pin:")) return new PinWidget(kind, c);
-        if (kind.StartsWith("cw:")) { var p = CommunityStore.Load(kind.Substring(3)); return p == null ? null : new CommunityWidget(kind.Substring(3), p, c); }
+        if (kind.StartsWith("cw:") && Pkg.CommunityAllowed) { var p = CommunityStore.Load(kind.Substring(3)); return p == null ? null : new CommunityWidget(kind.Substring(3), p, c); }
         return null;
     }
     public static void PlaceZ()

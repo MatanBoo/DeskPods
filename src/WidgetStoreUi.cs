@@ -33,7 +33,7 @@ partial class ManagerWindow
         var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.Children.Add(Tile("\uE719", true, 52));
         var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-        sp.Children.Add(UI.Lbl(L.T("חנות ווידג'טים"), 15.5, true, 1)); sp.Children.Add(UI.Lbl(L.T("רשמיים וקהילה"), 12.5, false, 0.55));
+        sp.Children.Add(UI.Lbl(L.T("חנות ווידג'טים"), 15.5, true, 1)); sp.Children.Add(UI.Lbl(Pkg.CommunityAllowed ? L.T("רשמיים וקהילה") : L.T("רשמי ומאומת"), 12.5, false, 0.55));
         Grid.SetColumn(sp, 1); g.Children.Add(sp); row.Child = g;
         row.MouseEnter += (s, e) => { if (!WidgetSel("store")) row.Background = new SolidColorBrush(W(0x16)); };
         row.MouseLeave += (s, e) => { row.Background = WidgetSel("store") ? new SolidColorBrush(W(0x2A)) : Brushes.Transparent; };
@@ -74,7 +74,7 @@ partial class ManagerWindow
         wcfg = WidgetStore.Load();
         var root = new StackPanel { Margin = new Thickness(36, 30, 36, 30), Tag = "widget-page:store" };
         root.Children.Add(UI.Lbl(L.T("חנות ווידג'טים"), 24, true, 1));
-        var sub = UI.Lbl(L.T("הוסף ווידג'טים לשולחן העבודה. הרשמיים נבנו ונבדקו על ידי DeskPods; ווידג'טים מהקהילה נוצרו על ידי משתמשים."), 13, false, 0.6); sub.TextWrapping = TextWrapping.Wrap; sub.Margin = new Thickness(0, 4, 0, 16); root.Children.Add(sub);
+        var sub = UI.Lbl(Pkg.CommunityAllowed ? L.T("הוסף ווידג'טים לשולחן העבודה. הרשמיים נבנו ונבדקו על ידי DeskPods; ווידג'טים מהקהילה נוצרו על ידי משתמשים.") : L.T("הוסף ווידג'טים לשולחן העבודה. כל הווידג'טים כאן רשמיים, נבנו ונבדקו על ידי DeskPods."), 13, false, 0.6); sub.TextWrapping = TextWrapping.Wrap; sub.Margin = new Thickness(0, 4, 0, 16); root.Children.Add(sub);
         var grid = new Grid(); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) }); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         // ---- official and verified
         var off = new StackPanel { Tag = "store-official" };
@@ -140,7 +140,8 @@ partial class ManagerWindow
             row.Children.Add(SmallBtn(L.T("טען מחדש"), false, () => { string u = box.Text.Trim(); if (u == "") u = CwCatalog.DefaultUrl; wcfg = WidgetStore.Update(c => c.storeUrl = u); LoadCommunity(); BuildMain(); }));
             com.Children.Add(Card(SRow(L.T("כתובת הקטלוג"), L.T("מאיפה נטענת רשימת הווידג'טים של הקהילה."), row, true)));
         }
-        grid.Children.Add(com);
+        if (Pkg.CommunityAllowed) grid.Children.Add(com);
+        else { Grid.SetColumnSpan(off, 3); }   // Store (MSIX) build: official widgets only
         root.Children.Add(grid);
         mainHost.Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = root, Focusable = false };
     }
@@ -203,7 +204,7 @@ partial class ManagerWindow
     void BuildStoreDetails(string key)
     {
         wcfg = WidgetStore.Load();
-        var d = DetailOf(key); if (d == null) { widgetPage = "store"; BuildStorePage(); return; }
+        var d = (key.StartsWith("cw:") && !Pkg.CommunityAllowed) ? null : DetailOf(key); if (d == null) { widgetPage = "store"; BuildStorePage(); return; }
         var root = new StackPanel { Margin = new Thickness(36, 24, 36, 30), Tag = "store-details:" + key };
         var back = SmallBtn((L.Flow == FlowDirection.RightToLeft ? "\u2192 " : "\u2190 ") + L.T("חזרה לחנות"), false, () => OpenWidget("store")); back.HorizontalAlignment = HorizontalAlignment.Left; back.Margin = new Thickness(0, 0, 0, 14); root.Children.Add(back);
         // header: logo / icon, name, creator

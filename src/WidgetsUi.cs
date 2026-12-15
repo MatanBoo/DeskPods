@@ -53,9 +53,9 @@ partial class ManagerWindow
         if (!widgetsOpen) return;
         sideList.Children.Add(StoreSideRow());   // v0.13 widget store
         foreach (var k in WidgetStore.Kinds) if (wcfg.Get(k).added) sideList.Children.Add(WidgetSideRow(k));
-        if (!WidgetStore.Kinds.Any(k => wcfg.Get(k).added) && !wcfg.community.Any(x => CommunityStore.Installed(x.id)))
+        if (!WidgetStore.Kinds.Any(k => wcfg.Get(k).added) && !(Pkg.CommunityAllowed && wcfg.community.Any(x => CommunityStore.Installed(x.id))))
         { var hint = UI.Lbl(L.T("עוד לא הוספת ווידג'טים. אפשר להוסיף אותם מהחנות."), 12.5, false, 0.55); hint.TextWrapping = TextWrapping.Wrap; hint.Margin = new Thickness(10, 0, 6, 8); hint.Tag = "widgets-empty"; sideList.Children.Add(hint); }
-        foreach (var cw in wcfg.community) if (CommunityStore.Installed(cw.id)) sideList.Children.Add(WidgetSideRow("cw:" + cw.id));
+        if (Pkg.CommunityAllowed) foreach (var cw in wcfg.community) if (CommunityStore.Installed(cw.id)) sideList.Children.Add(WidgetSideRow("cw:" + cw.id));
     }
     FrameworkElement WidgetSideRow(string kind)
     {

@@ -217,6 +217,10 @@ static class WidgetSelfTest
                 chk("store details: a video opens in the default player only when it's a real video from the catalog", StoreMedia.CanOpen(vid, null) && !StoreMedia.CanOpen(realPng, null) && !StoreMedia.CanOpen(System.IO.Path.Combine(mdir, "w", "x.exe"), null));
             }
             finally { StoreMedia.DirOverride = null; }
+            chk("store build flag: this copy is not the Microsoft Store package, so the Community column is shown", !Pkg.IsPackaged && Pkg.CommunityAllowed);
+            Pkg.ForceForTest = true;
+            try { chk("store build flag: in the Microsoft Store (MSIX) build the Community column and community widgets are hidden", !Pkg.CommunityAllowed && WidgetHost.MakeForTest("cw:test.hello", new WCfg { id = "test.hello" }) == null); }
+            finally { Pkg.ForceForTest = null; }
             var fresh = new WidgetsCfg(); WidgetStore.Fix(fresh);
             chk("store: a new install starts with no widgets added (everything comes from the store)", WidgetStore.Kinds.All(k => !fresh.Get(k).added && !fresh.Get(k).on) && fresh.community.Count == 0 && fresh.version == 2);
             var mig = WidgetStore.Parse("{\"version\":1,\"stocks\":{\"on\":true},\"music\":{\"on\":true},\"clock\":{\"on\":true},\"weather\":{\"on\":true},\"perf\":{\"on\":true},\"timer\":{\"on\":true},\"note\":{\"on\":false}}");

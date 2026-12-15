@@ -4,6 +4,7 @@ using System.Collections.Generic;
 static class WidgetLang
 {
     public static readonly string[] KeysForTest = {
+        "הוסף ווידג'טים לשולחן העבודה. כל הווידג'טים כאן רשמיים, נבנו ונבדקו על ידי DeskPods.",
         "גרסה {0}",
         "הסרטון ייפתח בנגן או בדפדפן",
         "חזרה לחנות",
@@ -441,5 +442,6 @@ static class WidgetLang
         if (!tr.ContainsKey("קהילה · לא נבדק על ידי המפתח")) tr["קהילה · לא נבדק על ידי המפתח"] = new[] { "Community · not checked by the developer", "Сообщество · не проверено разработчиком", "المجتمع · لم يفحصها المطوّر", "Comunidad · no revisado por el desarrollador", "Communauté · non vérifié par le développeur", "Community · nicht vom Entwickler geprüft", "Comunidade · não verificado pelo desenvolvedor", "社区 · 未经开发者检查" };
         if (!tr.ContainsKey("רשמי ומאומת")) tr["רשמי ומאומת"] = new[] { "Official and verified", "Официальный и проверенный", "رسمية وموثّقة", "Oficial y verificado", "Officiel et vérifié", "Offiziell und geprüft", "Oficial e verificado", "官方认证" };
         if (!tr.ContainsKey("תיאור")) tr["תיאור"] = new[] { "Description", "Описание", "الوصف", "Descripción", "Description", "Beschreibung", "Descrição", "描述" };
+        if (!tr.ContainsKey("הוסף ווידג'טים לשולחן העבודה. כל הווידג'טים כאן רשמיים, נבנו ונבדקו על ידי DeskPods.")) tr["הוסף ווידג'טים לשולחן העבודה. כל הווידג'טים כאן רשמיים, נבנו ונבדקו על ידי DeskPods."] = new[] { "Add widgets to your desktop. Every widget here is official, built and checked by DeskPods.", "Добавляйте виджеты на рабочий стол. Все виджеты здесь официальные, созданы и проверены DeskPods.", "أضف أدوات إلى سطح المكتب. كل الأدوات هنا رسمية، صنعتها DeskPods وفحصتها.", "Añade widgets al escritorio. Todos los widgets aquí son oficiales, creados y revisados por DeskPods.", "Ajoutez des widgets au bureau. Tous les widgets ici sont officiels, créés et vérifiés par DeskPods.", "Füge Widgets zum Desktop hinzu. Alle Widgets hier sind offiziell, von DeskPods gebaut und geprüft.", "Adicione widgets à área de trabalho. Todos os widgets aqui são oficiais, feitos e verificados pelo DeskPods.", "向桌面添加小组件。这里的所有小组件都是官方的，由 DeskPods 制作并检查。" };
     }
 }

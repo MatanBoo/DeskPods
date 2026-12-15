@@ -627,6 +627,30 @@ static class OfficialInfo
 }
 
 
+// v0.13: running as the Microsoft Store (MSIX) package? The Store build shows only the official widgets (no Community column,
+// no community widgets), so everything in it is ours and checked.
+static class Pkg
+{
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int GetCurrentPackageFullName(ref int length, StringBuilder name);
+    public static bool? ForceForTest;
+    static bool? cached;
+    public static bool IsPackaged
+    {
+        get
+        {
+            if (ForceForTest.HasValue) return ForceForTest.Value;
+            if (cached.HasValue) return cached.Value;
+            bool r = false;
+            try { int len = 0; int rc = GetCurrentPackageFullName(ref len, null); r = rc != 15700; }   // 15700 = APPMODEL_ERROR_NO_PACKAGE; Windows 7 / no API: not packaged
+            catch { r = false; }
+            cached = r; return r;
+        }
+    }
+    public static bool CommunityAllowed { get { return !IsPackaged; } }
+}
+
+
 // --storetest <outdir> <catalog>: the community store end to end against a LOCAL test catalog (community-repo/index.json):
 // read + verify, install all, show each widget off-screen, read the live data (read only), tamper check, remove all.
 // Uses a throwaway settings file and widget folder in <outdir>; the real DeskPods settings are never touched.
@@ -642,7 +666,7 @@ static class StoreTest
         {
             try
             {
-                WidgetStore.PathOverride = System.IO.Path.Combine(outDir, "widgets.json"); CommunityStore.DirOverride = System.IO.Path.Combine(outDir, "community");
+                WidgetStore.PathOverride = System.IO.Path.Combine(outDir, "widgets.json"); CommunityStore.DirOverride = System.IO.Path.Combine(outDir, "community"); StoreMedia.DirOverride = System.IO.Path.Combine(outDir, "media-cache");
                 try { File.Delete(WidgetStore.PathOverride); } catch { }
                 DeskCard.NoPlace = true;
                 string err; var list = CwCatalog.Load(cat, out err);
@@ -685,6 +709,7 @@ static class StoreTest
                     }
                 bool blocked = false; try { CwNet.GetJson("https://example.com/", new List<string> { "api.github.com" }); } catch (InvalidOperationException) { blocked = true; } catch { }
                 chk("a request to a host the package did not declare is blocked", blocked);
+                if (CwCatalog.IsLocal(cat)) {
                 string tdir = System.IO.Path.Combine(outDir, "tampered"); if (Directory.Exists(tdir)) Directory.Delete(tdir, true);
                 string srcDir = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(cat));
                 foreach (var f in Directory.GetFiles(srcDir, "*.json", SearchOption.AllDirectories)) { var rel = f.Substring(srcDir.Length + 1); var dst = System.IO.Path.Combine(tdir, rel); Directory.CreateDirectory(System.IO.Path.GetDirectoryName(dst)); File.Copy(f, dst); }
@@ -692,6 +717,9 @@ static class StoreTest
                 File.WriteAllText(victim, File.ReadAllText(victim).Replace("\"1.0.0\"", "\"1.0.1\""));
                 var tl = CwCatalog.Load(System.IO.Path.Combine(tdir, "index.json"), out err);
                 chk("a changed package is refused (checksum)", tl.Count(x => x.Pkg == null && x.Problem.Contains("checksum")) == 1);
+                }
+                // the store page details (logo, screenshots, avatar) come down through the checked media cache
+                foreach (var en in list.Where(x => x.Pkg != null)) { string host = StoreMedia.CatalogHost(cat); var lg = StoreMedia.Resolve(en.Loc, en.Pkg.Logo); var sh = en.Pkg.Media.Count > 0 ? StoreMedia.Resolve(en.Loc, en.Pkg.Media[0].Url) : null; chk("details media for " + en.Id + " (logo, screenshot, avatar)", (lg == null || StoreMedia.Image(lg, host) != null) && (sh == null || StoreMedia.Image(sh, host) != null) && (en.Pkg.AuthorGithub == "" || StoreMedia.Image(StoreMedia.Avatar(en.Pkg.AuthorGithub), host) != null)); }
                 foreach (var w in wins) { w.Stop(); w.Close(); }
                 foreach (var en in list) CommunityStore.Remove(en.Id);
                 chk("remove deletes the widget and its settings", WidgetStore.Load().community.Count == 0 && !list.Any(x => CommunityStore.Installed(x.Id)));
