@@ -1,0 +1,16 @@
+{
+  "_comment": "Store badges. Only the maintainer edits this file; widget submissions can't change it.",
+  "recommended": [
+    "matanboo.world-clocks"
+  ],
+  "by_developer": [
+    "matanboo.world-clocks",
+    "matanboo.crypto-trending",
+    "matanboo.github-repo"
+  ],
+  "verified": [
+    "matanboo.world-clocks",
+    "matanboo.crypto-trending",
+    "matanboo.github-repo"
+  ]
+}

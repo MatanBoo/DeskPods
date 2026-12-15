@@ -144,7 +144,7 @@ class ListenWidget : DeskCard
         poll.Tick += (s, e) =>
         {
             if (busy || (DateTime.Now - ListenLog.LastFeed).TotalSeconds < 2.5) return;
-            if (GameMode.Lite) return;
+            if (GameMode.Lite || Demo) return;
             busy = true; string k = lk;
             WNet.Async(Dispatcher, () => MediaCtl.Poll(k), sn => { busy = false; if (sn.ArtChanged) lk = sn.Key; ListenLog.Feed(sn, DateTime.Now); }, ex => { busy = false; });
         };

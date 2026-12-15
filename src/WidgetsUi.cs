@@ -18,6 +18,7 @@ partial class ManagerWindow
     public void OpenWidget(string kind)
     {
         if (!ConfirmLeave()) return;
+        if (kind == "store" && !(OnWidgetPage && (widgetPage ?? "").StartsWith("store"))) { try { wcfg = WidgetStore.Update(c => { c.storeFilter = "official"; c.storeSort = "stars"; }); } catch { } }   // entering the store: official only, by GitHub stars
         widgetPage = kind; showSettings = false; showAll = false; cur = null; BuildSide(); BuildMain();
     }
     bool WidgetSel(string k) { return widgetPage == k && cur == null && !showAll && !showSettings; }
@@ -51,11 +52,7 @@ partial class ManagerWindow
         ((FrameworkElement)h).Margin = new Thickness(0, 18, 0, 0);
         sideList.Children.Add(h);
         if (!widgetsOpen) return;
-        sideList.Children.Add(StoreSideRow());   // v0.13 widget store
-        foreach (var k in WidgetStore.Kinds) if (wcfg.Get(k).added) sideList.Children.Add(WidgetSideRow(k));
-        if (!WidgetStore.Kinds.Any(k => wcfg.Get(k).added) && !(Pkg.CommunityAllowed && wcfg.community.Any(x => CommunityStore.Installed(x.id))))
-        { var hint = UI.Lbl(L.T("עוד לא הוספת ווידג'טים. אפשר להוסיף אותם מהחנות."), 12.5, false, 0.55); hint.TextWrapping = TextWrapping.Wrap; hint.Margin = new Thickness(10, 0, 6, 8); hint.Tag = "widgets-empty"; sideList.Children.Add(hint); }
-        if (Pkg.CommunityAllowed) foreach (var cw in wcfg.community) if (CommunityStore.Installed(cw.id)) sideList.Children.Add(WidgetSideRow("cw:" + cw.id));
+        AddWidgetNav();   // v0.13.1 "My widgets" + "Widget store" pages in the main window
     }
     FrameworkElement WidgetSideRow(string kind)
     {
@@ -88,7 +85,8 @@ partial class ManagerWindow
 
     void BuildWidgetPage()
     {
-        if (widgetPage == "store") { BuildStorePage(); return; }
+        if (widgetPage == "store") { BuildStoreApp(); return; }
+        if (widgetPage == "mine") { BuildMyWidgets(); return; }
         if (widgetPage != null && widgetPage.StartsWith("store:")) { BuildStoreDetails(widgetPage.Substring(6)); return; }
         wcfg = WidgetStore.Load();
         string k = widgetPage; var w = wcfg.Get(k); if (w == null) { widgetPage = null; BuildMain(); return; }
@@ -166,12 +164,48 @@ partial class ManagerWindow
     }
     FrameworkElement NoteOptions(WCfg w)
     {
-        var tb = new TextBox { Text = w.text ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 110, MaxLength = 4000, FontSize = 14, Padding = new Thickness(10), FlowDirection = L.Flow, Tag = "note-text", VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var deb = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
-        deb.Tick += (s, e) => { deb.Stop(); string v = tb.Text; Wupd("note", x => x.text = v, false); };
-        tb.TextChanged += (s, e) => { deb.Stop(); deb.Start(); };
-        tb.LostFocus += (s, e) => { if (deb.IsEnabled) { deb.Stop(); string v = tb.Text; Wupd("note", x => x.text = v, false); } };
-        return Card(SRow(L.T("מה כתוב בפתק"), L.T("נשמר לבד תוך כדי כתיבה."), tb, true));
+        // v0.13.1 every note: its text (saved while typing), shown / hidden, delete; plus "New note"
+        var rows = new List<FrameworkElement>();
+        var all = new List<string> { "note" }; all.AddRange(wcfg.notes.Select(n => "note:" + n.id));
+        int i = 0;
+        foreach (var nk in all)
+        {
+            string k = nk; var nw = wcfg.Get(k); if (nw == null) continue; i++;
+            var tb = new TextBox { Text = nw.text ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 80, MaxLength = 4000, FontSize = 14, Padding = new Thickness(10), FlowDirection = L.Flow, Tag = "note-text", VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MinWidth = 300 };
+            var deb = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+            deb.Tick += (s, e) => { deb.Stop(); string v = tb.Text; Wupd(k, x => x.text = NoteWidget.Clean(v), false); };
+            tb.TextChanged += (s, e) => { deb.Stop(); deb.Start(); };
+            tb.LostFocus += (s, e) => { if (deb.IsEnabled) { deb.Stop(); string v = tb.Text; Wupd(k, x => x.text = NoteWidget.Clean(v), false); } };
+            var shown = Toggle(nw.on, v => { Wupd(k, x => x.on = v, false); }); shown.Tag = "toggle";
+            var del = SmallBtn(L.T("מחק פתק"), false, () =>
+            {
+                var cur2 = WidgetStore.Load().Get(k);
+                if (cur2 != null && !string.IsNullOrWhiteSpace(cur2.text) && Dlg.Show(this, L.T("למחוק את הפתק?"), L.T("הטקסט שבפתק יימחק."), new[] { L.T("מחק"), L.T("ביטול") }, 1, 0) != 0) return;
+                wcfg = WidgetStore.Update(c => NoteWidget.Delete(c, k)); BuildSide(); BuildMain();
+            }); del.Tag = "note-delete";
+            var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+            bar.Children.Add(shown); var sl = UI.Lbl(L.T("מוצג על שולחן העבודה"), 12.5, false, 0.65); sl.VerticalAlignment = VerticalAlignment.Center; sl.Margin = new Thickness(8, 0, 16, 0); bar.Children.Add(sl); bar.Children.Add(del);
+            var cols = new WrapPanel { Margin = new Thickness(0, 8, 0, 0), Tag = "note-colors" };
+            for (int ci = 0; ci < NoteWidget.Colors.Length; ci++)
+            {
+                string cc = NoteWidget.Colors[ci]; bool sel = (nw.color ?? "") == cc;
+                var dot = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.Hand, Tag = "note-color:" + (cc == "" ? "default" : cc), ToolTip = L.T(NoteWidget.ColorNames[ci]),
+                    Background = cc == "" ? (Brush)new LinearGradientBrush(Colors.White, Color.FromRgb(0x30, 0x30, 0x38), 45) : new SolidColorBrush(NoteWidget.ColorOf(cc)),
+                    BorderBrush = new SolidColorBrush(sel ? Colors.White : W(0x55)), BorderThickness = new Thickness(sel ? 2.5 : 1) };
+                dot.MouseLeftButtonUp += (s2, e2) => Wupd(k, x => x.color = cc, true);
+                cols.Children.Add(dot);
+            }
+            var sp = new StackPanel(); sp.Children.Add(tb); sp.Children.Add(cols); sp.Children.Add(bar);
+            rows.Add(SRow(string.Format(L.T("פתק {0}"), i), i == 1 ? L.T("נשמר לבד תוך כדי כתיבה. אפשר גם ללחוץ פעמיים על פתק בשולחן העבודה ולכתוב בו ישירות.") : null, sp, false));
+        }
+        var add = SmallBtn("\uFF0B " + L.T("פתק חדש"), true, () =>
+        {
+            string made = null; wcfg = WidgetStore.Update(c => { made = NoteWidget.Add(c, c.note, false, 0, 0); });
+            if (made == null) Dlg.Show(this, L.T("פתקים"), string.Format(L.T("אפשר עד {0} פתקים."), NoteWidget.MaxNotes), new[] { L.T("אישור") }, 0, -1);
+            BuildSide(); BuildMain();
+        }); add.Tag = "note-add"; add.HorizontalAlignment = HorizontalAlignment.Left;
+        rows.Add(SRow(L.T("פתקים"), L.T("אפשר להוסיף כמה פתקים שרוצים. כל פתק נגרר למקום משלו על שולחן העבודה."), add, true));
+        return Card(rows.ToArray());
     }
     FrameworkElement TimerOptions(WCfg w)
     {

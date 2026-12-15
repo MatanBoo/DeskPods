@@ -119,6 +119,25 @@
                 }
               }
             }
+          },
+          "repo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "GitHub repository (owner/name) used for the star count"
+          },
+          "recommended": {
+            "type": "boolean",
+            "description": "Recommended by the developer (set only in curation.json)"
+          },
+          "by_developer": {
+            "type": "boolean",
+            "description": "Created by the developer (set only in curation.json)"
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "Verified and checked by the developer (set only in curation.json)"
           }
         }
       }

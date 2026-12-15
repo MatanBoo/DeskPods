@@ -13,6 +13,7 @@ const TYPES = ["title", "text", "caption", "big", "divider", "spacer", "bar", "l
 const FIELDS = ["text", "sub", "label", "items", "value", "max", "url", "format", "tz", "to", "limit", "height", "type"];
 const ID_RX = /^[a-z0-9][a-z0-9-]{1,40}(\.[a-z0-9][a-z0-9-]{0,40}){0,4}$/;
 const HOST_RX = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
+const REPO_RX = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}\/[A-Za-z0-9._-]{1,100}$/;
 const USER_RX = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/, DATE_RX = /^\d{4}-\d{2}-\d{2}$/;
 const MEDIA_REL_RX = /^[A-Za-z0-9_\-]+(\/[A-Za-z0-9_\-]+){0,2}\.(png|jpg|jpeg|gif|webp|mp4|webm)$/i;
 const GITHUB_HOSTS = ["github.com", "raw.githubusercontent.com", "avatars.githubusercontent.com", "user-images.githubusercontent.com"];
@@ -74,6 +75,7 @@ export function validate(raw) {
       }
     }
   }
+  if ("repo" in o && !(typeof o.repo === "string" && REPO_RX.test(o.repo) && !/\/\.\.?$/.test(o.repo))) err.push("repo must be a GitHub repository: owner/name");
   if ("author_github" in o && !(typeof o.author_github === "string" && USER_RX.test(o.author_github))) err.push("author_github must be a GitHub user name");
   for (const k of ["published", "updated"]) if (k in o && !(typeof o[k] === "string" && DATE_RX.test(o[k]) && !isNaN(Date.parse(o[k])))) err.push(k + " must be a date like 2026-12-15");
   if (o.published && o.updated && o.updated < o.published) err.push("updated is before published");
@@ -122,6 +124,8 @@ const sha = b => createHash("sha256").update(b).digest("hex");
 function main() {
   const write = process.argv.includes("--write-index");
   const dir = join(ROOT, "widgets"); const problems = []; const entries = [];
+  const cp = join(ROOT, "curation.json"); const curation = { recommended: [], by_developer: [], verified: [] };
+  if (existsSync(cp)) { try { const c = JSON.parse(readFileSync(cp, "utf8")); for (const k of Object.keys(curation)) if (Array.isArray(c[k])) curation[k] = c[k].filter(x => typeof x === "string" && ID_RX.test(x)); } catch { problems.push("curation.json is not valid JSON"); } }
   for (const id of readdirSync(dir).sort()) {
     const wdir = join(dir, id); if (!statSync(wdir).isDirectory()) { problems.push("widgets/" + id + ": only folders are allowed here"); continue; }
     const walk = (d, rel) => { for (const f of readdirSync(d)) { const full = join(d, f), r = rel ? rel + "/" + f : f; if (statSync(full).isDirectory()) { if (r.split("/").length > 3) problems.push("widgets/" + id + "/" + r + ": folders too deep"); else walk(full, r); } else if (!(r === "widget.json" || r === "README.md" || MEDIA_REL_RX.test(r))) problems.push("widgets/" + id + "/" + r + ": only widget.json, README.md and image / video files are allowed"); else if (MEDIA_REL_RX.test(r)) { const size = statSync(full).size; if (size > (isVideo(r) ? MAX_VIDEO : MAX_IMAGE)) problems.push("widgets/" + id + "/" + r + ": too big (images up to 2 MB, videos up to 25 MB)"); if (!isVideo(r) && !looksLikeImage(readFileSync(full))) problems.push("widgets/" + id + "/" + r + ": not a real image"); } } };
@@ -138,7 +142,10 @@ function main() {
       published: pkg.published || null, updated: pkg.updated || pkg.published || null,
       logo: pkg.logo ? (/^https:/i.test(pkg.logo) ? pkg.logo : "widgets/" + id + "/" + pkg.logo) : null,
       media: (pkg.media || []).map(m => ({ type: m.type, url: /^https:/i.test(m.url) ? m.url : "widgets/" + id + "/" + m.url, ...(m.caption ? { caption: m.caption } : {}) })),
-      version: pkg.version, package: "widgets/" + id + "/widget.json", sha256: sha(bytes), bytes: bytes.length, network: hosts
+      version: pkg.version, package: "widgets/" + id + "/widget.json", sha256: sha(bytes), bytes: bytes.length, network: hosts,
+      repo: pkg.repo || null,
+      // badges come only from curation.json, which only the maintainer can change (a submission may touch only widgets/<id>/ and index.json)
+      recommended: curation.recommended.includes(pkg.id), by_developer: curation.by_developer.includes(pkg.id), verified: curation.verified.includes(pkg.id)
     });
   }
   const index = { format: 1, name: "DeskPods community widgets", widgets: entries };

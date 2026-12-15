@@ -4,6 +4,51 @@ using System.Collections.Generic;
 static class WidgetLang
 {
     public static readonly string[] KeysForTest = {
+        "תצוגת כרטיסים",
+        "תצוגת רשימה",
+        "צבע הפתק",
+        "רגיל",
+        "צהוב",
+        "כתום",
+        "ורוד",
+        "סגול",
+        "כחול",
+        "ירוק",
+        "אפור",
+        "Esc או לחיצה מחוץ לפתק כדי לסיים. נשמר לבד.",
+        "{0} ווידג'טים · {1} מוצגים",
+        "{0} פתקים",
+        "אין ווידג'טים שמתאימים לסינון הזה.",
+        "אפשר להוסיף כמה פתקים שרוצים. כל פתק נגרר למקום משלו על שולחן העבודה.",
+        "אפשר עד {0} פתקים.",
+        "הווידג'טים שהוספת. אפשר להדליק ולכבות, לשנות הגדרות או להסיר.",
+        "הווידג'טים שלי",
+        "הוסף ווידג'טים",
+        "הטקסט שבפתק יימחק.",
+        "הצג ווידג'טים מהקהילה",
+        "כוכבים ב-GitHub",
+        "כל הווידג'טים",
+        "למחוק את הפתק?",
+        "מאומת ונבדק",
+        "מאומתים",
+        "מאיפה נטענת רשימת הווידג'טים של הקהילה. \"שחזר ברירת מחדל\" מחזיר את הקטלוג הרשמי של הקהילה.",
+        "מומלץ על ידי המפתח",
+        "מחק פתק",
+        "מיין לפי",
+        "נוצר על ידי המפתח",
+        "נוצרו על ידי המפתח",
+        "נשמר לבד תוך כדי כתיבה. אפשר גם ללחוץ פעמיים על פתק בשולחן העבודה ולכתוב בו ישירות.",
+        "סדר אקראי",
+        "עוד לא הוספת ווידג'טים",
+        "עודכן {0}",
+        "עודכן לאחרונה",
+        "ערוך פתק",
+        "פתח את החנות",
+        "פתק {0}",
+        "פתק חדש",
+        "פתקים",
+        "רשמיים",
+        "שחזר ברירת מחדל",
         "הוסף ווידג'טים לשולחן העבודה. כל הווידג'טים כאן רשמיים, נבנו ונבדקו על ידי DeskPods.",
         "גרסה {0}",
         "הסרטון ייפתח בנגן או בדפדפן",
@@ -443,5 +488,50 @@ static class WidgetLang
         if (!tr.ContainsKey("רשמי ומאומת")) tr["רשמי ומאומת"] = new[] { "Official and verified", "Официальный и проверенный", "رسمية وموثّقة", "Oficial y verificado", "Officiel et vérifié", "Offiziell und geprüft", "Oficial e verificado", "官方认证" };
         if (!tr.ContainsKey("תיאור")) tr["תיאור"] = new[] { "Description", "Описание", "الوصف", "Descripción", "Description", "Beschreibung", "Descrição", "描述" };
         if (!tr.ContainsKey("הוסף ווידג'טים לשולחן העבודה. כל הווידג'טים כאן רשמיים, נבנו ונבדקו על ידי DeskPods.")) tr["הוסף ווידג'טים לשולחן העבודה. כל הווידג'טים כאן רשמיים, נבנו ונבדקו על ידי DeskPods."] = new[] { "Add widgets to your desktop. Every widget here is official, built and checked by DeskPods.", "Добавляйте виджеты на рабочий стол. Все виджеты здесь официальные, созданы и проверены DeskPods.", "أضف أدوات إلى سطح المكتب. كل الأدوات هنا رسمية، صنعتها DeskPods وفحصتها.", "Añade widgets al escritorio. Todos los widgets aquí son oficiales, creados y revisados por DeskPods.", "Ajoutez des widgets au bureau. Tous les widgets ici sont officiels, créés et vérifiés par DeskPods.", "Füge Widgets zum Desktop hinzu. Alle Widgets hier sind offiziell, von DeskPods gebaut und geprüft.", "Adicione widgets à área de trabalho. Todos os widgets aqui são oficiais, feitos e verificados pelo DeskPods.", "向桌面添加小组件。这里的所有小组件都是官方的，由 DeskPods 制作并检查。" };
+        if (!tr.ContainsKey("Esc או לחיצה מחוץ לפתק כדי לסיים. נשמר לבד.")) tr["Esc או לחיצה מחוץ לפתק כדי לסיים. נשמר לבד."] = new[] { "Press Esc or click outside the note to finish. Saved automatically.", "Нажмите Esc или щёлкните вне заметки, чтобы закончить. Сохраняется автоматически.", "اضغط Esc أو انقر خارج الملاحظة للإنهاء. يُحفظ تلقائيًا.", "Pulsa Esc o haz clic fuera de la nota para terminar. Se guarda solo.", "Appuyez sur Échap ou cliquez hors de la note pour terminer. Enregistré automatiquement.", "Esc drücken oder außerhalb der Notiz klicken, um fertig zu werden. Wird automatisch gespeichert.", "Pressione Esc ou clique fora da nota para terminar. Salvo automaticamente.", "按 Esc 或点击便笺外部即可完成。自动保存。" };
+        if (!tr.ContainsKey("{0} ווידג'טים · {1} מוצגים")) tr["{0} ווידג'טים · {1} מוצגים"] = new[] { "{0} widgets · {1} shown", "Виджетов: {0} · показано: {1}", "{0} أدوات · {1} معروضة", "{0} widgets · {1} visibles", "{0} widgets · {1} affichés", "{0} Widgets · {1} sichtbar", "{0} widgets · {1} visíveis", "{0} 个小组件 · {1} 个显示中" };
+        if (!tr.ContainsKey("{0} פתקים")) tr["{0} פתקים"] = new[] { "{0} notes", "Заметок: {0}", "{0} ملاحظات", "{0} notas", "{0} notes", "{0} Notizen", "{0} notas", "{0} 个便笺" };
+        if (!tr.ContainsKey("אין ווידג'טים שמתאימים לסינון הזה.")) tr["אין ווידג'טים שמתאימים לסינון הזה."] = new[] { "No widgets match this filter.", "Нет виджетов, подходящих под этот фильтр.", "لا توجد أدوات تطابق هذا الفلتر.", "Ningún widget coincide con este filtro.", "Aucun widget ne correspond à ce filtre.", "Keine Widgets passen zu diesem Filter.", "Nenhum widget corresponde a este filtro.", "没有符合此筛选的小组件。" };
+        if (!tr.ContainsKey("אפשר להוסיף כמה פתקים שרוצים. כל פתק נגרר למקום משלו על שולחן העבודה.")) tr["אפשר להוסיף כמה פתקים שרוצים. כל פתק נגרר למקום משלו על שולחן העבודה."] = new[] { "Add as many notes as you like. Drag each note to its own spot on the desktop.", "Добавляйте сколько угодно заметок. Каждую можно перетащить в своё место на рабочем столе.", "أضف ما تشاء من الملاحظات. اسحب كل ملاحظة إلى مكانها على سطح المكتب.", "Añade tantas notas como quieras. Arrastra cada una a su sitio en el escritorio.", "Ajoutez autant de notes que vous voulez. Faites glisser chacune à sa place sur le bureau.", "Füge so viele Notizen hinzu, wie du willst. Zieh jede an ihren eigenen Platz auf dem Desktop.", "Adicione quantas notas quiser. Arraste cada uma para o seu lugar na área de trabalho.", "想加多少便笺都可以。把每个便笺拖到桌面上的位置。" };
+        if (!tr.ContainsKey("אפשר עד {0} פתקים.")) tr["אפשר עד {0} פתקים."] = new[] { "You can have up to {0} notes.", "Можно не больше {0} заметок.", "يمكنك إضافة حتى {0} ملاحظة.", "Puedes tener hasta {0} notas.", "Vous pouvez avoir jusqu'à {0} notes.", "Du kannst bis zu {0} Notizen haben.", "Você pode ter até {0} notas.", "最多可以有 {0} 个便笺。" };
+        if (!tr.ContainsKey("הווידג'טים שהוספת. אפשר להדליק ולכבות, לשנות הגדרות או להסיר.")) tr["הווידג'טים שהוספת. אפשר להדליק ולכבות, לשנות הגדרות או להסיר."] = new[] { "The widgets you added. Turn them on or off, change settings, or remove them.", "Добавленные вами виджеты. Включайте и выключайте, меняйте настройки или удаляйте.", "الأدوات التي أضفتها. يمكنك تشغيلها وإيقافها وتغيير الإعدادات أو إزالتها.", "Los widgets que añadiste. Actívalos o desactívalos, cambia ajustes o quítalos.", "Les widgets que vous avez ajoutés. Activez-les, désactivez-les, modifiez leurs réglages ou retirez-les.", "Die Widgets, die du hinzugefügt hast. Ein- und ausschalten, Einstellungen ändern oder entfernen.", "Os widgets que você adicionou. Ligue ou desligue, mude configurações ou remova.", "你添加的小组件。可以开关、更改设置或移除。" };
+        if (!tr.ContainsKey("הווידג'טים שלי")) tr["הווידג'טים שלי"] = new[] { "My widgets", "Мои виджеты", "أدواتي", "Mis widgets", "Mes widgets", "Meine Widgets", "Meus widgets", "我的小组件" };
+        if (!tr.ContainsKey("הוסף ווידג'טים")) tr["הוסף ווידג'טים"] = new[] { "Add widgets", "Добавить виджеты", "إضافة أدوات", "Añadir widgets", "Ajouter des widgets", "Widgets hinzufügen", "Adicionar widgets", "添加小组件" };
+        if (!tr.ContainsKey("הטקסט שבפתק יימחק.")) tr["הטקסט שבפתק יימחק."] = new[] { "The text in the note will be deleted.", "Текст заметки будет удалён.", "سيتم حذف نص الملاحظة.", "Se borrará el texto de la nota.", "Le texte de la note sera supprimé.", "Der Text der Notiz wird gelöscht.", "O texto da nota será apagado.", "便笺中的文字将被删除。" };
+        if (!tr.ContainsKey("הצג ווידג'טים מהקהילה")) tr["הצג ווידג'טים מהקהילה"] = new[] { "Show community widgets", "Показать виджеты сообщества", "عرض أدوات المجتمع", "Mostrar widgets de la comunidad", "Afficher les widgets de la communauté", "Community-Widgets anzeigen", "Mostrar widgets da comunidade", "显示社区小组件" };
+        if (!tr.ContainsKey("כוכבים ב-GitHub")) tr["כוכבים ב-GitHub"] = new[] { "GitHub stars", "Звёзды на GitHub", "نجوم GitHub", "Estrellas en GitHub", "Étoiles GitHub", "GitHub-Sterne", "Estrelas no GitHub", "GitHub 星标" };
+        if (!tr.ContainsKey("כל הווידג'טים")) tr["כל הווידג'טים"] = new[] { "All widgets", "Все виджеты", "كل الأدوات", "Todos los widgets", "Tous les widgets", "Alle Widgets", "Todos os widgets", "全部小组件" };
+        if (!tr.ContainsKey("למחוק את הפתק?")) tr["למחוק את הפתק?"] = new[] { "Delete this note?", "Удалить заметку?", "حذف هذه الملاحظة؟", "¿Eliminar esta nota?", "Supprimer cette note ?", "Diese Notiz löschen?", "Apagar esta nota?", "删除此便笺？" };
+        if (!tr.ContainsKey("מאומת ונבדק")) tr["מאומת ונבדק"] = new[] { "Verified and checked", "Проверен и одобрен", "موثّق ومفحوص", "Verificado y revisado", "Vérifié et contrôlé", "Verifiziert und geprüft", "Verificado e checado", "已验证并检查" };
+        if (!tr.ContainsKey("מאומתים")) tr["מאומתים"] = new[] { "Verified", "Проверенные", "موثّقة", "Verificados", "Vérifiés", "Verifiziert", "Verificados", "已验证" };
+        if (!tr.ContainsKey("מאיפה נטענת רשימת הווידג'טים של הקהילה. \"שחזר ברירת מחדל\" מחזיר את הקטלוג הרשמי של הקהילה.")) tr["מאיפה נטענת רשימת הווידג'טים של הקהילה. \"שחזר ברירת מחדל\" מחזיר את הקטלוג הרשמי של הקהילה."] = new[] { "Where the community widget list is loaded from. \"Restore default\" brings back the official community catalog.", "Откуда загружается список виджетов сообщества. «Восстановить по умолчанию» вернёт официальный каталог сообщества.", "المكان الذي تُحمّل منه قائمة أدوات المجتمع. \"استعادة الافتراضي\" يعيد كتالوج المجتمع الرسمي.", "Desde dónde se carga la lista de widgets de la comunidad. \"Restaurar predeterminado\" recupera el catálogo oficial de la comunidad.", "D'où est chargée la liste des widgets de la communauté. « Rétablir par défaut » remet le catalogue officiel de la communauté.", "Woher die Liste der Community-Widgets geladen wird. „Standard wiederherstellen“ holt den offiziellen Community-Katalog zurück.", "De onde a lista de widgets da comunidade é carregada. \"Restaurar padrão\" traz de volta o catálogo oficial da comunidade.", "社区小组件列表的加载地址。“恢复默认”会恢复官方社区目录。" };
+        if (!tr.ContainsKey("מומלץ על ידי המפתח")) tr["מומלץ על ידי המפתח"] = new[] { "Recommended by the developer", "Рекомендовано разработчиком", "موصى به من المطوّر", "Recomendado por el desarrollador", "Recommandé par le développeur", "Vom Entwickler empfohlen", "Recomendado pelo desenvolvedor", "开发者推荐" };
+        if (!tr.ContainsKey("מחק פתק")) tr["מחק פתק"] = new[] { "Delete note", "Удалить заметку", "حذف الملاحظة", "Eliminar nota", "Supprimer la note", "Notiz löschen", "Apagar nota", "删除便笺" };
+        if (!tr.ContainsKey("מיין לפי")) tr["מיין לפי"] = new[] { "Sort by", "Сортировать", "ترتيب حسب", "Ordenar por", "Trier par", "Sortieren nach", "Ordenar por", "排序方式" };
+        if (!tr.ContainsKey("נוצר על ידי המפתח")) tr["נוצר על ידי המפתח"] = new[] { "Created by the developer", "Создано разработчиком", "من إنشاء المطوّر", "Creado por el desarrollador", "Créé par le développeur", "Vom Entwickler erstellt", "Criado pelo desenvolvedor", "由开发者创建" };
+        if (!tr.ContainsKey("נוצרו על ידי המפתח")) tr["נוצרו על ידי המפתח"] = new[] { "Created by the developer", "Созданные разработчиком", "من إنشاء المطوّر", "Creados por el desarrollador", "Créés par le développeur", "Vom Entwickler erstellt", "Criados pelo desenvolvedor", "由开发者创建" };
+        if (!tr.ContainsKey("נשמר לבד תוך כדי כתיבה. אפשר גם ללחוץ פעמיים על פתק בשולחן העבודה ולכתוב בו ישירות.")) tr["נשמר לבד תוך כדי כתיבה. אפשר גם ללחוץ פעמיים על פתק בשולחן העבודה ולכתוב בו ישירות."] = new[] { "Saved as you type. You can also double-click a note on the desktop and write in it directly.", "Сохраняется по мере ввода. Можно также дважды щёлкнуть заметку на рабочем столе и писать прямо в ней.", "يُحفظ أثناء الكتابة. يمكنك أيضًا النقر نقرًا مزدوجًا على ملاحظة في سطح المكتب والكتابة فيها مباشرة.", "Se guarda mientras escribes. También puedes hacer doble clic en una nota del escritorio y escribir en ella.", "Enregistré pendant la saisie. Vous pouvez aussi double-cliquer sur une note du bureau et écrire directement dedans.", "Wird beim Tippen gespeichert. Du kannst auch auf eine Notiz auf dem Desktop doppelklicken und direkt hineinschreiben.", "Salvo enquanto você digita. Você também pode clicar duas vezes numa nota na área de trabalho e escrever nela.", "输入时自动保存。也可以双击桌面上的便笺直接书写。" };
+        if (!tr.ContainsKey("סדר אקראי")) tr["סדר אקראי"] = new[] { "Random order", "Случайный порядок", "ترتيب عشوائي", "Orden aleatorio", "Ordre aléatoire", "Zufällige Reihenfolge", "Ordem aleatória", "随机顺序" };
+        if (!tr.ContainsKey("עוד לא הוספת ווידג'טים")) tr["עוד לא הוספת ווידג'טים"] = new[] { "No widgets added yet", "Виджеты ещё не добавлены", "لم تُضف أي أدوات بعد", "Aún no has añadido widgets", "Aucun widget ajouté", "Noch keine Widgets hinzugefügt", "Nenhum widget adicionado ainda", "还没有添加小组件" };
+        if (!tr.ContainsKey("עודכן {0}")) tr["עודכן {0}"] = new[] { "Updated {0}", "Обновлено {0}", "تم التحديث {0}", "Actualizado {0}", "Mis à jour le {0}", "Aktualisiert {0}", "Atualizado {0}", "更新于 {0}" };
+        if (!tr.ContainsKey("עודכן לאחרונה")) tr["עודכן לאחרונה"] = new[] { "Recently updated", "Недавно обновлённые", "المحدّثة مؤخرًا", "Actualizados recientemente", "Mis à jour récemment", "Kürzlich aktualisiert", "Atualizados recentemente", "最近更新" };
+        if (!tr.ContainsKey("ערוך פתק")) tr["ערוך פתק"] = new[] { "Edit note", "Изменить заметку", "تعديل الملاحظة", "Editar nota", "Modifier la note", "Notiz bearbeiten", "Editar nota", "编辑便笺" };
+        if (!tr.ContainsKey("פתח את החנות")) tr["פתח את החנות"] = new[] { "Open the store", "Открыть магазин", "فتح المتجر", "Abrir la tienda", "Ouvrir la boutique", "Store öffnen", "Abrir a loja", "打开商店" };
+        if (!tr.ContainsKey("פתק {0}")) tr["פתק {0}"] = new[] { "Note {0}", "Заметка {0}", "ملاحظة {0}", "Nota {0}", "Note {0}", "Notiz {0}", "Nota {0}", "便笺 {0}" };
+        if (!tr.ContainsKey("פתק חדש")) tr["פתק חדש"] = new[] { "New note", "Новая заметка", "ملاحظة جديدة", "Nueva nota", "Nouvelle note", "Neue Notiz", "Nova nota", "新建便笺" };
+        if (!tr.ContainsKey("פתקים")) tr["פתקים"] = new[] { "Notes", "Заметки", "ملاحظات", "Notas", "Notes", "Notizen", "Notas", "便笺" };
+        if (!tr.ContainsKey("רשמיים")) tr["רשמיים"] = new[] { "Official", "Официальные", "رسمية", "Oficiales", "Officiels", "Offiziell", "Oficiais", "官方" };
+        if (!tr.ContainsKey("שחזר ברירת מחדל")) tr["שחזר ברירת מחדל"] = new[] { "Restore default", "Восстановить по умолчанию", "استعادة الافتراضي", "Restaurar predeterminado", "Rétablir par défaut", "Standard wiederherstellen", "Restaurar padrão", "恢复默认" };
+        if (!tr.ContainsKey("תצוגת כרטיסים")) tr["תצוגת כרטיסים"] = new[] { "Card view", "Плитки", "عرض البطاقات", "Vista de tarjetas", "Vue en cartes", "Kartenansicht", "Visualização em cartões", "卡片视图" };
+        if (!tr.ContainsKey("תצוגת רשימה")) tr["תצוגת רשימה"] = new[] { "List view", "Список", "عرض القائمة", "Vista de lista", "Vue en liste", "Listenansicht", "Visualização em lista", "列表视图" };
+        if (!tr.ContainsKey("צבע הפתק")) tr["צבע הפתק"] = new[] { "Note color", "Цвет заметки", "لون الملاحظة", "Color de la nota", "Couleur de la note", "Notizfarbe", "Cor da nota", "便笺颜色" };
+        if (!tr.ContainsKey("רגיל")) tr["רגיל"] = new[] { "Default", "Обычный", "افتراضي", "Predeterminado", "Par défaut", "Standard", "Padrão", "默认" };
+        if (!tr.ContainsKey("צהוב")) tr["צהוב"] = new[] { "Yellow", "Жёлтый", "أصفر", "Amarillo", "Jaune", "Gelb", "Amarelo", "黄色" };
+        if (!tr.ContainsKey("כתום")) tr["כתום"] = new[] { "Orange", "Оранжевый", "برتقالي", "Naranja", "Orange", "Orange", "Laranja", "橙色" };
+        if (!tr.ContainsKey("ורוד")) tr["ורוד"] = new[] { "Pink", "Розовый", "وردي", "Rosa", "Rose", "Rosa", "Rosa", "粉色" };
+        if (!tr.ContainsKey("סגול")) tr["סגול"] = new[] { "Purple", "Фиолетовый", "بنفسجي", "Morado", "Violet", "Lila", "Roxo", "紫色" };
+        if (!tr.ContainsKey("כחול")) tr["כחול"] = new[] { "Blue", "Синий", "أزرق", "Azul", "Bleu", "Blau", "Azul", "蓝色" };
+        if (!tr.ContainsKey("ירוק")) tr["ירוק"] = new[] { "Green", "Зелёный", "أخضر", "Verde", "Vert", "Grün", "Verde", "绿色" };
+        if (!tr.ContainsKey("אפור")) tr["אפור"] = new[] { "Gray", "Серый", "رمادي", "Gris", "Gris", "Grau", "Cinza", "灰色" };
     }
 }

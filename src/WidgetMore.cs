@@ -65,6 +65,16 @@ class PerfWidget : DeskCard
         var gg = new Grid { Margin = new Thickness(0, 5, 0, 0) }; gg.Children.Add(track); gg.Children.Add(fill);
         sp.Children.Add(gg); return sp;
     }
+    void DemoBars(Action<FrameworkElement> add, HashSet<string> on)
+    {
+        TextBlock v, tp; Border f;
+        Action<string, string, double, string> bar = (l, val, pct, t) => { var b = Bar(l, out v, out f, out tp); v.Text = val; f.Width = 210 * pct / 100; tp.Text = t; add(b); };
+        bar(L.T("מעבד"), "23%", 23, on.Contains("temp") ? "" : "");
+        bar(L.T("כרטיס מסך"), "41% · 3.2 GB / 8.0 GB", 41, "58°C");
+        bar(L.T("זיכרון"), "9.6 GB / 32.0 GB", 30, "");
+        bar(L.T("דיסק") + " C:", string.Format(L.T("{0} פנויים"), "312 GB"), 66, "");
+        bar(L.T("דיסק") + " D:", string.Format(L.T("{0} פנויים"), "1.2 TB"), 40, "");
+    }
     public static string Deg(double c) { return double.IsNaN(c) ? "" : Math.Round(c) + "\u00B0C"; }
     protected override void Build()
     {
@@ -75,6 +85,7 @@ class PerfWidget : DeskCard
         var steps = new List<Action>();
         Action<FrameworkElement> add = b => { if (h) b.Margin = new Thickness(0, 0, 14, 10); panel.Children.Add(b); };
         TextBlock v, tp; Border f;
+        if (Demo) { DemoBars(add, on); Card.Child = panel; upd = null; return; }   // --officialshots: made-up numbers, never this PC's
         if (on.Contains("cpu")) { var b = Bar(L.T("מעבד"), out v, out f, out tp); add(b); var vv = v; var ff = f; steps.Add(() => { double c = PerfInfo.Cpu(); vv.Text = Math.Round(c) + "%"; ff.Width = 210 * c / 100; }); }
         if (wantGpu)
         {
@@ -172,21 +183,149 @@ static class GpuInfo
 
 class NoteWidget : DeskCard
 {
-    public NoteWidget(WCfg c) : base("note", c) { }
+    // v0.13.1 notes: double-click writes / edits right inside the note; as many notes as you like ("note" + "note:<id>")
+    public const int MaxNotes = 30;
+    // v0.13.1 note colors ("" = the widget's own style)
+    public static readonly string[] Colors = { "", "yellow", "orange", "pink", "purple", "blue", "green", "gray" };
+    public static readonly string[] ColorNames = { "רגיל", "צהוב", "כתום", "ורוד", "סגול", "כחול", "ירוק", "אפור" };
+    public static Color ColorOf(string c)
+    {
+        switch (c)
+        {
+            case "yellow": return Color.FromRgb(0xB8, 0x86, 0x0B); case "orange": return Color.FromRgb(0xD3, 0x54, 0x00); case "pink": return Color.FromRgb(0xC2, 0x18, 0x5B);
+            case "purple": return Color.FromRgb(0x6A, 0x1B, 0x9A); case "blue": return Color.FromRgb(0x15, 0x65, 0xC0); case "green": return Color.FromRgb(0x2E, 0x7D, 0x32); case "gray": return Color.FromRgb(0x45, 0x4A, 0x52);
+        }
+        return Color.FromRgb(0x30, 0x30, 0x38);
+    }
+    void Tint()
+    {
+        if (string.IsNullOrEmpty(C.color)) { Look(Card, C, AccentC); return; }
+        var k = ColorOf(C.color); byte a = (byte)Math.Round(255 * Math.Max(60, C.opacity) / 100.0);
+        Card.Background = new LinearGradientBrush(Color.FromArgb(a, k.R, k.G, k.B), Color.FromArgb(a, (byte)(k.R * 0.8), (byte)(k.G * 0.8), (byte)(k.B * 0.8)), 90);
+        Card.BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 255, 255, 255));
+    }
+    void SetColor(string c)
+    {
+        if (Array.IndexOf(Colors, c) < 0) return; C.color = c; string k = Kind;
+        WidgetHost.SaveQuiet(x => { var w = x.Get(k); if (w != null) w.color = c; });
+        Tint(); if (!editing) Build(); else if (box != null) box.Foreground = Fg(0.95);
+    }
+    FrameworkElement Swatches()
+    {
+        var wp = new WrapPanel { Margin = new Thickness(0, 8, 0, 0), Tag = "note-colors" };
+        for (int i = 0; i < Colors.Length; i++)
+        {
+            string c = Colors[i]; bool sel = (C.color ?? "") == c;
+            var dot = new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 6, 0), Cursor = System.Windows.Input.Cursors.Hand, Tag = "ia",
+                Background = c == "" ? (Brush)new LinearGradientBrush(System.Windows.Media.Colors.White, Color.FromRgb(0x30, 0x30, 0x38), 45) : new SolidColorBrush(ColorOf(c)),
+                BorderBrush = new SolidColorBrush(sel ? System.Windows.Media.Colors.White : Color.FromArgb(0x55, 255, 255, 255)), BorderThickness = new Thickness(sel ? 2.5 : 1), ToolTip = L.T(ColorNames[i]) };
+            dot.MouseLeftButtonUp += (s, e) => { e.Handled = true; SetColor(c); if (editing && sw != null) { var p = sw.Parent as Panel; if (p != null) { int ix = p.Children.IndexOf(sw); p.Children.RemoveAt(ix); sw = Swatches(); p.Children.Insert(ix, sw); } } };
+            wp.Children.Add(dot);
+        }
+        return wp;
+    }
+    FrameworkElement sw;
+    bool editing; TextBox box; System.Windows.Threading.DispatcherTimer deb;
+    public NoteWidget(WCfg c) : this("note", c) { }
+    public NoteWidget(string kind, WCfg c) : base(kind, c) { MouseDoubleClick += (s, e) => { if (!editing) { e.Handled = true; BeginEdit(); } }; }
+    public bool Editing { get { return editing; } }
     protected override void OnBodyClick() { }
+    public override void Stop() { if (editing) EndEdit(true); }
+    protected override void AddMenu(List<MItem> items)
+    {
+        items.Add(new MItem(L.T("ערוך פתק"), "\uE70F", BeginEdit));
+        items.Add(new MItem(L.T("פתק חדש"), "\uE710", () => NewNear(this)));
+        items.Add(new MItem(L.T("צבע הפתק"), "\uE790", BeginEdit));
+        items.Add(new MItem(L.T("מחק פתק"), "\uE74D", () => DeleteAsk(Kind, C.text)));
+    }
     protected override void Build()
     {
+        if (editing) return;   // a save while typing must not throw away the text box
         string txt = string.IsNullOrWhiteSpace(C.text) ? L.T("פתק ריק. לחיצה כפולה כדי לכתוב בו.") : C.text;
         var tb = T(txt, 15, false, string.IsNullOrWhiteSpace(C.text) ? 0.55 : 0.95);
-        tb.TextWrapping = TextWrapping.Wrap; tb.TextTrimming = TextTrimming.None; tb.MaxWidth = C.orient == "h" ? 380 : 240; tb.MinWidth = 160;
+        tb.TextWrapping = TextWrapping.Wrap; tb.TextTrimming = TextTrimming.None; tb.MaxWidth = C.orient == "h" ? 380 : 240; tb.MinWidth = 160; tb.Tag = "note-view";
         var sp = new StackPanel();
-        var hd = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
-        hd.Children.Add(Icon("\uE70B", 14, 0.7)); var ht = T(L.T("פתק"), 12.5, true, 0.7); ht.Margin = new Thickness(6, 0, 0, 0); hd.Children.Add(ht);
-        sp.Children.Add(hd); sp.Children.Add(tb);
-        Card.Child = sp;
-        MouseDoubleClick -= Edit; MouseDoubleClick += Edit;
+        sp.Children.Add(Head());
+        sp.Children.Add(tb);
+        Card.Child = sp; Tint();
     }
-    void Edit(object s, System.Windows.Input.MouseButtonEventArgs e) { WidgetHost.OpenSettings(Kind); }
+    FrameworkElement Head()
+    {
+        var g = new Grid { Margin = new Thickness(0, -4, -6, 6) }; g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var hd = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        hd.Children.Add(Icon("", 14, 0.7)); var ht = T(L.T("פתק"), 12.5, true, 0.7); ht.Margin = new Thickness(6, 0, 0, 0); hd.Children.Add(ht);
+        g.Children.Add(hd);
+        var plus = IconBtn("", 10, () => NewNear(this)); plus.ToolTip = L.T("פתק חדש"); plus.Tag = "ia"; plus.Name = "notePlus"; Grid.SetColumn(plus, 1); g.Children.Add(plus);
+        return g;
+    }
+    // inline editing: the window may take the keyboard only while editing (otherwise it never steals focus)
+    public void BeginEdit()
+    {
+        if (editing) return; editing = true;
+        box = new TextBox { Text = C.text ?? "", AcceptsReturn = true, AcceptsTab = false, TextWrapping = TextWrapping.Wrap, MaxLength = 4000, FontSize = 15, MinWidth = 200, MinHeight = 70,
+            MaxWidth = C.orient == "h" ? 380 : 260, MaxHeight = 420, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Background = Fg(0.08), Foreground = Fg(0.95), CaretBrush = Fg(0.95),
+            BorderThickness = new Thickness(0), Padding = new Thickness(6), FlowDirection = L.Flow, Tag = "ia" };
+        var hint = T(L.T("Esc או לחיצה מחוץ לפתק כדי לסיים. נשמר לבד."), 11, false, 0.5); hint.Margin = new Thickness(0, 6, 0, 0); hint.TextWrapping = TextWrapping.Wrap; hint.MaxWidth = 260;
+        sw = Swatches();
+        var sp = new StackPanel(); sp.Children.Add(Head()); sp.Children.Add(box); sp.Children.Add(sw); sp.Children.Add(hint); Card.Child = sp; Tint();
+        deb = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
+        deb.Tick += (s, e) => { deb.Stop(); SaveText(box.Text); };
+        box.TextChanged += (s, e) => { deb.Stop(); deb.Start(); };
+        box.PreviewKeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape || (e.Key == System.Windows.Input.Key.Enter && (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Control) != 0)) { e.Handled = true; EndEdit(true); } };
+        box.LostKeyboardFocus += (s, e) => { if (editing && !IsActive) EndEdit(true); };
+        Deactivated += OnDeact;
+        if (!NoPlace)
+        {
+            try { var h = new System.Windows.Interop.WindowInteropHelper(this).Handle; int ex = Native.GetWindowLong(h, -20); Native.SetWindowLong(h, -20, ex & ~0x08000000); } catch { }
+            try { Activate(); } catch { }
+        }
+        box.Focus(); System.Windows.Input.Keyboard.Focus(box); box.CaretIndex = box.Text.Length;
+    }
+    void OnDeact(object s, EventArgs e) { if (editing) EndEdit(true); }
+    public void EndEdit(bool save)
+    {
+        if (!editing) return;
+        Deactivated -= OnDeact; if (deb != null) deb.Stop();
+        string v = box != null ? box.Text : C.text;
+        editing = false; box = null;
+        if (!NoPlace) { try { var h = new System.Windows.Interop.WindowInteropHelper(this).Handle; int ex = Native.GetWindowLong(h, -20); Native.SetWindowLong(h, -20, ex | 0x08000000); } catch { } }
+        if (save) { C.text = v; SaveText(v); }
+        Build();
+        if (!NoPlace) { try { WidgetHost.PlaceZ(); } catch { } }
+    }
+    public static string Clean(string v) { v = v ?? ""; return v.Length > 4000 ? v.Substring(0, 4000) : v; }
+    void SaveText(string v) { v = Clean(v); string k = Kind; WidgetHost.SaveQuiet(c => { var w = c.Get(k); if (w != null) w.text = v; }); }
+    // a new empty note a little below / beside this one, in the same style
+    public static void NewNear(DeskCard from)
+    {
+        int x = 0, y = 0; bool have = false;
+        if (from != null) { var p = from.ScreenPos(); if (p != null) { x = p.Item1 + 40; y = p.Item2 + 40; have = true; } }
+        var src = from != null ? from.C : null;
+        WidgetHost.Save(c => Add(c, src, have, x, y));
+    }
+    // pure (tested): adds a note to the config; returns its kind or null when there are too many
+    public static string Add(WidgetsCfg c, WCfg like, bool placed, int x, int y)
+    {
+        if (c.notes.Count + 1 >= MaxNotes) return null;
+        var n = new WCfg { id = Guid.NewGuid().ToString("N").Substring(0, 8), on = true, added = true, text = "" };
+        WidgetStore.FixOne(n);
+        if (like != null) { n.style = like.style; n.opacity = like.opacity; n.scale = like.scale; n.orient = like.orient; n.anchor = like.anchor; }
+        n.placed = placed; n.x = x; n.y = y;
+        if (!placed && like != null && like.placed) { int step = 40 * (c.notes.Count + 1); n.placed = true; n.x = like.x + step; n.y = like.y + step; }   // cascade from the first note
+        c.notes.Add(n); c.note.added = true;
+        return "note:" + n.id;
+    }
+    // pure (tested): deleting the first note clears it (and hides it when others are left); deleting another removes it
+    public static void Delete(WidgetsCfg c, string kind)
+    {
+        if (kind != null && kind.StartsWith("note:")) { string id = kind.Substring(5); c.notes.RemoveAll(n => n.id == id); }
+        else { c.note.text = ""; if (c.notes.Count > 0) c.note.on = false; }
+    }
+    public static void DeleteAsk(string kind, string text)
+    {
+        if (!string.IsNullOrWhiteSpace(text) && Dlg.Show(null, L.T("למחוק את הפתק?"), L.T("הטקסט שבפתק יימחק."), new[] { L.T("מחק"), L.T("ביטול") }, 1, 0) != 0) return;
+        WidgetHost.Save(c => Delete(c, kind));
+    }
 }
 
 // pure timer logic (tested): running / paused, remaining time, Pomodoro phases

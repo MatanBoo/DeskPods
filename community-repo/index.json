@@ -21,11 +21,15 @@
       ],
       "version": "1.0.0",
       "package": "widgets/matanboo.crypto-trending/widget.json",
-      "sha256": "a4741fbfc687694c4e15aa80e100ed80e7e3402718a973640f034c135f0c0e92",
-      "bytes": 2185,
+      "sha256": "b103ff726b267ef1884b37882bb67fc62525bcd3405e815499b935d1cdca7768",
+      "bytes": 2224,
       "network": [
         "api.coingecko.com"
-      ]
+      ],
+      "repo": "MatanBoo/DeskPods-Widgets",
+      "recommended": false,
+      "by_developer": true,
+      "verified": true
     },
     {
       "id": "matanboo.github-repo",
@@ -46,11 +50,15 @@
       ],
       "version": "1.0.0",
       "package": "widgets/matanboo.github-repo/widget.json",
-      "sha256": "1604f94d42f3b997d2d20fcce78e7af8d42e7a0394ac8c62c027e81dd3f422e4",
-      "bytes": 1538,
+      "sha256": "219518f423530509af53c6d42124fd523e896ca98f7d587107ca3ef0d4ac93b6",
+      "bytes": 1569,
       "network": [
         "api.github.com"
-      ]
+      ],
+      "repo": "MatanBoo/DeskPods",
+      "recommended": false,
+      "by_developer": true,
+      "verified": true
     },
     {
       "id": "matanboo.world-clocks",
@@ -71,9 +79,13 @@
       ],
       "version": "1.0.0",
       "package": "widgets/matanboo.world-clocks/widget.json",
-      "sha256": "2bfb655572c512a51513ed4d1a43fb140669f88d4f4319a515383d9bbaa459f1",
-      "bytes": 1257,
-      "network": []
+      "sha256": "9e982a13ccf0c8d4e80299c66c35adc280a1c18b6905c10f906061f70fa2f58c",
+      "bytes": 1296,
+      "network": [],
+      "repo": "MatanBoo/DeskPods-Widgets",
+      "recommended": true,
+      "by_developer": true,
+      "verified": true
     }
   ]
 }

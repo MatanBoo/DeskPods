@@ -164,7 +164,7 @@ partial class ManagerWindow
     // ---------------------------------------------------------------- v0.13 a widget's own details page in the store
     class StoreDetail
     {
-        public string Key = "", Name = "", Desc = "", Author = "", Github = "", Version = "", Glyph = "", Logo = "", Host = "", Pkg = ""; public bool Official;
+        public string Key = "", Name = "", Desc = "", Author = "", Github = "", Version = "", Glyph = "", Logo = "", Host = "", Pkg = "", Repo = ""; public bool Official;
         public DateTime Published = DateTime.MinValue, Updated = DateTime.MinValue; public List<CwMedia> Media = new List<CwMedia>(); public List<string> Network = new List<string>(); public CwEntry Entry;
     }
     StoreDetail DetailOf(string key)
@@ -173,13 +173,16 @@ partial class ManagerWindow
         if (!key.StartsWith("cw:"))
         {
             d.Official = true; d.Name = WidgetStore.NameOf(key); d.Desc = DescOf(key); d.Author = OfficialInfo.Author; d.Github = OfficialInfo.Author; d.Glyph = WidgetStore.GlyphOf(key);
-            d.Published = OfficialInfo.Published(key); d.Updated = OfficialInfo.Updated(key); return d;
+            d.Published = OfficialInfo.Published(key); d.Updated = OfficialInfo.Updated(key); d.Version = OfficialInfo.Version; d.Repo = StoreQuery.OfficialRepo;
+            foreach (var f in OfficialInfo.Shots(key)) d.Media.Add(new CwMedia { Type = "image", Url = f, Caption = "", Poster = "" });
+            return d;
         }
         string id = key.Substring(3); CwPackage p = null; string loc = "", cat = "";
         var en = communityList == null ? null : communityList.FirstOrDefault(x => x.Id == id && x.Pkg != null);
         if (en != null) { p = en.Pkg; loc = en.Loc; cat = en.Catalog; d.Entry = en; }
         else { p = CommunityStore.Load(id); var src = CommunityStore.Source(id); loc = src.Length > 0 ? src[0] : ""; cat = src.Length > 1 ? src[1] : ""; }
         if (p == null) return null;
+        d.Repo = p.Repo != "" ? p.Repo : (en != null ? en.Repo : "");
         d.Name = p.Name; d.Desc = p.Desc; d.Author = p.Author; d.Github = p.AuthorGithub; d.Version = p.Version; d.Glyph = "\uE7B8"; d.Network = p.Network;
         d.Published = p.Published; d.Updated = p.Updated; d.Host = StoreMedia.CatalogHost(cat); d.Pkg = loc;
         d.Logo = p.Logo == "" ? "" : StoreMedia.Resolve(loc, p.Logo) ?? "";
@@ -204,16 +207,16 @@ partial class ManagerWindow
     void BuildStoreDetails(string key)
     {
         wcfg = WidgetStore.Load();
-        var d = (key.StartsWith("cw:") && !Pkg.CommunityAllowed) ? null : DetailOf(key); if (d == null) { widgetPage = "store"; BuildStorePage(); return; }
+        var d = (key.StartsWith("cw:") && !Pkg.CommunityAllowed) ? null : DetailOf(key); if (d == null) { widgetPage = "store"; BuildStoreApp(); return; }
         var root = new StackPanel { Margin = new Thickness(36, 24, 36, 30), Tag = "store-details:" + key };
         var back = SmallBtn((L.Flow == FlowDirection.RightToLeft ? "\u2192 " : "\u2190 ") + L.T("חזרה לחנות"), false, () => OpenWidget("store")); back.HorizontalAlignment = HorizontalAlignment.Left; back.Margin = new Thickness(0, 0, 0, 14); root.Children.Add(back);
         // header: logo / icon, name, creator
         var hg = new Grid(); hg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var logo = Tile(d.Glyph, true, 88);
+        var logo = Tile(d.Glyph, true, 88); logo.FlowDirection = FlowDirection.LeftToRight;
         if (d.Logo != "") { var lb = logo; LoadImg(d.Logo, d.Host, 176, b => { lb.Child = null; lb.Background = new ImageBrush(b) { Stretch = Stretch.UniformToFill }; }); }
         hg.Children.Add(logo);
         var hs = new StackPanel { Margin = new Thickness(18, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        var nm = UI.Lbl(d.Name, 26, true, 1); nm.TextWrapping = TextWrapping.Wrap; hs.Children.Add(nm);
+        hs.Children.Add(NameWithBadges(d.Name, d.Key, 26, 20));
         var by = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0), Tag = "store-author" };
         var av = new System.Windows.Shapes.Ellipse { Width = 26, Height = 26, Fill = new SolidColorBrush(W(0x2E)), Margin = new Thickness(0, 0, 8, 0) };
         by.Children.Add(av);
@@ -250,6 +253,7 @@ partial class ManagerWindow
         if (d.Published != DateTime.MinValue) facts.Add(string.Format(L.T("פורסם: {0}"), d.Published.ToString("d", System.Globalization.CultureInfo.CurrentCulture)));
         if (d.Updated != DateTime.MinValue) facts.Add(string.Format(L.T("עודכן לאחרונה: {0}"), d.Updated.ToString("d", System.Globalization.CultureInfo.CurrentCulture)));
         if (d.Version != "") facts.Add(string.Format(L.T("גרסה {0}"), d.Version));
+        if (d.Repo != "") { int stc = StarCache.Get(d.Repo); facts.Add("GitHub: " + d.Repo + (stc >= 0 ? " · \u2605 " + stc : "")); }
         if (!d.Official) facts.Add(d.Network.Count == 0 ? L.T("לא מתחבר לאינטרנט") : L.T("מתחבר אל: ") + string.Join(", ", d.Network));
         foreach (var f in facts) { var fl = UI.Lbl(f, 12.5, false, 0.6); fl.Margin = new Thickness(6, 2, 0, 0); root.Children.Add(fl); }
         // gallery

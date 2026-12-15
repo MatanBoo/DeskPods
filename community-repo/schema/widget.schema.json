@@ -140,6 +140,11 @@
         }
       },
       "description": "Screenshots (up to 2 MB) and videos (.mp4 / .webm, up to 25 MB)"
+    },
+    "repo": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}/[A-Za-z0-9._-]{1,100}$",
+      "description": "Optional GitHub repository of the widget (owner/name). The store sorts by its GitHub stars."
     }
   },
   "$defs": {

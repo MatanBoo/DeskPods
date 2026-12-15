@@ -132,9 +132,11 @@ class MusicWidget : DeskCard
         t.Tick += (s, e) => PollNow(); t.Start();
         Loaded += (s, e) => PollNow();
     }
+    public static MediaSnap DemoSnap;   // --officialshots
     public override void Stop() { t.Stop(); ListenLog.Finish(); }
     void PollNow()
     {
+        if (DemoSnap != null) { snap = DemoSnap; Show(); return; }
         tick++; if (GameMode.Lite && tick % 5 != 0) return;
         if (busy) return; busy = true; string lk = lastKey;
         WNet.Async(Dispatcher, () => MediaCtl.Poll(lk), s =>
@@ -516,8 +518,10 @@ class WeatherWidget : DeskCard
     }
     public override void Stop() { t.Stop(); }
     string Key { get { return C.autoLoc + "|" + C.lat + "|" + C.lon + "|" + C.units; } }
+    public static WxData DemoData;   // --officialshots
     void Fetch()
     {
+        if (DemoData != null) { data = DemoData; err = null; loadedFor = Key; Build(); return; }
         if (busy) return; if (GameMode.Lite && data != null) return;
         busy = true; var c = C.Clone(); string k = Key;
         WNet.Async(Dispatcher, () => Weather.Load(c), d => { busy = false; data = d; err = null; loadedFor = k; t.Interval = TimeSpan.FromMinutes(20); Build(); },

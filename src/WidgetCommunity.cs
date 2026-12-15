@@ -35,6 +35,7 @@ class CwPackage
     public Dictionary<string, string> Names = new Dictionary<string, string>(), Descs = new Dictionary<string, string>();
     public List<string> Network = new List<string>(); public List<CwSource> Sources = new List<CwSource>(); public List<CwEl> Layout = new List<CwEl>();
     public Dictionary<string, object> Sample = new Dictionary<string, object>();
+    public string Repo = "";   // v0.13.1 optional "owner/name" GitHub repo of the widget (store sorting by stars)
     public string AuthorGithub = "", Logo = ""; public DateTime Published = DateTime.MinValue, Updated = DateTime.MinValue; public List<CwMedia> Media = new List<CwMedia>();
     public string Name { get { return Pick(Names); } }
     public string Desc { get { return Pick(Descs); } }
@@ -101,6 +102,7 @@ class CwPackage
             }
         }
         // store details (optional): creator's GitHub user, dates, logo, screenshots / videos
+        p.Repo = Str(o, "repo") ?? ""; if (p.Repo != "" && !StarCache.RepoOk(p.Repo)) err.Add("repo must be a GitHub repository: owner/name");
         p.AuthorGithub = Str(o, "author_github") ?? ""; if (p.AuthorGithub != "" && !StoreMedia.UserOk(p.AuthorGithub)) err.Add("author_github must be a GitHub user name");
         foreach (var dk in new[] { "published", "updated" })
         {
@@ -273,6 +275,7 @@ class CwEntry
 {
     public string Id = "", Name = "", Desc = "", Author = "", Version = "", Package = "", Sha = ""; public List<string> Network = new List<string>();
     public CwPackage Pkg; public byte[] Bytes; public string Problem = "", Loc = "", Catalog = "";
+    public string Repo = ""; public bool Recommended, ByDeveloper, Verified;   // v0.13.1 GitHub repo (for stars) + curation badges (trusted only from the official catalog)
 }
 // the community catalog: index.json at a configurable address (https, or a local file / folder for testing)
 static class CwCatalog
@@ -308,6 +311,9 @@ static class CwCatalog
                 Func<string, string> s = k => { object v; return e.TryGetValue(k, out v) && v is string ? (string)v : ""; };
                 var en = new CwEntry { Id = s("id"), Name = s("name"), Desc = s("description"), Author = s("author"), Version = s("version"), Package = s("package"), Sha = s("sha256").ToLowerInvariant() };
                 object nv; if (e.TryGetValue("network", out nv) && nv is object[]) en.Network = ((object[])nv).OfType<string>().ToList();
+                en.Repo = StarCache.RepoOk(s("repo")) ? s("repo") : "";
+                Func<string, bool> bo = k => { object v; return e.TryGetValue(k, out v) && v is bool && (bool)v; };
+                en.Recommended = bo("recommended"); en.ByDeveloper = bo("by_developer"); en.Verified = bo("verified");
                 if (!CwPackage.IdRx.IsMatch(en.Id) || r.Any(y => y.Id == en.Id)) continue;
                 r.Add(en);
             }
@@ -624,6 +630,27 @@ static class OfficialInfo
     public const string Author = "MatanBoo";
     public static DateTime Published(string kind) { return new DateTime(2026, 12, 15); }   // first commit of every official widget (git)
     public static DateTime Updated(string kind) { return new DateTime(2026, 12, 15); }
+    public static string Version { get { return Updater.Current; } }
+    // v0.13.1 real screenshots of every official widget (drawn with demo data), built into DeskPods.exe as store.<kind>.png / store.<kind>-2.png
+    public static string ShotDirOverride;
+    public static List<string> Shots(string kind)
+    {
+        var r = new List<string>();
+        try
+        {
+            var asm = System.Reflection.Assembly.GetExecutingAssembly(); var names = asm.GetManifestResourceNames();
+            string dir = ShotDirOverride ?? Path.Combine(Path.Combine(Path.Combine(Store.Dir, "cache"), "store-shots"), Updater.Current);
+            foreach (var suf in new[] { "", "-2", "-3" })
+            {
+                string rn = "store." + kind + suf + ".png"; if (!names.Contains(rn)) continue;
+                Directory.CreateDirectory(dir); string f = Path.Combine(dir, kind + suf + ".png");
+                if (!File.Exists(f)) using (var src = asm.GetManifestResourceStream(rn)) using (var dst = File.Create(f)) src.CopyTo(dst);
+                r.Add(f);
+            }
+        }
+        catch { }
+        return r;
+    }
 }
 
 

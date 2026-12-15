@@ -37,8 +37,10 @@ static class Market
     public static bool Blocked { get { return DateTime.UtcNow < BlockedUntil; } }
 
     // owners (desktop widget, pins, the big window) say which symbols they show; one timer fetches the union
+    public static void PutDemo(Quote q) { lock (quotes) quotes[q.Sym] = q; }
     public static void Want(object owner, IEnumerable<string> syms, Dispatcher d)
     {
+        if (DeskCard.Demo) return;
         disp = d; wants[owner] = syms.Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (timer == null)
         {

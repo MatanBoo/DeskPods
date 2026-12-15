@@ -54,6 +54,12 @@ DeskPods checks every rule again before it installs a widget and every time it l
 - `name` / `description`: a text, or texts per language code (`en` is required; also `he`, `ru`, `ar`, `es`, `fr`, `de`, `pt`, `zh`).
 - `author_github`: your GitHub user name. The store shows your avatar (`https://github.com/<user>.png`) and opens your GitHub profile when someone clicks your name.
 - `published` / `updated`: dates like `2026-12-15`.
+- `repo` (optional): the widget's GitHub repository as `owner/name`. The store can sort widgets by its GitHub stars; widgets without a repo are listed last in that order.
+
+### Store badges
+
+Next to a widget's name the store can show: a star (recommended by the developer), a check mark (created by the developer) and a shield (verified and checked). These come only from `curation.json`, which only the maintainer edits; a widget submission can't set them.
+
 - `logo`: an image next to `widget.json` (or on GitHub), shown on the widget's store page.
 - `media`: up to 8 screenshots / videos: `{ "type": "image" | "video", "url": "shot.png", "poster": "poster.png", "caption": "..." }`. Files sit next to `widget.json` or on GitHub (`raw.githubusercontent.com`, `user-images.githubusercontent.com`). Images open enlarged; videos open in the viewer's player or browser. DeskPods downloads media only from this catalog or GitHub, checks the size and that images are real images, and caches them locally.
 - `sample`: example data used for the store preview and until the first real answer arrives.

@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 
 // Desktop widgets: offline tests (no network, nothing shown on screen). Part of --selftest.
 static class WidgetSelfTest
@@ -263,17 +266,139 @@ static class WidgetSelfTest
             chk("music: reading the Windows volume works (read only)", volOk);
             bool mediaOk = true; try { MediaCtl.Poll(null); } catch { mediaOk = false; }
             chk("music: reading what Windows is playing works (read only)", mediaOk);
+            // ---- v0.13.1 app-store pages, badges, sort / filter, GitHub stars, multiple notes
+            {
+                var cfgS = new WidgetsCfg(); WidgetStore.Fix(cfgS); cfgS.clock.added = true; cfgS.note.added = true;
+                chk("store app: the store opens on official widgets, sorted by GitHub stars, as large cards (list view remembered); bad values are fixed", cfgS.storeFilter == "official" && cfgS.storeSort == "stars" && cfgS.storeView == "grid" && cfgS.storeChips.Count == 0 && WidgetStore.Parse("{\"version\":2,\"storeView\":\"list\"}").storeView == "list" && WidgetStore.Parse("{\"version\":2,\"storeView\":\"x\"}").storeView == "grid"
+                    && WidgetStore.Parse("{\"version\":2,\"storeFilter\":\"x\",\"storeSort\":\"y\",\"storeChips\":[\"verified\",\"bad\",\"verified\"]}").storeFilter == "official"
+                    && WidgetStore.Parse("{\"version\":2,\"storeSort\":\"y\",\"storeChips\":[\"verified\",\"bad\",\"verified\"]}").storeChips.SequenceEqual(new[] { "verified" })
+                    && WidgetStore.Parse("{\"version\":2,\"storeSort\":\"name\"}").storeSort == "name");
+                var off = StoreQuery.Official(cfgS);
+                var com = new List<StoreItem> {
+                    new StoreItem { Key = "cw:a.one", Name = "Alpha", Repo = "someone/alpha", Updated = new DateTime(2026, 12, 1), Verified = true },
+                    new StoreItem { Key = "cw:b.two", Name = "Zulu", Repo = "", Updated = new DateTime(2026, 12, 10), Recommended = true, ByDeveloper = true, Verified = true },
+                    new StoreItem { Key = "cw:c.three", Name = "Mike", Repo = "other/mike", Updated = new DateTime(2026, 11, 1) } };
+                var all = off.Concat(com).ToList();
+                chk("store app: official widgets are ours (made by the developer + verified), the recommended ones are marked", off.Count == WidgetStore.Kinds.Length && off.All(x => x.Official && x.ByDeveloper && x.Verified && x.Author == "MatanBoo")
+                    && off.Where(x => x.Recommended).Select(x => x.Key).SequenceEqual(WidgetStore.Recommended) && off.First(x => x.Key == "clock").Added && !off.First(x => x.Key == "timer").Added);
+                chk("store app: filter shows all / only official / only community", StoreQuery.Filter(all, "all", null).Count == all.Count && StoreQuery.Filter(all, "official", null).All(x => x.Official)
+                    && StoreQuery.Filter(all, "community", null).Count == 3);
+                chk("store app: chips filter by recommended / created by the developer / verified (together = all of them)", StoreQuery.Filter(all, "community", new[] { "verified" }).Count == 2
+                    && StoreQuery.Filter(all, "community", new[] { "recommended", "developer" }).Single().Key == "cw:b.two" && StoreQuery.Filter(all, "all", new[] { "recommended" }).Count == WidgetStore.Recommended.Length + 1);
+                Func<string, int> fakeStars = rq => rq == "someone/alpha" ? 5 : rq == "other/mike" ? 40 : -1;
+                var byStars = StoreQuery.Sort(com, "stars", fakeStars, 1).Select(x => x.Name).ToList();
+                var byName = StoreQuery.Sort(com, "name", null, 1).Select(x => x.Name).ToList();
+                var byUpd = StoreQuery.Sort(com, "updated", null, 1).Select(x => x.Name).ToList();
+                var r1 = StoreQuery.Sort(all, "random", null, 7).Select(x => x.Key).ToList(); var r2 = StoreQuery.Sort(all, "random", null, 7).Select(x => x.Key).ToList(); var r3 = StoreQuery.Sort(all, "random", null, 8).Select(x => x.Key).ToList();
+                chk("store app: sort by GitHub stars (no repo = last), recently updated, name, random", byStars.SequenceEqual(new[] { "Mike", "Alpha", "Zulu" }) && byName.SequenceEqual(new[] { "Alpha", "Mike", "Zulu" })
+                    && byUpd.SequenceEqual(new[] { "Zulu", "Alpha", "Mike" }) && r1.SequenceEqual(r2) && r1.OrderBy(x => x).SequenceEqual(all.Select(x => x.Key).OrderBy(x => x)) && !r1.SequenceEqual(r3));
+                StarCache.PathOverride = System.IO.Path.Combine(tmp, "stars-test.json"); try { File.Delete(StarCache.PathOverride); } catch { } StarCache.ResetForTest();
+                try
+                {
+                    DateTime until; var now = new DateTime(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
+                    StarCache.Put("Someone/Alpha", 12, now);
+                    chk("GitHub stars: only real owner/name repos are asked; counts are cached for 6 hours", StarCache.RepoOk("MatanBoo/DeskPods") && !StarCache.RepoOk("bad") && !StarCache.RepoOk("a/b/c") && !StarCache.RepoOk("x/..") && !StarCache.RepoOk("-x/y")
+                        && StarCache.Get("someone/alpha") == 12 && StarCache.Fresh("someone/alpha", now.AddHours(5)) && !StarCache.Fresh("someone/alpha", now.AddHours(7)) && StarCache.Get("nobody/none") == -1
+                        && StarCache.Stale(new[] { "someone/alpha", "other/mike", "bad" }, now).SequenceEqual(new[] { "other/mike" }));
+                    bool rl1 = StarCache.RateLimited(403, "0", "1797336000", now, out until); DateTime u1 = until;
+                    bool rl2 = StarCache.RateLimited(403, "12", "1797336000", now, out until);
+                    bool rl3 = StarCache.RateLimited(429, null, null, now, out until); DateTime u3 = until;
+                    chk("GitHub stars: when the hourly limit is used up it waits until GitHub's reset time (no retry storm)", rl1 && u1 > now && !rl2 && rl3 && u3 == now.AddHours(1) && !StarCache.RateLimited(200, "0", null, now, out until));
+                }
+                finally { StarCache.PathOverride = null; StarCache.ResetForTest(); }
+                var ents = new List<CwEntry> { new CwEntry { Id = "test.one", Name = "One", Recommended = true, ByDeveloper = true, Verified = true, Repo = "a/b" } };
+                chk("store app: community badges are trusted only from the official catalog (another catalog can't claim them)", StoreQuery.Community(ents, CwCatalog.DefaultUrl, cfgS).Single().Verified
+                    && !StoreQuery.Community(ents, "https://evil.example/index.json", cfgS).Single().Verified && !StoreQuery.Community(ents, "https://evil.example/index.json", cfgS).Single().Recommended);
+                string cperr; var parsedE = CwCatalog.Parse("{\"format\":1,\"widgets\":[{\"id\":\"test.one\",\"repo\":\"MatanBoo/DeskPods-Widgets\",\"recommended\":true,\"verified\":true},{\"id\":\"test.two\",\"repo\":\"not a repo\"}]}", out cperr);
+                chk("store app: the catalog's optional repo / badge fields are read (bad repo ignored)", parsedE.Count == 2 && parsedE[0].Repo == "MatanBoo/DeskPods-Widgets" && parsedE[0].Recommended && parsedE[0].Verified && !parsedE[0].ByDeveloper && parsedE[1].Repo == "");
+                List<string> pre; var rp = CwPackage.Parse(goodPkg.Replace("\"author\":\"t\"", "\"author\":\"t\",\"repo\":\"bad repo\""), out pre);
+                List<string> pre2; var rp2 = CwPackage.Parse(goodPkg.Replace("\"author\":\"t\"", "\"author\":\"t\",\"repo\":\"MatanBoo/DeskPods-Widgets\""), out pre2);
+                chk("store app: a package's repo must be a GitHub owner/name", rp == null && pre.Any(x => x.Contains("repo")) && rp2 != null && rp2.Repo == "MatanBoo/DeskPods-Widgets");
+                chk("store app: My widgets lists only what was added", StoreQuery.Mine(cfgS).Contains("clock") && StoreQuery.Mine(cfgS).Contains("note") && !StoreQuery.Mine(cfgS).Contains("timer"));
+                // notes
+                var nc = new WidgetsCfg(); WidgetStore.Fix(nc); nc.note.added = true; nc.note.on = true; nc.note.placed = true; nc.note.x = 100; nc.note.y = 200; nc.note.text = "first";
+                string k1 = NoteWidget.Add(nc, nc.note, false, 0, 0), k2 = NoteWidget.Add(nc, nc.note, true, 900, 300);
+                var n1 = nc.Get(k1); var n2 = nc.Get(k2);
+                chk("notes: as many notes as you like, each its own widget with its own spot (new ones cascade from the first)", k1 != null && k2 != null && k1 != k2 && k1.StartsWith("note:") && nc.notes.Count == 2 && n1.on && n1.text == ""
+                    && n1.placed && n1.x == 140 && n1.y == 240 && n2.x == 900 && n2.y == 300 && WidgetHost.MakeForTest(k1, n1) is NoteWidget);
+                var ncJ = WidgetStore.Parse(WidgetStore.Serialize(nc));
+                chk("notes: every note (text and position) is saved and read back", ncJ.notes.Count == 2 && ncJ.Get(k1) != null && ncJ.Get(k2).x == 900 && ncJ.note.text == "first");
+                NoteWidget.Delete(nc, k1);
+                bool delOne = nc.notes.Count == 1 && nc.Get(k1) == null;
+                NoteWidget.Delete(nc, "note");
+                chk("notes: deleting removes that note; deleting the first one clears it (others stay)", delOne && nc.note.text == "" && !nc.note.on && nc.notes.Count == 1);
+                var manyN = new WidgetsCfg(); WidgetStore.Fix(manyN); int addedN = 0; for (int i = 0; i < 40; i++) if (NoteWidget.Add(manyN, null, false, 0, 0) != null) addedN++;
+                var colN = WidgetStore.Parse("{\"version\":2,\"note\":{\"color\":\"pink\"},\"notes\":[{\"id\":\"ab\",\"color\":\"<script>\"}]}");
+                chk("notes: each note keeps its own color (unknown colors fall back to the style)", colN.note.color == "pink" && colN.Get("note:ab").color == "" && NoteWidget.Colors.Length == NoteWidget.ColorNames.Length && NoteWidget.ColorNames.All(n => L.Codes.All(c => !string.IsNullOrEmpty(L.In(c, n)))));
+                chk("notes: there's a sane limit (" + NoteWidget.MaxNotes + ")", addedN == NoteWidget.MaxNotes - 1 && WidgetStore.Parse(WidgetStore.Serialize(manyN)).notes.Count == NoteWidget.MaxNotes - 1);
+                bool inl = false; string inlWhy = ""; bool npN = DeskCard.NoPlace; DeskCard.NoPlace = true;
+                try
+                {
+                    var save = new WidgetsCfg(); WidgetStore.Fix(save); save.note.added = true; save.note.on = true; string nk = NoteWidget.Add(save, null, false, 0, 0); WidgetStore.Save(save);
+                    var nwc = WidgetStore.Load().Get(nk); var nw = new NoteWidget(nk, nwc); nw.Apply(nwc); nw.Left = -30000; nw.Top = -30000; nw.ShowActivated = false; nw.Show(); nw.Left = -30000; PumpW(20);
+                    nw.BeginEdit(); PumpW(20);
+                    var tbx = FindFirst<TextBox>(nw); bool hasBox = nw.Editing && tbx != null && (tbx.Tag as string) == "ia";
+                    if (tbx != null) tbx.Text = "Hello from the note"; nw.Apply(nwc); bool keptBox = nw.Editing && FindFirst<TextBox>(nw) == tbx;
+                    nw.EndEdit(true); PumpW(20);
+                    inl = hasBox && keptBox && !nw.Editing && FindFirst<TextBox>(nw) == null && WidgetStore.Load().Get(nk).text == "Hello from the note";
+                    if (!inl) inlWhy = hasBox + "/" + keptBox + "/" + nw.Editing + "/" + WidgetStore.Load().Get(nk).text;
+                    nw.Stop(); nw.Close();
+                }
+                catch (Exception ex) { inlWhy = ex.GetType().Name + ": " + ex.Message; }
+                finally { DeskCard.NoPlace = npN; }
+                chk("notes: double-click edits the text right inside the note, a save while typing keeps the box, and the text is saved" + (inl ? "" : " (" + inlWhy + ")"), inl);
+                chk("badges: the star / check / shield tooltips exist in all 9 languages", ManagerWindow.BadgeTips.All(t => L.Codes.All(c => !string.IsNullOrEmpty(L.In(c, t)))) && L.In("en", ManagerWindow.BadgeTips[0]) == "Recommended by the developer"
+                    && L.In("en", ManagerWindow.BadgeTips[1]) == "Created by the developer" && L.In("en", ManagerWindow.BadgeTips[2]) == "Verified and checked");
+            }
             ManagerWindow mw = null; string pageErr = ""; int pages = 0;
             try
             {
                 mw = new ManagerWindow(true); mw.ShowActivated = false; mw.Left = -20000; mw.Top = 0; mw.Show(); mw.UpdateLayout(); PumpW(60);
                 foreach (var k in WidgetStore.Kinds) { mw.OpenWidget(k); mw.UpdateLayout(); PumpW(40); pages++; }
+                // v0.13.1 the store as an app store inside the main window
+                mw.OpenWidget("mine"); mw.UpdateLayout(); PumpW(40);
+                bool minePg = Tagged(mw, t => t == "widget-page:mine").Count == 1 && Tagged(mw, t => t == "widget-nav:mine").Count == 1 && Tagged(mw, t => t == "widget-nav:store").Count == 1;
+                mw.OpenWidget("store"); mw.UpdateLayout(); PumpW(60);
+                var tips = Tagged(mw, t => t.StartsWith("badge:"));
+                bool storePg = Tagged(mw, t => t == "widget-page:store").Count == 1 && Tagged(mw, t => t == "store-sort").Count == 1 && Tagged(mw, t => t.StartsWith("store-chip:")).Count == 3
+                    && Tagged(mw, t => t == "store-filter").Count == (Pkg.CommunityAllowed ? 1 : 0) && Tagged(mw, t => t.StartsWith("store-item:")).Count >= WidgetStore.Kinds.Length;
+                bool tipOk = tips.Count > 0 && tips.All(b => b.ToolTip is ToolTip && ((ToolTip)b.ToolTip).Placement == System.Windows.Controls.Primitives.PlacementMode.Right && ManagerWindow.BadgeTips.Select(L.T).Contains(((ToolTip)b.ToolTip).Content as string))
+                    && tips.Any(b => (string)b.Tag == "badge:recommended") && tips.Any(b => (string)b.Tag == "badge:developer") && tips.Any(b => (string)b.Tag == "badge:verified");
+                bool viewOk = Tagged(mw, t => t == "store-view:grid").Count == 1 && Tagged(mw, t => t == "store-view:list").Count == 1 && Tagged(mw, t => t == "store-featured").Count == 0 && Tagged(mw, t => t == "store-grid").Count == 1;
+                var wcV = WidgetStore.Load(); bool officialFirst = wcV.storeFilter == "official" && Tagged(mw, t => t.StartsWith("store-item:cw:")).Count == 0;
+                WidgetStore.Update(c => c.storeView = "list"); mw.OpenWidget("store:clock"); mw.OpenWidget("store"); mw.UpdateLayout(); PumpW(40);
+                viewOk = viewOk && officialFirst && Tagged(mw, t => t == "store-list").Count == 1 && Tagged(mw, t => t == "store-grid").Count == 0; WidgetStore.Update(c => c.storeView = "grid");
+                if (!viewOk) pageErr += " (store view toggle / official first failed)";
+                mw.OpenWidget("store:clock"); mw.UpdateLayout(); PumpW(40);
+                bool det = Tagged(mw, t => t == "store-details:clock").Count == 1 && Tagged(mw, t => t.StartsWith("badge:")).Count == 3;
+                if (!(minePg && storePg && tipOk && det)) pageErr += " (store app: mine " + minePg + ", store " + storePg + ", badges " + tipOk + ", details " + det + ")";
             }
             catch (Exception ex) { pageErr = " (" + ex.GetType().Name + ": " + ex.Message + ")"; }
             finally { try { if (mw != null) mw.Close(); } catch { } }
-            chk("widgets: every widget's page opens in the DeskPods window (on / off, style, position, options)" + pageErr, pageErr == "" && pages == WidgetStore.Kinds.Length);
+            chk("widgets: every widget's page opens in the DeskPods window (on / off, style, position, options), plus My widgets, the store with filters / sort / badges with tooltips, and a details page" + pageErr, pageErr == "" && pages == WidgetStore.Kinds.Length);
         }
         catch (Exception ex) { chk("widgets: unexpected error " + ex, false); }
         finally { WidgetStore.PathOverride = old; }
+    }
+    static T FindFirst<T>(DependencyObject d) where T : DependencyObject
+    {
+        if (d == null) return null; if (d is T) return (T)d;
+        int n = 0; try { n = VisualTreeHelper.GetChildrenCount(d); } catch { }
+        for (int i = 0; i < n; i++) { var r = FindFirst<T>(VisualTreeHelper.GetChild(d, i)); if (r != null) return r; }
+        if (n == 0) foreach (var c in LogicalTreeHelper.GetChildren(d)) { var dc = c as DependencyObject; if (dc != null) { var r = FindFirst<T>(dc); if (r != null) return r; } }
+        return null;
+    }
+    static List<FrameworkElement> Tagged(DependencyObject d, Func<string, bool> want)
+    {
+        var r = new List<FrameworkElement>(); var seen = new HashSet<DependencyObject>(); var st = new Stack<DependencyObject>(); st.Push(d);
+        while (st.Count > 0)
+        {
+            var x = st.Pop(); if (x == null || !seen.Add(x)) continue;
+            var fe = x as FrameworkElement; if (fe != null && fe.Tag is string && want((string)fe.Tag)) r.Add(fe);
+            int n = 0; try { n = (x is Visual) ? VisualTreeHelper.GetChildrenCount(x) : 0; } catch { }
+            for (int i = 0; i < n; i++) st.Push(VisualTreeHelper.GetChild(x, i));
+            foreach (var c in LogicalTreeHelper.GetChildren(x)) { var dc = c as DependencyObject; if (dc != null) st.Push(dc); }
+        }
+        return r;
     }
 }

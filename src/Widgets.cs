@@ -46,6 +46,7 @@ public class WCfg
     public string units { get; set; }     // c | f
     public string sym { get; set; }       // pin: the symbol
     public string text { get; set; }      // note
+    public string color { get; set; }     // v0.13.1 note color ("" = the widget style)
     public int minutes { get; set; }      // timer: length (or Pomodoro work time)
     public bool pomodoro { get; set; }
     public int breakMin { get; set; }
@@ -80,6 +81,11 @@ public class WidgetsCfg
     public List<string> compare { get; set; }   // symbols drawn together on the big chart
     public string range { get; set; }           // 1d 5d 1mo 6mo ytd 1y 5y 10y max
     public List<WCfg> pins { get; set; }        // symbols pinned to the desktop as their own mini widget
+    public List<WCfg> notes { get; set; }       // v0.13.1 more notes besides the first one ("note:<id>")
+    public string storeFilter { get; set; }     // v0.13.1 store: all | official | community
+    public string storeSort { get; set; }       // v0.13.1 store: stars | updated | name | random
+    public string storeView { get; set; }     // v0.13.1 store: grid (large cards) | list
+    public List<string> storeChips { get; set; }   // v0.13.1 store: recommended / developer / verified
     public WidgetsCfg()
     {
         version = 2;   // v2: widgets are added from the store (older files: whatever was on stays added)
@@ -87,12 +93,13 @@ public class WidgetsCfg
         perf = new WCfg { anchor = "tr" }; note = new WCfg { anchor = "tl" }; timer = new WCfg { anchor = "c" }; calendar = new WCfg { anchor = "tr" }; listen = new WCfg { anchor = "bl", period = "week" };
         community = new List<WCfg>(); storeUrl = CwCatalog.DefaultUrl;
         watch = new List<string> { "^GSPC", "AAPL", "TSLA", "BTC-USD", "ETH-USD", "USDILS=X" };
-        compare = new List<string>(); range = "1mo"; pins = new List<WCfg>();
+        compare = new List<string>(); range = "1mo"; pins = new List<WCfg>(); notes = new List<WCfg>(); storeFilter = "official"; storeSort = "stars"; storeView = "grid"; storeChips = new List<string>();
     }
     public WCfg Get(string kind)
     {
         switch (kind) { case "stocks": return stocks; case "music": return music; case "clock": return clock; case "weather": return weather; case "perf": return perf; case "note": return note; case "timer": return timer; case "calendar": return calendar; case "listen": return listen; }
         if (kind != null && kind.StartsWith("pin:")) { string id = kind.Substring(4); return pins.FirstOrDefault(p => p.id == id); }
+        if (kind != null && kind.StartsWith("note:") && notes != null) { string id = kind.Substring(5); return notes.FirstOrDefault(p => p.id == id); }
         if (kind != null && kind.StartsWith("cw:") && community != null) { string id = kind.Substring(3); return community.FirstOrDefault(p => p.id == id); }
         return null;
     }
@@ -122,11 +129,14 @@ static class WidgetStore
         if (c.perf == null) c.perf = d.perf; if (c.note == null) c.note = d.note; if (c.timer == null) c.timer = d.timer; if (c.calendar == null) c.calendar = d.calendar; if (c.listen == null) c.listen = d.listen;
         if (c.community == null) c.community = new List<WCfg>(); if (string.IsNullOrWhiteSpace(c.storeUrl)) c.storeUrl = CwCatalog.DefaultUrl;
         c.community = c.community.Where(x => x != null && CwPackage.IdRx.IsMatch(x.id ?? "")).GroupBy(x => x.id).Select(g => g.First()).ToList();
-        if (c.watch == null) c.watch = d.watch; if (c.compare == null) c.compare = new List<string>(); if (c.pins == null) c.pins = new List<WCfg>();
+        if (c.watch == null) c.watch = d.watch; if (c.compare == null) c.compare = new List<string>(); if (c.pins == null) c.pins = new List<WCfg>(); if (c.notes == null) c.notes = new List<WCfg>();
+        if (Array.IndexOf(StoreQuery.Filters, c.storeFilter) < 0) c.storeFilter = "official"; if (c.storeView != "list") c.storeView = "grid"; if (Array.IndexOf(StoreQuery.Sorts, c.storeSort) < 0) c.storeSort = "stars";
+        c.storeChips = (c.storeChips ?? new List<string>()).Where(x => StoreQuery.Chips.Contains(x)).Distinct().ToList();
+        c.notes = c.notes.Where(x => x != null).Take(NoteWidget.MaxNotes).ToList(); foreach (var n in c.notes) if (string.IsNullOrEmpty(n.id) || c.notes.Count(o => o.id == n.id) > 1) n.id = Guid.NewGuid().ToString("N").Substring(0, 8);
         if (string.IsNullOrEmpty(c.range)) c.range = "1mo";
         c.watch = c.watch.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim().ToUpperInvariant()).Distinct().ToList();
         c.compare = c.compare.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim().ToUpperInvariant()).Distinct().Take(8).ToList();
-        foreach (var w in new[] { c.stocks, c.music, c.clock, c.weather, c.perf, c.note, c.timer, c.calendar, c.listen }.Concat(c.pins).Concat(c.community)) FixOne(w);
+        foreach (var w in new[] { c.stocks, c.music, c.clock, c.weather, c.perf, c.note, c.timer, c.calendar, c.listen }.Concat(c.pins).Concat(c.notes).Concat(c.community)) FixOne(w);
         if (c.version < 2) { foreach (var k in Kinds) { var w = c.Get(k); if (w != null && w.on) w.added = true; } c.version = 2; }   // keep the user's own setup
         foreach (var k in Kinds) { var w = c.Get(k); if (w != null && w.on) w.added = true; }
         foreach (var w in c.community) w.added = true;
@@ -148,6 +158,7 @@ static class WidgetStore
         if (w.city == null) w.city = ""; if (w.sym == null) w.sym = ""; if (w.id == null) w.id = ""; if (w.text == null) w.text = ""; if (w.metrics == null) w.metrics = "cpu,gpu,ram,disk,temp";
         w.minutes = Math.Max(1, Math.Min(180, w.minutes <= 0 ? 25 : w.minutes)); w.breakMin = Math.Max(1, Math.Min(60, w.breakMin <= 0 ? 5 : w.breakMin));
         if (w.text.Length > 4000) w.text = w.text.Substring(0, 4000);
+        if (w.color == null || Array.IndexOf(NoteWidget.Colors, w.color) < 0) w.color = "";
     }
     public static readonly string[] Styles = { "glass", "light", "dark", "accent", "clear" };
     public static readonly string[] Designs = { "digital", "analog", "minimal", "ring" };
@@ -292,6 +303,7 @@ abstract class DeskCard : Window
     protected Color AccentC = Color.FromRgb(0x0A, 0x84, 0xFF);
     bool down, dragging; Native.POINT sp; int wx0, wy0; int appliedStamp = -1;
     public static bool NoPlace;      // selftest: never touch the real desktop z-order
+    public static bool Demo;         // --officialshots: demo data only, nothing live
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] public struct RECT { public int l, t, r, b; }
@@ -361,7 +373,7 @@ abstract class DeskCard : Window
         items.Add(new MItem(L.T("הגדרות הווידג'ט"), "\uE713", () => WidgetHost.OpenSettings(Kind)));
         items.Add(new MItem(C.locked ? L.T("בטל נעילת מיקום") : L.T("נעל מיקום"), C.locked ? "\uE785" : "\uE72E", () => { string k = Kind; bool v = !C.locked; C.locked = v; WidgetHost.SaveQuiet(c => { var w = c.Get(k); if (w != null) w.locked = v; }); }));
         items.Add(MItem.Separator());
-        items.Add(new MItem(Kind.StartsWith("pin:") ? L.T("בטל הצמדה") : L.T("הסתר ווידג'ט"), "\uE711", () => WidgetHost.TurnOff(Kind)) { Danger = true });
+        if (!Kind.StartsWith("note:")) items.Add(new MItem(Kind.StartsWith("pin:") ? L.T("בטל הצמדה") : L.T("הסתר ווידג'ט"), "\uE711", () => WidgetHost.TurnOff(Kind)) { Danger = true });
         try { MenuWindow.Open(items, null); } catch (Exception ex) { Crash.Log("widget-menu", ex); }
     }
 
@@ -369,7 +381,7 @@ abstract class DeskCard : Window
     public bool LightText { get { return C.style != "light"; } }
     protected Brush Fg(double a)
     {
-        var c = C.style == "light" ? Color.FromRgb(0x1A, 0x1A, 0x22) : Colors.White;
+        var c = C.style == "light" && string.IsNullOrEmpty(C.color) ? Color.FromRgb(0x1A, 0x1A, 0x22) : Colors.White;
         return new SolidColorBrush(Color.FromArgb((byte)Math.Round(255 * Math.Max(0, Math.Min(1, a))), c.R, c.G, c.B));
     }
     protected Color Up { get { return C.style == "light" ? Color.FromRgb(0x14, 0x9A, 0x3C) : Color.FromRgb(0x34, 0xD3, 0x6A); } }
@@ -429,6 +441,8 @@ abstract class DeskCard : Window
         if (IsLoaded) Place(false);
     }
     protected abstract void Build();
+    // the window's top-left in physical pixels (null before it has a window)
+    public Tuple<int, int> ScreenPos() { try { var h = new WindowInteropHelper(this).Handle; RECT r; if (h != IntPtr.Zero && GetWindowRect(h, out r)) return Tuple.Create(r.l, r.t); } catch { } return null; }
     public virtual void Stop() { }
     public virtual void Refresh(WidgetsCfg all) { }
 
@@ -511,6 +525,7 @@ static class WidgetHost
         var want = new Dictionary<string, WCfg>();
         foreach (var k in WidgetStore.Kinds) { var w = c.Get(k); if (w != null && w.on) want[k] = w; }
         foreach (var p in c.pins) want["pin:" + p.id] = p;
+        if (c.note.added) foreach (var n in c.notes) if (n.on) want["note:" + n.id] = n;   // v0.13.1 more notes
         if (Pkg.CommunityAllowed) foreach (var p in c.community) if (p.on && CommunityStore.Installed(p.id)) want["cw:" + p.id] = p;
         foreach (var k in live.Keys.ToList()) if (!want.ContainsKey(k)) { var w = live[k]; live.Remove(k); try { w.Stop(); w.Close(); } catch { } }
         bool added = false;
@@ -541,6 +556,7 @@ static class WidgetHost
             case "listen": return new ListenWidget(c);
         }
         if (kind.StartsWith("pin:")) return new PinWidget(kind, c);
+        if (kind.StartsWith("note:")) return new NoteWidget(kind, c);
         if (kind.StartsWith("cw:") && Pkg.CommunityAllowed) { var p = CommunityStore.Load(kind.Substring(3)); return p == null ? null : new CommunityWidget(kind.Substring(3), p, c); }
         return null;
     }
@@ -569,6 +585,7 @@ static class WidgetHost
     public static void TurnOff(string kind)
     {
         if (kind.StartsWith("pin:")) { string id = kind.Substring(4); Save(c => c.pins.RemoveAll(p => p.id == id)); }
+        else if (kind.StartsWith("note:")) { string id = kind.Substring(5); Save(c => { var n = c.notes.FirstOrDefault(x => x.id == id); if (n != null) n.on = false; }); }
         else Save(c => { var w = c.Get(kind); if (w != null) w.on = false; });
     }
     public static void OpenSettings(string kind)
