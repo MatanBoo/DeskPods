@@ -645,7 +645,7 @@ class DeskHost
         FileSystemEventHandler sh = (s, e) => d.BeginInvoke(new Action(() => { setT.Stop(); setT.Start(); }));
         sf.Changed += sh; sf.Created += sh;
         // safety: whatever way the host ends, Explorer's desktop icons come back
-        AppDomain.CurrentDomain.ProcessExit += (s, e) => { if (!(Crash.Fatal && Take.GuardAlive())) Take.Restore(); };   // a crash with a live guard: the guard restarts the host, no need to flash the icons
+        HardExit.OnExit(() => { try { ListenLog.Finish(); } catch { } if (!(Crash.Fatal && Take.GuardAlive())) Take.Restore(); });   // v0.12.3: also on the clean (hard) exit   // a crash with a live guard: the guard restarts the host, no need to flash the icons
         Host.App.SessionEnding += (s, e) => Take.Restore();
     }
     // live (no polling): Explorer announces desktop ListView object create/destroy/reorder whenever icon size or layout changes (View menu, Ctrl+wheel)

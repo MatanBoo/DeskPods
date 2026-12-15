@@ -640,7 +640,13 @@ static class Items
     {
         var added = new List<AppCfg>();
         if (GamesHost.IsGames(f)) return added;   // the Games folder only lists installed games
-        if (f.locked) { int sk, kp; return LockedVault.AddPaths(f, paths, out sk, out kp); }   // v0.11: encrypted in (only while unlocked)
+        if (f.locked)
+        {   // v0.12.3: from a window (UI thread) the files are encrypted in the background, never on the UI thread
+            var pl = paths.ToArray();
+            if (System.Windows.Threading.Dispatcher.FromThread(System.Threading.Thread.CurrentThread) != null && !LockedVault.SyncForTest)
+            { string fid = f.id; System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => LockedDesk.EncryptInto(null, fid, pl, null, null))); return new List<AppCfg>(); }
+            int sk, kp; return LockedVault.AddPaths(f, pl, out sk, out kp);
+        }
         foreach (var p in paths)
         {
             if (!(File.Exists(p) || Directory.Exists(p))) continue;
@@ -4704,6 +4710,8 @@ static class Program
 
         if (a.Length >= 1 && a[0] == "--selftest") return SelfTest.Run(a);
         if (a.Length >= 1 && a[0] == "--locktest") return LockedSelfTest.Cli(a);
+        if (a.Length >= 1 && a[0] == "--exittest") return HardExit.Cli(a);
+        if (a.Length >= 1 && a[0] == "--bigtest") return BigTest.Cli(a);
         if (a.Length >= 2 && a[0] == "--netcheck") return WidgetSelfTest.NetCheck(a[1]);   // live check of the free data sources (read only)
         if (a.Length >= 1 && a[0] == "--restore-desktop") { Take.Force(); return 0; }
         if (a.Length >= 1 && a[0] == "--uninstall") return Uninstall.Run(a.Contains("--quiet"));
@@ -4735,7 +4743,7 @@ static class Program
             Updater.StartAuto(app.Dispatcher);   // does nothing (no network) unless Settings.autoUpdate is on
             // v0.9.5: no floating corner popup any more; Decide stored the notice and the DeskPods window shows it as an in-app banner
             app.Run();
-            Environment.Exit(0); return 0;
+            HardExit.Exit(0); return 0;   // v0.12.3: hooks off first, then end without a second runtime shutdown (that was the 0xc0020001 exit crash)
         }
         if (a.Length >= 1 && a[0].StartsWith("--ui"))
         {

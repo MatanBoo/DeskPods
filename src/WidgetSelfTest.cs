@@ -86,7 +86,7 @@ static class WidgetSelfTest
             var tr = (Dictionary<string, string[]>)typeof(L).GetField("Tr", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
             var miss = WidgetLang.KeysForTest.Where(k => { string[] v; return !(tr.TryGetValue(k, out v) && v.Length == 8 && v.All(x => !string.IsNullOrEmpty(x))); }).ToList();
             chk("widgets: all widget texts exist in all 9 languages" + (miss.Count > 0 ? " (missing: " + string.Join(" | ", miss.Take(3)) + ")" : ""), miss.Count == 0 && WidgetLang.KeysForTest.Length > 50);
-            chk("more widgets: PC performance, note, timer and calendar exist and are OFF by default", WidgetStore.Kinds.Length == 8 && !d.perf.on && !d.note.on && !d.timer.on && !d.calendar.on && d.timer.minutes == 25 && d.calendar.hebrew);
+            chk("more widgets: PC performance, note, timer and calendar exist and are OFF by default", WidgetStore.Kinds.Length == 9 && !d.perf.on && !d.note.on && !d.timer.on && !d.calendar.on && d.timer.minutes == 25 && d.calendar.hebrew);
             var oldJson = WidgetStore.Parse("{\"clock\":{\"on\":true}}");
             chk("more widgets: an older settings file gets the new widgets (off) with sane values", oldJson.clock.on && oldJson.perf != null && !oldJson.perf.on && oldJson.timer.minutes == 25 && oldJson.note.text == "");
             PerfInfo.Cpu(); System.Threading.Thread.Sleep(150); double cpu = PerfInfo.Cpu(); double mu, mt, mp; PerfInfo.Mem(out mu, out mt, out mp);
@@ -100,13 +100,59 @@ static class WidgetSelfTest
             chk("calendar: 6 weeks, starting on the right weekday, with the whole month inside", cells.Count == 42 && cells[0] == new DateTime(2026, 11, 29) && cells.Contains(new DateTime(2026, 12, 31)) && cells[0].DayOfWeek == DayOfWeek.Sunday);
             string hd = CalInfo.Hebrew(new DateTime(2024, 10, 3));
             chk("calendar: Hebrew date (" + hd + ")", hd.Contains("תשפ") && hd.Contains("תשרי"));
+            var wk = CalInfo.WeekCells(new DateTime(2026, 12, 15), DayOfWeek.Sunday);
+            chk("calendar: week view shows the 7 days of this week (Sunday to Saturday)", wk.Count == 7 && wk[0] == new DateTime(2026, 12, 13) && wk[6] == new DateTime(2026, 12, 19) && CalInfo.WeekCells(new DateTime(2026, 12, 13), DayOfWeek.Monday)[0] == new DateTime(2026, 12, 7));
+            var dm2 = new WCfg();
+            chk("PC performance: GPU (and CPU, memory, disks, temperatures) are on by default; old settings get them too", PerfWidget.On(dm2).SetEquals(PerfWidget.All) && PerfWidget.On(dm2).Contains("gpu") && WidgetStore.Parse("{\"perf\":{\"on\":true}}").perf.metrics.Contains("gpu"));
+            chk("PC performance: unknown metric names are ignored", PerfWidget.On(new WCfg { metrics = "cpu, bogus ,gpu" }).SetEquals(new[] { "cpu", "gpu" }));
+            string gn; double gu, gm, gt, gtp;
+            chk("GPU: the nvidia-smi answer is read (usage, memory, temperature)", GpuInfo.ParseSmi("NVIDIA GeForce RTX 5060, 2, 1336, 8151, 52.22", out gn, out gu, out gm, out gt, out gtp) && gn == "NVIDIA GeForce RTX 5060" && gu == 2 && gm == 1336 && gt == 8151 && Math.Abs(gtp - 52.22) < 1e-9
+                && !GpuInfo.ParseSmi("", out gn, out gu, out gm, out gt, out gtp) && PerfWidget.Deg(52.6) == "53\u00B0C" && PerfWidget.Deg(double.NaN) == "");
+            GpuInfo.Poll(); GpuInfo.Poll();
+            chk("GPU: live reading without admin rights (" + GpuInfo.Source + ": " + (GpuInfo.Has ? Math.Round(GpuInfo.Usage) + "%, " + Math.Round(GpuInfo.MemUsedMb) + " MB, " + PerfWidget.Deg(GpuInfo.Temp) : "none") + ")", GpuInfo.Has && GpuInfo.Usage >= 0 && GpuInfo.Usage <= 100);
+            bool lowOk = false; var lt = new System.Threading.Thread(() => { if (LowPrio.Begin()) { lowOk = true; LowPrio.End(); } }); lt.Start(); lt.Join();
+            chk("locked: big files are encrypted at background priority on a worker thread (never on the UI thread)", lowOk && (System.Windows.Threading.Dispatcher.FromThread(System.Threading.Thread.CurrentThread) == null || !LowPrio.Begin()));
+            // ---- listening summary (throwaway history file, fake media snapshots; nothing real is read or written)
+            ListenLog.PathOverride = System.IO.Path.Combine(tmp, "listening-test.tsv"); ListenLog.Clear();
+            var lt0 = new DateTime(2026, 12, 15, 12, 0, 0);
+            Func<string, string, bool, MediaSnap> snapF = (song, art, playing) => new MediaSnap { Has = song != null, Playing = playing, Title = song ?? "", Artist = art ?? "", Album = "Alb", App = "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify" };
+            int sec = 0; Action<string, string, bool, int> play = (song, art, playing, secs) => { for (int q = 0; q <= secs; q += 2) ListenLog.Feed(snapF(song, art, playing), lt0.AddSeconds(sec += 2)); };
+            play("Song A", "Artist X", true, 26);
+            bool notYet = ListenLog.All().Count == 0;
+            play("Song A", "Artist X", true, 8);
+            bool counted = ListenLog.All().Count == 1;
+            play("Song A", "Artist X", false, 40);   // paused: does not count
+            play("Song B", "Artist Y", true, 12);     // too short
+            play(null, null, false, 4);
+            var lp = ListenLog.All();
+            chk("listening: a song counts only after 30 s of real playing (pauses and short plays don't)", notYet && counted && lp.Count == 1 && lp[0].Song == "Song A" && lp[0].Sec >= 30 && lp[0].Sec <= 38 && lp[0].App == "Spotify");
+            ListenLog.PathOverride = System.IO.Path.Combine(tmp, "listening-test2.tsv"); ListenLog.PathOverride = System.IO.Path.Combine(tmp, "listening-test.tsv");
+            var reread = ListenLog.ParseLine(ListenLog.Line(new ListenPlay { At = lt0, Sec = 95, Song = "a	b", Artist = "שיר", Album = "", App = "Chrome" }));
+            chk("listening: history lines are saved and read back (tabs cleaned, Hebrew kept)", reread != null && reread.At == lt0 && reread.Sec == 95 && reread.Song == "a b" && reread.Artist == "שיר" && File.ReadAllText(ListenLog.FilePath).Contains("Song A"));
+            chk("listening: player names are made readable", ListenLog.AppName("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify") == "Spotify" && ListenLog.AppName("chrome.exe") == "Chrome" && ListenLog.AppName("") == "");
+            var fake = new List<ListenPlay>();
+            Action<string, string, int, int> fp = (s2, a2, n2, d2) => { for (int q = 0; q < n2; q++) fake.Add(new ListenPlay { At = lt0.AddDays(-d2), Song = s2, Artist = a2, Sec = 200 }); };
+            fp("One", "Alpha", 5, 1); fp("Two", "Beta", 3, 2); fp("Three", "Alpha", 1, 3); fp("Old", "Gamma", 9, 60);
+            var wkP = fake.Where(p => p.At >= ListenLog.From("week", lt0)).ToList();
+            var ts2 = ListenLog.TopSongs(wkP, 5); var ta2 = ListenLog.TopArtists(wkP, 3);
+            chk("listening: top songs and artists for the week, month and all time", ts2.Count == 3 && ts2[0].Name == "One" && ts2[0].Plays == 5 && ta2[0].Name == "Alpha" && ta2[0].Sec == 1200
+                && ListenLog.TopSongs(fake, 1)[0].Name == "Old" && fake.Count(p => p.At >= ListenLog.From("month", lt0)) == 9 && ListenLog.From("all", lt0) == DateTime.MinValue);
+            chk("listening: total time text", ListenLog.Dur(3 * 3600 + 20 * 60) == string.Format(L.T("{0} שע' {1} דק'"), 3, 20) && ListenLog.Dur(125) == string.Format(L.T("{0} דק'"), 2));
+            ListenLog.Clear();
+            chk("listening: 'clear history' deletes it from the PC", !File.Exists(ListenLog.FilePath) && ListenLog.All().Count == 0);
+            chk("listening: the widget is OFF by default and starts on 'this week'", !d.listen.on && d.listen.period == "week" && WidgetStore.Parse("{\"listen\":{\"on\":true,\"period\":\"bogus\"}}").listen.period == "week");
+            sec = 0; play("Song A", "Artist X", true, 40); play(null, null, false, 2);   // data for the widget render below
             bool more = true; string whyM = ""; bool npM = DeskCard.NoPlace; DeskCard.NoPlace = true;
             try
             {
-                foreach (var k in new[] { "perf", "note", "timer", "calendar" })
+                foreach (var k in new[] { "perf", "note", "timer", "calendar", "listen" })
                 {
-                    var wc = new WCfg { on = true }; DeskCard dw = k == "perf" ? (DeskCard)new PerfWidget(wc) : k == "note" ? (DeskCard)new NoteWidget(wc) : k == "timer" ? (DeskCard)new TimerWidget(wc) : new CalendarWidget(wc);
-                    dw.Apply(wc); wc.orient = "h"; dw.Apply(wc); dw.Stop(); dw.Close();
+                    var wc = new WCfg { on = true }; DeskCard dw = k == "perf" ? (DeskCard)new PerfWidget(wc) : k == "note" ? (DeskCard)new NoteWidget(wc) : k == "timer" ? (DeskCard)new TimerWidget(wc) : k == "listen" ? (DeskCard)new ListenWidget(wc) : new CalendarWidget(wc);
+                    dw.Apply(wc); wc.orient = "h"; dw.Apply(wc);
+                    if (k == "perf") { wc.metrics = ""; dw.Apply(wc); wc.metrics = "gpu,temp"; dw.Apply(wc); wc.metrics = "cpu,gpu,ram,disk,temp"; dw.Apply(wc); }
+                    if (k == "calendar") { wc.week = true; dw.Apply(wc); wc.orient = "v"; dw.Apply(wc); }
+                    if (k == "listen") { wc.period = "all"; dw.Apply(wc); wc.period = "month"; dw.Apply(wc); }
+                    dw.Stop(); dw.Close();
                 }
             }
             catch (Exception ex) { more = false; whyM = ex.GetType().Name + ": " + ex.Message; }

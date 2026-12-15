@@ -54,6 +54,7 @@ static class DeskMouse
             if (khook != IntPtr.Zero) { UnhookWindowsHookEx(khook); khook = IntPtr.Zero; }
         });
         t.IsBackground = true; t.Name = "DeskPods mouse hook"; t.Priority = ThreadPriority.AboveNormal; t.Start();
+        HardExit.BeforeExit(() => { Stop(); for (int i = 0; i < 75 && hook != IntPtr.Zero; i++) Thread.Sleep(20); });   // v0.12.3: unhooked before the process ends
     }
     public static void Stop() { try { if (tid != 0) PostThreadMessage(tid, 0x12, IntPtr.Zero, IntPtr.Zero); } catch { } }
 

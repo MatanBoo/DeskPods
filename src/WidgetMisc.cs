@@ -132,7 +132,7 @@ class MusicWidget : DeskCard
         t.Tick += (s, e) => PollNow(); t.Start();
         Loaded += (s, e) => PollNow();
     }
-    public override void Stop() { t.Stop(); }
+    public override void Stop() { t.Stop(); ListenLog.Finish(); }
     void PollNow()
     {
         tick++; if (GameMode.Lite && tick % 5 != 0) return;
@@ -142,6 +142,7 @@ class MusicWidget : DeskCard
             busy = false;
             if (s.ArtChanged) { lastKey = s.Key; art = Decode(s.Art); }
             snap = s; Show(); UpdateVol();
+            ListenLog.Feed(s, DateTime.Now);   // v0.12.4 listening summary (local only)
         }, ex => { busy = false; });
     }
     static BitmapSource Decode(byte[] b)

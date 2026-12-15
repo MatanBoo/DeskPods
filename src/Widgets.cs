@@ -49,10 +49,13 @@ public class WCfg
     public bool pomodoro { get; set; }
     public int breakMin { get; set; }
     public bool hebrew { get; set; }      // calendar: Hebrew dates too
+    public string period { get; set; }    // listening summary: week | month | all
+    public bool week { get; set; }        // calendar: this week only (compact)
+    public string metrics { get; set; }   // PC performance: cpu,gpu,ram,disk,temp
     public WCfg()
     {
         id = ""; style = "glass"; opacity = 82; scale = 100; orient = "v"; anchor = "tr"; design = "digital"; h24 = true; rows = 5;
-        city = ""; autoLoc = true; units = "c"; sym = ""; text = ""; minutes = 25; breakMin = 5; hebrew = true;
+        city = ""; autoLoc = true; units = "c"; sym = ""; text = ""; minutes = 25; breakMin = 5; hebrew = true; metrics = "cpu,gpu,ram,disk,temp";
     }
     public WCfg Clone() { return (WCfg)MemberwiseClone(); }
 }
@@ -68,6 +71,7 @@ public class WidgetsCfg
     public WCfg note { get; set; }
     public WCfg timer { get; set; }
     public WCfg calendar { get; set; }
+    public WCfg listen { get; set; }      // v0.12.4 listening summary
     public List<string> watch { get; set; }     // stocks / ETFs / crypto / currencies (Yahoo symbols), unlimited
     public List<string> compare { get; set; }   // symbols drawn together on the big chart
     public string range { get; set; }           // 1d 5d 1mo 6mo ytd 1y 5y 10y max
@@ -76,13 +80,13 @@ public class WidgetsCfg
     {
         version = 1;
         stocks = new WCfg { anchor = "tr" }; music = new WCfg { anchor = "br", orient = "h" }; clock = new WCfg { anchor = "tl" }; weather = new WCfg { anchor = "bl" };
-        perf = new WCfg { anchor = "tr" }; note = new WCfg { anchor = "tl" }; timer = new WCfg { anchor = "c" }; calendar = new WCfg { anchor = "tr" };
+        perf = new WCfg { anchor = "tr" }; note = new WCfg { anchor = "tl" }; timer = new WCfg { anchor = "c" }; calendar = new WCfg { anchor = "tr" }; listen = new WCfg { anchor = "bl", period = "week" };
         watch = new List<string> { "^GSPC", "AAPL", "TSLA", "BTC-USD", "ETH-USD", "USDILS=X" };
         compare = new List<string>(); range = "1mo"; pins = new List<WCfg>();
     }
     public WCfg Get(string kind)
     {
-        switch (kind) { case "stocks": return stocks; case "music": return music; case "clock": return clock; case "weather": return weather; case "perf": return perf; case "note": return note; case "timer": return timer; case "calendar": return calendar; }
+        switch (kind) { case "stocks": return stocks; case "music": return music; case "clock": return clock; case "weather": return weather; case "perf": return perf; case "note": return note; case "timer": return timer; case "calendar": return calendar; case "listen": return listen; }
         if (kind != null && kind.StartsWith("pin:")) { string id = kind.Substring(4); return pins.FirstOrDefault(p => p.id == id); }
         return null;
     }
@@ -90,7 +94,7 @@ public class WidgetsCfg
 
 static class WidgetStore
 {
-    public static readonly string[] Kinds = { "stocks", "music", "clock", "weather", "perf", "note", "timer", "calendar" };
+    public static readonly string[] Kinds = { "stocks", "music", "clock", "weather", "perf", "note", "timer", "calendar", "listen" };
     public static string FilePath { get { return Path.Combine(Store.Dir, "widgets.json"); } }
     static readonly JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
     static readonly object gate = new object();
@@ -107,12 +111,13 @@ static class WidgetStore
     {
         var d = new WidgetsCfg();
         if (c.stocks == null) c.stocks = d.stocks; if (c.music == null) c.music = d.music; if (c.clock == null) c.clock = d.clock; if (c.weather == null) c.weather = d.weather;
-        if (c.perf == null) c.perf = d.perf; if (c.note == null) c.note = d.note; if (c.timer == null) c.timer = d.timer; if (c.calendar == null) c.calendar = d.calendar;
+        if (c.perf == null) c.perf = d.perf; if (c.note == null) c.note = d.note; if (c.timer == null) c.timer = d.timer; if (c.calendar == null) c.calendar = d.calendar; if (c.listen == null) c.listen = d.listen;
         if (c.watch == null) c.watch = d.watch; if (c.compare == null) c.compare = new List<string>(); if (c.pins == null) c.pins = new List<WCfg>();
         if (string.IsNullOrEmpty(c.range)) c.range = "1mo";
         c.watch = c.watch.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim().ToUpperInvariant()).Distinct().ToList();
         c.compare = c.compare.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim().ToUpperInvariant()).Distinct().Take(8).ToList();
-        foreach (var w in new[] { c.stocks, c.music, c.clock, c.weather, c.perf, c.note, c.timer, c.calendar }.Concat(c.pins)) FixOne(w);
+        foreach (var w in new[] { c.stocks, c.music, c.clock, c.weather, c.perf, c.note, c.timer, c.calendar, c.listen }.Concat(c.pins)) FixOne(w);
+        if (c.listen.period != "week" && c.listen.period != "month" && c.listen.period != "all") c.listen.period = "week";
         c.pins = c.pins.Where(p => !string.IsNullOrEmpty(p.sym)).ToList();
         foreach (var p in c.pins) if (string.IsNullOrEmpty(p.id)) p.id = Guid.NewGuid().ToString("N").Substring(0, 8);
         return c;
@@ -127,7 +132,7 @@ static class WidgetStore
         if (w.design == null || Array.IndexOf(Designs, w.design) < 0) w.design = "digital";
         w.rows = Math.Max(1, Math.Min(15, w.rows <= 0 ? 5 : w.rows));
         if (w.units != "f") w.units = "c";
-        if (w.city == null) w.city = ""; if (w.sym == null) w.sym = ""; if (w.id == null) w.id = ""; if (w.text == null) w.text = "";
+        if (w.city == null) w.city = ""; if (w.sym == null) w.sym = ""; if (w.id == null) w.id = ""; if (w.text == null) w.text = ""; if (w.metrics == null) w.metrics = "cpu,gpu,ram,disk,temp";
         w.minutes = Math.Max(1, Math.Min(180, w.minutes <= 0 ? 25 : w.minutes)); w.breakMin = Math.Max(1, Math.Min(60, w.breakMin <= 0 ? 5 : w.breakMin));
         if (w.text.Length > 4000) w.text = w.text.Substring(0, 4000);
     }
@@ -184,11 +189,13 @@ static class WidgetStore
             case "note": return L.T("פתק");
             case "timer": return L.T("טיימר ופומודורו");
             case "calendar": return L.T("לוח שנה");
+            case "listen": return L.T("סיכום האזנה");
         }
         return kind;
     }
     public static string GlyphOf(string kind)
     {
+        if (kind == "listen") return "\uE93C";
         switch (kind) { case "stocks": return "\uE9D2"; case "music": return "\uE8D6"; case "clock": return "\uE823"; case "weather": return "\uE753"; case "perf": return "\uE9D9"; case "note": return "\uE70B"; case "timer": return "\uE916"; case "calendar": return "\uE787"; }
         return "\uE71D";
     }
@@ -512,6 +519,7 @@ static class WidgetHost
             case "note": return new NoteWidget(c);
             case "timer": return new TimerWidget(c);
             case "calendar": return new CalendarWidget(c);
+            case "listen": return new ListenWidget(c);
         }
         if (kind.StartsWith("pin:")) return new PinWidget(kind, c);
         return null;

@@ -91,7 +91,8 @@ partial class ManagerWindow
         string desc = k == "stocks" ? L.T("מחירים חיים של מניות, קרנות סל, מטבעות וקריפטו, עם גרפים, השוואה והצמדה לשולחן העבודה.")
             : k == "music" ? L.T("מה שמתנגן עכשיו בכל נגן שמופיע בפקדי המדיה של Windows (Spotify, YouTube בדפדפן ועוד), עם כפתורי שליטה ועוצמת שמע.")
             : k == "clock" ? L.T("שעון על שולחן העבודה בכמה עיצובים.")
-            : k == "perf" ? L.T("כמה המעבד, הזיכרון והדיסקים בשימוש עכשיו.")
+            : k == "perf" ? L.T("כמה המעבד, כרטיס המסך, הזיכרון והדיסקים בשימוש עכשיו, עם טמפרטורות.")
+            : k == "listen" ? L.T("סיכום פרטי של מה ששמעת במחשב הזה: השירים והאמנים המובילים וכמה זמן האזנת.")
             : k == "note" ? L.T("פתק קטן על שולחן העבודה. כותבים בו כאן, או בלחיצה כפולה עליו.")
             : k == "timer" ? L.T("טיימר עם התחל, השהה ואיפוס, או פומודורו: עבודה והפסקה לסירוגין.")
             : k == "calendar" ? L.T("לוח שנה חודשי עם התאריך העברי.")
@@ -126,7 +127,8 @@ partial class ManagerWindow
         else if (k == "note") root.Children.Add(NoteOptions(w));
         else if (k == "timer") root.Children.Add(TimerOptions(w));
         else if (k == "calendar") root.Children.Add(CalendarOptions(w));
-        else if (k == "perf") root.Children.Add(Card(SRow(L.T("איך זה עובד"), L.T("המספרים מתעדכנים כל 2 שניות. הווידג'ט רק קורא נתונים מ-Windows ולא משנה כלום."), new Border(), true)));
+        else if (k == "listen") root.Children.Add(ListenOptions(w));
+        else if (k == "perf") root.Children.Add(PerfOptions(w));
         else root.Children.Add(Card(SRow(L.T("איך זה עובד"), L.T("הווידג'ט מציג את מה שמתנגן בכל אפליקציה שמופיעה בפקדי המדיה של Windows. הסרגל משנה את עוצמת השמע של Windows, וגלגלת העכבר עליו משנה אותה בעדינות."), new Border(), true)));
         var note = UI.Lbl(L.T("טיפ: לחיצה ימנית על ווידג'ט בשולחן העבודה פותחת תפריט עם הגדרות, נעילה והסתרה."), 12.5, false, 0.5); note.Margin = new Thickness(6, 16, 0, 0); root.Children.Add(note);
         mainHost.Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = root, Focusable = false };
@@ -181,10 +183,36 @@ partial class ManagerWindow
         if (w.pomodoro) rows.Add(SliderRow(L.T("זמן הפסקה"), null, 1, 60, w.breakMin, v => string.Format(L.T("{0} דק'"), v), v => Wupd("timer", x => x.breakMin = v, false), true));
         return Card(rows.ToArray());
     }
+    FrameworkElement PerfOptions(WCfg w)
+    {
+        var on = PerfWidget.On(w); var rows = new List<FrameworkElement>();
+        string[] names = { L.T("מעבד"), L.T("כרטיס מסך"), L.T("זיכרון"), L.T("דיסקים"), L.T("טמפרטורות") };
+        string[] descs = { L.T("כמה מהמעבד בשימוש."), L.T("שימוש בכרטיס המסך וזיכרון הכרטיס."), L.T("כמה זיכרון RAM בשימוש."), L.T("מקום פנוי בכל דיסק."), L.T("מעלות קטנות ליד המדד, כשאפשר לקרוא אותן.") };
+        for (int i = 0; i < PerfWidget.All.Length; i++)
+        {
+            string m = PerfWidget.All[i];
+            var tg = Toggle(on.Contains(m), v => Wupd("perf", x => { var s = PerfWidget.On(x); if (v) s.Add(m); else s.Remove(m); x.metrics = string.Join(",", PerfWidget.All.Where(s.Contains)); }, false)); tg.Tag = "toggle";
+            rows.Add(SRow(names[i], descs[i], tg, false));
+        }
+        string gpuT = GpuInfo.SmiPath() != "" ? L.T("טמפרטורת כרטיס המסך: זמינה.") : L.T("טמפרטורת כרטיס המסך: לא זמינה במחשב הזה.");
+        rows.Add(SRow(L.T("איך זה עובד"), L.T("המספרים מתעדכנים כל 2 שניות. הווידג'ט רק קורא נתונים מ-Windows ולא משנה כלום.") + "\n" + gpuT + "\n" + L.T("טמפרטורת המעבד והזיכרון: Windows לא מאפשר לקרוא אותן בלי הרשאות מנהל או התקנת מנהל התקן, ולכן הן לא מוצגות."), new Border(), true));
+        return Card(rows.ToArray());
+    }
+    FrameworkElement ListenOptions(WCfg w)
+    {
+        int n = ListenLog.All().Count;
+        var clr = new WrapPanel(); TextBlock cnt = UI.Lbl(string.Format(L.T("{0} השמעות"), n), 12.5, false, 0.6); cnt.Margin = new Thickness(10, 6, 0, 0);
+        clr.Children.Add(SmallBtn(L.T("נקה היסטוריה"), false, () => { ListenLog.Clear(); cnt.Text = string.Format(L.T("{0} השמעות"), 0); })); clr.Children.Add(cnt);
+        return Card(SRow(L.T("פרטיות"), L.T("ההיסטוריה נשמרת רק במחשב הזה (בתיקייה של DeskPods) ולא נשלחת לשום מקום."), new Border(), false),
+            SRow(L.T("מתי זה נשמר"), L.T("ההיסטוריה מתחילה מהרגע שהפעלת את הווידג'ט הזה או את ווידג'ט המוזיקה, ונשמרת רק כשאחד מהם פועל. שיר נספר אחרי 30 שניות האזנה."), new Border(), false),
+            SRow(L.T("נקה היסטוריה"), L.T("מוחק את כל היסטוריית ההאזנה מהמחשב."), clr, true));
+    }
     FrameworkElement CalendarOptions(WCfg w)
     {
         var hb = Toggle(w.hebrew, v => Wupd("calendar", x => x.hebrew = v, false)); hb.Tag = "toggle";
-        return Card(SRow(L.T("תאריך עברי"), L.T("מציג גם את התאריך העברי של היום ושל כל יום בחודש."), hb, true));
+        var wk = Toggle(w.week, v => Wupd("calendar", x => x.week = v, false)); wk.Tag = "toggle";
+        return Card(SRow(L.T("רק השבוע"), L.T("גרסה קטנה של לוח השנה שמציגה רק את השבוע הנוכחי."), wk, false),
+            SRow(L.T("תאריך עברי"), L.T("מציג גם את התאריך העברי של היום ושל כל יום בחודש."), hb, true));
     }
     FrameworkElement WeatherOptions(WCfg w)
     {

@@ -493,6 +493,7 @@ static class LockedVault
         }
         return false;
     }
+    public static bool SyncForTest;   // selftest: Items.AddPaths encrypts right away
     public static List<AppCfg> AddPaths(FolderCfg f, IEnumerable<string> paths, out int skipped, out int kept)
     {
         skipped = 0; kept = 0; var added = new List<AppCfg>();
@@ -547,6 +548,7 @@ static class LockedVault
     {
         var res = new List<VaultPrep>(); var s = Get(folderId); if (s == null || !Exists(folderId)) return res;   // no vault (being removed): nothing is written, nothing deleted
         byte[] key = (byte[])s.Key.Clone();
+        bool low = LowPrio.Begin();   // v0.12.3: big files are streamed 1 MB at a time at background CPU / disk priority, so the PC stays responsive
         try
         {
             int i = 0;
@@ -564,16 +566,16 @@ static class LockedVault
                     var fi = new FileInfo(p); pr.SrcSize = fi.Length; pr.SrcTime = fi.LastWriteTimeUtc;
                     string blob = BlobPath(folderId, e.id), tmp = blob + ".tmp"; Directory.CreateDirectory(FilesDir(folderId));
                     string sha; long size;
-                    using (var src = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.Read))
-                    using (var dst = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None)) { VaultCrypto.EncryptStream(key, folderId, e.id, src, dst, out sha, out size); dst.Flush(true); }
-                    string back; using (var fs = new FileStream(tmp, FileMode.Open, FileAccess.Read, FileShare.Read)) back = VaultCrypto.DecryptStream(key, folderId, e.id, fs, null);
+                    using (var src = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan))
+                    using (var dst = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, FileOptions.SequentialScan)) { VaultCrypto.EncryptStream(key, folderId, e.id, src, dst, out sha, out size); dst.Flush(true); }
+                    string back; using (var fs = new FileStream(tmp, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan)) back = VaultCrypto.DecryptStream(key, folderId, e.id, fs, null);
                     if (back != sha || size != pr.SrcSize) { File.Delete(tmp); pr.Skip = true; continue; }
                     File.Move(tmp, blob); e.sha = sha; e.size = size; pr.Entry = e;
                 }
                 catch (Exception ex) { pr.Skip = true; Crash.Log("vault prepare", ex); }
             }
         }
-        finally { VaultCrypto.Wipe(key); }
+        finally { VaultCrypto.Wipe(key); if (low) LowPrio.End(); }
         return res;
     }
     public static List<AppCfg> Commit(FolderCfg f, List<VaultPrep> preps, out int skipped)
@@ -791,4 +793,17 @@ static class LockedVault
         try { Microsoft.Win32.SystemEvents.SessionSwitch += (s, e) => { if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLock) d.BeginInvoke(new Action(() => { foreach (var se in AllSessions()) { var h = AutoLock; if (h != null) { try { h(se.Id); } catch { } } } LockAll(); })); }; } catch { }
     }
     public static void Shutdown() { try { LockAll(); Sweep(true); } catch { } }
+}
+
+// background ("low") CPU and disk priority for the current worker thread; never used on a UI thread
+static class LowPrio
+{
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr GetCurrentThread();
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool SetThreadPriority(IntPtr h, int p);
+    public static bool Begin()
+    {
+        if (System.Windows.Threading.Dispatcher.FromThread(System.Threading.Thread.CurrentThread) != null) return false;
+        try { return SetThreadPriority(GetCurrentThread(), 0x00010000); } catch { return false; }   // THREAD_MODE_BACKGROUND_BEGIN
+    }
+    public static void End() { try { SetThreadPriority(GetCurrentThread(), 0x00020000); } catch { } }
 }
