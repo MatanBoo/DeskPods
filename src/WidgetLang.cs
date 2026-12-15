@@ -1,0 +1,233 @@
+using System.Collections.Generic;
+
+// v0.12 widgets: the texts in all 9 languages (Hebrew is the key; en, ru, ar, es, fr, de, pt, zh). Keys that already exist keep their translation.
+static class WidgetLang
+{
+    public static readonly string[] KeysForTest = {
+        "{0} מוצמדות",
+        "{0} סמלים ברשימה (אין הגבלה): ",
+        "איך זה עובד",
+        "אין חיבור לנתוני מזג האוויר",
+        "אין חיבור לנתונים כרגע",
+        "אין נתונים לטווח הזה",
+        "אפשר לגרור את הווידג'ט לכל מקום בשולחן העבודה, או לבחור פינה:",
+        "אפשרויות",
+        "באיחור של כ-{0} דק'",
+        "בהיר ברובו",
+        "בהיר",
+        "בחר מניה ולחץ \"הוסף להשוואה\" כדי להשוות כמה על אותו גרף",
+        "בטל הצמדה",
+        "בטל נעילת מיקום",
+        "במרכז",
+        "גודל",
+        "גשם",
+        "דיגיטלי",
+        "הגדרות הווידג'ט",
+        "הווידג'ט מציג את מה שמתנגן בכל אפליקציה שמופיעה בפקדי המדיה של Windows. הסרגל משנה את עוצמת השמע של Windows, וגלגלת העכבר עליו משנה אותה בעדינות.",
+        "הוסף להשוואה",
+        "הוסף לרשימה",
+        "המיקום עכשיו: ",
+        "המיקום שלי",
+        "הסר מההשוואה",
+        "הסר מהרשימה",
+        "הסתר ווידג'ט",
+        "הפעל מוזיקה בכל נגן",
+        "הצג על שולחן העבודה",
+        "הצג שניות",
+        "הצמד לשולחן העבודה",
+        "הרשימה ריקה. חפש למעלה כדי להוסיף",
+        "הרשימה ריקה. לחץ + כדי להוסיף",
+        "השוואה:",
+        "השוק סגור",
+        "ווידג'טים",
+        "זכוכית",
+        "חי",
+        "חפש והוסף",
+        "חפש מניה, קרן סל, מטבע או קריפטו…",
+        "חפש",
+        "טבעת",
+        "טוען…",
+        "טיפ: לחיצה ימנית על ווידג'ט בשולחן העבודה פותחת תפריט עם הגדרות, נעילה והסתרה.",
+        "טפטוף",
+        "יותר מדי בקשות, מנסה שוב בעוד דקה",
+        "יחידות",
+        "כבוי",
+        "כהה",
+        "כיוון",
+        "כמה הרקע של הווידג'ט אטום",
+        "כמה מהרשימה מוצגים על שולחן העבודה",
+        "כשהווידג'ט כבוי הוא לא רץ בכלל ולא משתמש באינטרנט",
+        "לא נמצאו תוצאות",
+        "לא נתמך בגרסת Windows הזו",
+        "לא עודכן לאחרונה",
+        "לאורך",
+        "לחות",
+        "למטה מימין",
+        "למטה משמאל",
+        "למעלה מימין",
+        "למעלה משמאל",
+        "לפי כתובת האינטרנט (משוער)",
+        "לפי כתובת האינטרנט בלבד. בלי בקשת מיקום מ-Windows.",
+        "לרוחב",
+        "מה שמתנגן עכשיו בכל נגן שמופיע בפקדי המדיה של Windows (Spotify, YouTube בדפדפן ועוד), עם כפתורי שליטה ועוצמת שמע.",
+        "מוזיקה",
+        "מונע הזזה בטעות",
+        "מוצג על שולחן העבודה",
+        "מוצמד לשולחן העבודה",
+        "מושהה לרגע",
+        "מזג אוויר",
+        "מזג האוויר עכשיו ותחזית לימים הקרובים.",
+        "מחוגים",
+        "מחירים חיים של מניות, קרנות סל, מטבעות וקריפטו, עם גרפים, השוואה והצמדה לשולחן העבודה.",
+        "מחפש…",
+        "מינימלי",
+        "מיקום אוטומטי",
+        "מיקום על המסך",
+        "מיקום",
+        "ממטרי שלג",
+        "ממטרים",
+        "מניות וקריפטו",
+        "מסך שני, למטה",
+        "מסך שני, למעלה",
+        "מעונן חלקית",
+        "מעונן",
+        "מרגיש כמו",
+        "נבחר: ",
+        "נעל מיקום",
+        "נתונים: Yahoo Finance. בחלק מהבורסות המחירים באיחור של 15-20 דקות. לא ייעוץ השקעות.",
+        "סופת רעמים",
+        "עיצוב השעון",
+        "עיצוב",
+        "עיר",
+        "ערפל",
+        "פתח גרף",
+        "פתח מניות וקריפטו",
+        "צבע הדגשה",
+        "קמ\"ש",
+        "רוח",
+        "רשימת המעקב",
+        "שום דבר לא מתנגן",
+        "שורות בווידג'ט",
+        "שלג",
+        "שעון 24 שעות",
+        "שעון על שולחן העבודה בכמה עיצובים.",
+        "שעון",
+        "שקוף",
+        "שקיפות הרקע",
+        "תצוגה",
+    };
+    public static void Add(Dictionary<string, string[]> tr)
+    {
+        if (!tr.ContainsKey("{0} מוצמדות")) tr["{0} מוצמדות"] = new[] { "{0} pinned", "закреплено: {0}", "{0} مثبتة", "{0} fijados", "{0} épinglés", "{0} angeheftet", "{0} fixados", "已固定 {0} 个" };
+        if (!tr.ContainsKey("{0} סמלים ברשימה (אין הגבלה): ")) tr["{0} סמלים ברשימה (אין הגבלה): "] = new[] { "{0} symbols in the list (no limit): ", "Символов в списке: {0} (без ограничений): ", "{0} رموز في القائمة (بلا حد): ", "{0} símbolos en la lista (sin límite): ", "{0} symboles dans la liste (sans limite) : ", "{0} Symbole in der Liste (unbegrenzt): ", "{0} símbolos na lista (sem limite): ", "列表中有 {0} 个代码（不限数量）：" };
+        if (!tr.ContainsKey("איך זה עובד")) tr["איך זה עובד"] = new[] { "How it works", "Как это работает", "كيف يعمل", "Cómo funciona", "Comment ça marche", "So funktioniert es", "Como funciona", "工作原理" };
+        if (!tr.ContainsKey("אין חיבור לנתוני מזג האוויר")) tr["אין חיבור לנתוני מזג האוויר"] = new[] { "Can't reach weather data", "Нет связи с данными о погоде", "تعذر الوصول إلى بيانات الطقس", "No se pueden obtener los datos del tiempo", "Impossible d'obtenir la météo", "Wetterdaten nicht erreichbar", "Sem acesso aos dados do tempo", "无法获取天气数据" };
+        if (!tr.ContainsKey("אין חיבור לנתונים כרגע")) tr["אין חיבור לנתונים כרגע"] = new[] { "Can't reach the data right now", "Сейчас нет связи с данными", "تعذر الوصول إلى البيانات الآن", "No se pueden obtener los datos ahora", "Données inaccessibles pour le moment", "Daten gerade nicht erreichbar", "Sem acesso aos dados agora", "暂时无法获取数据" };
+        if (!tr.ContainsKey("אין נתונים לטווח הזה")) tr["אין נתונים לטווח הזה"] = new[] { "No data for this range", "Нет данных за этот период", "لا توجد بيانات لهذه الفترة", "No hay datos para este periodo", "Pas de données pour cette période", "Keine Daten für diesen Zeitraum", "Sem dados para este período", "此时间范围无数据" };
+        if (!tr.ContainsKey("אפשר לגרור את הווידג'ט לכל מקום בשולחן העבודה, או לבחור פינה:")) tr["אפשר לגרור את הווידג'ט לכל מקום בשולחן העבודה, או לבחור פינה:"] = new[] { "Drag the widget anywhere on the desktop, or pick a spot:", "Перетащите виджет в любое место рабочего стола или выберите угол:", "اسحب الأداة إلى أي مكان على سطح المكتب، أو اختر موضعًا:", "Arrastra el widget a cualquier lugar del escritorio o elige una posición:", "Faites glisser le widget n'importe où sur le bureau, ou choisissez un emplacement :", "Zieh das Widget an eine beliebige Stelle auf dem Desktop oder wähle eine Position:", "Arraste o widget para qualquer lugar da área de trabalho ou escolha uma posição:", "可将小组件拖到桌面任意位置，或选择一个位置：" };
+        if (!tr.ContainsKey("אפשרויות")) tr["אפשרויות"] = new[] { "Options", "Параметры", "خيارات", "Opciones", "Options", "Optionen", "Opções", "选项" };
+        if (!tr.ContainsKey("באיחור של כ-{0} דק'")) tr["באיחור של כ-{0} דק'"] = new[] { "Delayed ~{0} min", "Задержка ~{0} мин", "متأخر ~{0} د", "Retraso ~{0} min", "Différé ~{0} min", "Verzögert ~{0} Min.", "Atraso ~{0} min", "延迟约 {0} 分钟" };
+        if (!tr.ContainsKey("בהיר ברובו")) tr["בהיר ברובו"] = new[] { "Mostly clear", "Преимущественно ясно", "صافٍ في الغالب", "Mayormente despejado", "Plutôt dégagé", "Überwiegend klar", "Predominantemente limpo", "大致晴朗" };
+        if (!tr.ContainsKey("בהיר")) tr["בהיר"] = new[] { "Light", "Светлый", "فاتح", "Claro", "Clair", "Hell", "Claro", "浅色" };
+        if (!tr.ContainsKey("בחר מניה ולחץ \"הוסף להשוואה\" כדי להשוות כמה על אותו גרף")) tr["בחר מניה ולחץ \"הוסף להשוואה\" כדי להשוות כמה על אותו גרף"] = new[] { "Pick a symbol and click \"Add to compare\" to compare several on one chart", "Выберите символ и нажмите «Добавить к сравнению», чтобы сравнить несколько на одном графике", "اختر رمزًا وانقر \"إضافة للمقارنة\" لمقارنة عدة رموز على رسم واحد", "Elige un símbolo y pulsa \"Añadir a la comparación\" para comparar varios en un gráfico", "Choisissez un symbole et cliquez sur « Ajouter à la comparaison » pour en comparer plusieurs sur un graphique", "Wähle ein Symbol und klicke auf „Zum Vergleich hinzufügen“, um mehrere in einem Diagramm zu vergleichen", "Escolha um símbolo e clique em \"Adicionar à comparação\" para comparar vários no mesmo gráfico", "选择一个代码并点击“加入比较”，即可在同一图表中比较多个" };
+        if (!tr.ContainsKey("בטל הצמדה")) tr["בטל הצמדה"] = new[] { "Unpin", "Открепить", "إلغاء التثبيت", "Desfijar", "Détacher", "Lösen", "Desafixar", "取消固定" };
+        if (!tr.ContainsKey("בטל נעילת מיקום")) tr["בטל נעילת מיקום"] = new[] { "Unlock position", "Разблокировать положение", "إلغاء قفل الموضع", "Desbloquear posición", "Déverrouiller la position", "Position entsperren", "Desbloquear posição", "解锁位置" };
+        if (!tr.ContainsKey("במרכז")) tr["במרכז"] = new[] { "Center", "По центру", "في الوسط", "Centro", "Centre", "Mitte", "Centro", "居中" };
+        if (!tr.ContainsKey("גודל")) tr["גודל"] = new[] { "Size", "Размер", "الحجم", "Tamaño", "Taille", "Größe", "Tamanho", "大小" };
+        if (!tr.ContainsKey("גשם")) tr["גשם"] = new[] { "Rain", "Дождь", "مطر", "Lluvia", "Pluie", "Regen", "Chuva", "雨" };
+        if (!tr.ContainsKey("דיגיטלי")) tr["דיגיטלי"] = new[] { "Digital", "Цифровые", "رقمية", "Digital", "Numérique", "Digital", "Digital", "数字" };
+        if (!tr.ContainsKey("הגדרות הווידג'ט")) tr["הגדרות הווידג'ט"] = new[] { "Widget settings", "Настройки виджета", "إعدادات الأداة", "Ajustes del widget", "Paramètres du widget", "Widget-Einstellungen", "Configurações do widget", "小组件设置" };
+        if (!tr.ContainsKey("הווידג'ט מציג את מה שמתנגן בכל אפליקציה שמופיעה בפקדי המדיה של Windows. הסרגל משנה את עוצמת השמע של Windows, וגלגלת העכבר עליו משנה אותה בעדינות.")) tr["הווידג'ט מציג את מה שמתנגן בכל אפליקציה שמופיעה בפקדי המדיה של Windows. הסרגל משנה את עוצמת השמע של Windows, וגלגלת העכבר עליו משנה אותה בעדינות."] = new[] { "The widget shows what's playing in any app that appears in the Windows media controls. The slider changes the Windows volume, and the mouse wheel over it adjusts it gently.", "Виджет показывает, что играет в любом приложении из медиаэлементов Windows. Ползунок меняет громкость Windows, а колесо мыши над ним — плавно.", "تعرض الأداة ما يُشغَّل في أي تطبيق يظهر في عناصر تحكم الوسائط في Windows. يغيّر الشريط مستوى صوت Windows، وتعدّله عجلة الماوس فوقه بلطف.", "El widget muestra lo que suena en cualquier app que aparezca en los controles multimedia de Windows. El control cambia el volumen de Windows y la rueda del ratón lo ajusta suavemente.", "Le widget affiche ce qui joue dans toute appli présente dans les contrôles multimédias de Windows. Le curseur change le volume de Windows, et la molette de la souris l'ajuste en douceur.", "Das Widget zeigt, was in einer App läuft, die in den Windows-Mediensteuerelementen erscheint. Der Regler ändert die Windows-Lautstärke, das Mausrad darüber fein.", "O widget mostra o que está tocando em qualquer app que aparece nos controles de mídia do Windows. O controle muda o volume do Windows e a roda do mouse o ajusta suavemente.", "小组件显示 Windows 媒体控件中任意应用正在播放的内容。滑块调节 Windows 音量，在其上滚动鼠标滚轮可微调。" };
+        if (!tr.ContainsKey("הוסף להשוואה")) tr["הוסף להשוואה"] = new[] { "Add to compare", "Добавить к сравнению", "إضافة للمقارنة", "Añadir a la comparación", "Ajouter à la comparaison", "Zum Vergleich hinzufügen", "Adicionar à comparação", "加入比较" };
+        if (!tr.ContainsKey("הוסף לרשימה")) tr["הוסף לרשימה"] = new[] { "Add to watchlist", "В список отслеживания", "إضافة إلى قائمة المتابعة", "Añadir a la lista", "Ajouter à la liste", "Zur Watchlist hinzufügen", "Adicionar à lista", "加入关注列表" };
+        if (!tr.ContainsKey("המיקום עכשיו: ")) tr["המיקום עכשיו: "] = new[] { "Current location: ", "Текущее место: ", "الموقع الحالي: ", "Ubicación actual: ", "Lieu actuel : ", "Aktueller Ort: ", "Local atual: ", "当前位置：" };
+        if (!tr.ContainsKey("המיקום שלי")) tr["המיקום שלי"] = new[] { "My location", "Моё местоположение", "موقعي", "Mi ubicación", "Ma position", "Mein Standort", "Minha localização", "我的位置" };
+        if (!tr.ContainsKey("הסר מההשוואה")) tr["הסר מההשוואה"] = new[] { "Remove from compare", "Убрать из сравнения", "إزالة من المقارنة", "Quitar de la comparación", "Retirer de la comparaison", "Aus Vergleich entfernen", "Remover da comparação", "移出比较" };
+        if (!tr.ContainsKey("הסר מהרשימה")) tr["הסר מהרשימה"] = new[] { "Remove from watchlist", "Убрать из списка", "إزالة من القائمة", "Quitar de la lista", "Retirer de la liste", "Aus Watchlist entfernen", "Remover da lista", "移出关注列表" };
+        if (!tr.ContainsKey("הסתר ווידג'ט")) tr["הסתר ווידג'ט"] = new[] { "Hide widget", "Скрыть виджет", "إخفاء الأداة", "Ocultar widget", "Masquer le widget", "Widget ausblenden", "Ocultar widget", "隐藏小组件" };
+        if (!tr.ContainsKey("הפעל מוזיקה בכל נגן")) tr["הפעל מוזיקה בכל נגן"] = new[] { "Play music in any player", "Включите музыку в любом плеере", "شغّل الموسيقى في أي مشغل", "Reproduce música en cualquier reproductor", "Lancez de la musique dans n'importe quel lecteur", "Spiel Musik in einem beliebigen Player ab", "Toque música em qualquer player", "在任意播放器中播放音乐" };
+        if (!tr.ContainsKey("הצג על שולחן העבודה")) tr["הצג על שולחן העבודה"] = new[] { "Show on desktop", "Показывать на рабочем столе", "إظهار على سطح المكتب", "Mostrar en el escritorio", "Afficher sur le bureau", "Auf dem Desktop anzeigen", "Mostrar na área de trabalho", "在桌面上显示" };
+        if (!tr.ContainsKey("הצג שניות")) tr["הצג שניות"] = new[] { "Show seconds", "Показывать секунды", "إظهار الثواني", "Mostrar segundos", "Afficher les secondes", "Sekunden anzeigen", "Mostrar segundos", "显示秒" };
+        if (!tr.ContainsKey("הצמד לשולחן העבודה")) tr["הצמד לשולחן העבודה"] = new[] { "Pin to desktop", "Закрепить на рабочем столе", "تثبيت على سطح المكتب", "Fijar en el escritorio", "Épingler sur le bureau", "An Desktop anheften", "Fixar na área de trabalho", "固定到桌面" };
+        if (!tr.ContainsKey("הרשימה ריקה. חפש למעלה כדי להוסיף")) tr["הרשימה ריקה. חפש למעלה כדי להוסיף"] = new[] { "The list is empty. Search above to add", "Список пуст. Найдите выше, чтобы добавить", "القائمة فارغة. ابحث في الأعلى للإضافة", "La lista está vacía. Busca arriba para añadir", "La liste est vide. Cherchez ci-dessus pour ajouter", "Die Liste ist leer. Oben suchen zum Hinzufügen", "A lista está vazia. Pesquise acima para adicionar", "列表为空。在上方搜索以添加" };
+        if (!tr.ContainsKey("הרשימה ריקה. לחץ + כדי להוסיף")) tr["הרשימה ריקה. לחץ + כדי להוסיף"] = new[] { "The list is empty. Click + to add", "Список пуст. Нажмите +, чтобы добавить", "القائمة فارغة. انقر + للإضافة", "La lista está vacía. Pulsa + para añadir", "La liste est vide. Cliquez sur + pour ajouter", "Die Liste ist leer. Klicke auf + zum Hinzufügen", "A lista está vazia. Clique em + para adicionar", "列表为空。点击 + 添加" };
+        if (!tr.ContainsKey("השוואה:")) tr["השוואה:"] = new[] { "Compare:", "Сравнение:", "مقارنة:", "Comparar:", "Comparer :", "Vergleich:", "Comparar:", "比较：" };
+        if (!tr.ContainsKey("השוק סגור")) tr["השוק סגור"] = new[] { "Market closed", "Рынок закрыт", "السوق مغلق", "Mercado cerrado", "Marché fermé", "Markt geschlossen", "Mercado fechado", "已休市" };
+        if (!tr.ContainsKey("ווידג'טים")) tr["ווידג'טים"] = new[] { "Widgets", "Виджеты", "الأدوات", "Widgets", "Widgets", "Widgets", "Widgets", "小组件" };
+        if (!tr.ContainsKey("זכוכית")) tr["זכוכית"] = new[] { "Frosted glass", "Матовое стекло", "زجاج مصنفر", "Vidrio esmerilado", "Verre dépoli", "Milchglas", "Vidro fosco", "磨砂玻璃" };
+        if (!tr.ContainsKey("חי")) tr["חי"] = new[] { "Live", "В реальном времени", "مباشر", "En vivo", "En direct", "Live", "Ao vivo", "实时" };
+        if (!tr.ContainsKey("חפש והוסף")) tr["חפש והוסף"] = new[] { "Search & add", "Найти и добавить", "بحث وإضافة", "Buscar y añadir", "Rechercher et ajouter", "Suchen & hinzufügen", "Pesquisar e adicionar", "搜索并添加" };
+        if (!tr.ContainsKey("חפש מניה, קרן סל, מטבע או קריפטו…")) tr["חפש מניה, קרן סל, מטבע או קריפטו…"] = new[] { "Search a stock, ETF, currency or crypto…", "Акция, ETF, валюта или криптовалюта…", "ابحث عن سهم أو صندوق أو عملة أو عملة مشفرة…", "Busca una acción, ETF, divisa o cripto…", "Rechercher une action, un ETF, une devise ou une crypto…", "Aktie, ETF, Währung oder Krypto suchen…", "Pesquise ação, ETF, moeda ou cripto…", "搜索股票、ETF、货币或加密货币…" };
+        if (!tr.ContainsKey("חפש")) tr["חפש"] = new[] { "Search", "Найти", "بحث", "Buscar", "Rechercher", "Suchen", "Pesquisar", "搜索" };
+        if (!tr.ContainsKey("טבעת")) tr["טבעת"] = new[] { "Ring", "Кольцо", "حلقة", "Anillo", "Anneau", "Ring", "Anel", "圆环" };
+        if (!tr.ContainsKey("טוען…")) tr["טוען…"] = new[] { "Loading…", "Загрузка…", "جارٍ التحميل…", "Cargando…", "Chargement…", "Wird geladen…", "Carregando…", "正在加载…" };
+        if (!tr.ContainsKey("טיפ: לחיצה ימנית על ווידג'ט בשולחן העבודה פותחת תפריט עם הגדרות, נעילה והסתרה.")) tr["טיפ: לחיצה ימנית על ווידג'ט בשולחן העבודה פותחת תפריט עם הגדרות, נעילה והסתרה."] = new[] { "Tip: right-click a widget on the desktop for settings, lock and hide.", "Совет: щёлкните виджет правой кнопкой для настроек, блокировки и скрытия.", "نصيحة: انقر بزر الماوس الأيمن على أداة في سطح المكتب للإعدادات والقفل والإخفاء.", "Consejo: haz clic derecho en un widget del escritorio para ajustes, bloquear y ocultar.", "Astuce : clic droit sur un widget du bureau pour les paramètres, le verrouillage et le masquage.", "Tipp: Rechtsklick auf ein Widget auf dem Desktop für Einstellungen, Sperren und Ausblenden.", "Dica: clique com o botão direito em um widget da área de trabalho para configurações, bloqueio e ocultar.", "提示：右键单击桌面上的小组件可打开设置、锁定和隐藏。" };
+        if (!tr.ContainsKey("טפטוף")) tr["טפטוף"] = new[] { "Drizzle", "Морось", "رذاذ", "Llovizna", "Bruine", "Nieselregen", "Garoa", "毛毛雨" };
+        if (!tr.ContainsKey("יותר מדי בקשות, מנסה שוב בעוד דקה")) tr["יותר מדי בקשות, מנסה שוב בעוד דקה"] = new[] { "Too many requests, retrying in a minute", "Слишком много запросов, повтор через минуту", "طلبات كثيرة جدًا، إعادة المحاولة بعد دقيقة", "Demasiadas solicitudes, reintentando en un minuto", "Trop de requêtes, nouvel essai dans une minute", "Zu viele Anfragen, neuer Versuch in einer Minute", "Muitas solicitações, tentando de novo em um minuto", "请求过多，一分钟后重试" };
+        if (!tr.ContainsKey("יחידות")) tr["יחידות"] = new[] { "Units", "Единицы", "الوحدات", "Unidades", "Unités", "Einheiten", "Unidades", "单位" };
+        if (!tr.ContainsKey("כבוי")) tr["כבוי"] = new[] { "Off", "Выключен", "متوقفة", "Desactivado", "Désactivé", "Aus", "Desligado", "已关闭" };
+        if (!tr.ContainsKey("כהה")) tr["כהה"] = new[] { "Dark", "Тёмный", "داكن", "Oscuro", "Sombre", "Dunkel", "Escuro", "深色" };
+        if (!tr.ContainsKey("כיוון")) tr["כיוון"] = new[] { "Orientation", "Ориентация", "الاتجاه", "Orientación", "Orientation", "Ausrichtung", "Orientação", "方向" };
+        if (!tr.ContainsKey("כמה הרקע של הווידג'ט אטום")) tr["כמה הרקע של הווידג'ט אטום"] = new[] { "How solid the widget background is", "Насколько непрозрачен фон виджета", "مدى عتامة خلفية الأداة", "Qué tan opaco es el fondo del widget", "Opacité du fond du widget", "Wie deckend der Widget-Hintergrund ist", "Quão opaco é o fundo do widget", "小组件背景的不透明程度" };
+        if (!tr.ContainsKey("כמה מהרשימה מוצגים על שולחן העבודה")) tr["כמה מהרשימה מוצגים על שולחן העבודה"] = new[] { "How many from the list show on the desktop", "Сколько из списка показывать на рабочем столе", "عدد العناصر المعروضة من القائمة على سطح المكتب", "Cuántos de la lista se muestran en el escritorio", "Combien de la liste s'affichent sur le bureau", "Wie viele aus der Liste auf dem Desktop erscheinen", "Quantos da lista aparecem na área de trabalho", "在桌面上显示列表中的几项" };
+        if (!tr.ContainsKey("כשהווידג'ט כבוי הוא לא רץ בכלל ולא משתמש באינטרנט")) tr["כשהווידג'ט כבוי הוא לא רץ בכלל ולא משתמש באינטרנט"] = new[] { "When off, the widget doesn't run at all and uses no internet", "Выключенный виджет не работает и не использует интернет", "عند الإيقاف لا تعمل الأداة إطلاقًا ولا تستخدم الإنترنت", "Desactivado, el widget no se ejecuta y no usa internet", "Désactivé, le widget ne tourne pas et n'utilise pas Internet", "Ausgeschaltet läuft das Widget gar nicht und nutzt kein Internet", "Desligado, o widget não roda e não usa a internet", "关闭时小组件完全不运行，也不使用网络" };
+        if (!tr.ContainsKey("לא נמצאו תוצאות")) tr["לא נמצאו תוצאות"] = new[] { "No results", "Ничего не найдено", "لا نتائج", "Sin resultados", "Aucun résultat", "Keine Ergebnisse", "Nenhum resultado", "无结果" };
+        if (!tr.ContainsKey("לא נתמך בגרסת Windows הזו")) tr["לא נתמך בגרסת Windows הזו"] = new[] { "Not supported on this Windows version", "Не поддерживается в этой версии Windows", "غير مدعوم في إصدار Windows هذا", "No compatible con esta versión de Windows", "Non pris en charge par cette version de Windows", "In dieser Windows-Version nicht unterstützt", "Não suportado nesta versão do Windows", "此 Windows 版本不支持" };
+        if (!tr.ContainsKey("לא עודכן לאחרונה")) tr["לא עודכן לאחרונה"] = new[] { "Not updated recently", "Давно не обновлялось", "لم يُحدَّث مؤخرًا", "Sin actualizar recientemente", "Pas mis à jour récemment", "Länger nicht aktualisiert", "Sem atualização recente", "最近未更新" };
+        if (!tr.ContainsKey("לאורך")) tr["לאורך"] = new[] { "Vertical", "Вертикально", "عمودي", "Vertical", "Vertical", "Hochformat", "Vertical", "纵向" };
+        if (!tr.ContainsKey("לחות")) tr["לחות"] = new[] { "Humidity", "Влажность", "الرطوبة", "Humedad", "Humidité", "Luftfeuchte", "Umidade", "湿度" };
+        if (!tr.ContainsKey("למטה מימין")) tr["למטה מימין"] = new[] { "Bottom right", "Справа внизу", "أسفل اليمين", "Abajo a la derecha", "En bas à droite", "Unten rechts", "Inferior direito", "右下" };
+        if (!tr.ContainsKey("למטה משמאל")) tr["למטה משמאל"] = new[] { "Bottom left", "Слева внизу", "أسفل اليسار", "Abajo a la izquierda", "En bas à gauche", "Unten links", "Inferior esquerdo", "左下" };
+        if (!tr.ContainsKey("למעלה מימין")) tr["למעלה מימין"] = new[] { "Top right", "Справа вверху", "أعلى اليمين", "Arriba a la derecha", "En haut à droite", "Oben rechts", "Superior direito", "右上" };
+        if (!tr.ContainsKey("למעלה משמאל")) tr["למעלה משמאל"] = new[] { "Top left", "Слева вверху", "أعلى اليسار", "Arriba a la izquierda", "En haut à gauche", "Oben links", "Superior esquerdo", "左上" };
+        if (!tr.ContainsKey("לפי כתובת האינטרנט (משוער)")) tr["לפי כתובת האינטרנט (משוער)"] = new[] { "From your internet address (approximate)", "По интернет-адресу (приблизительно)", "حسب عنوان الإنترنت (تقريبي)", "Según tu dirección de internet (aproximada)", "D'après votre adresse Internet (approximatif)", "Anhand der Internetadresse (ungefähr)", "Pelo endereço de internet (aproximado)", "根据网络地址（大致）" };
+        if (!tr.ContainsKey("לפי כתובת האינטרנט בלבד. בלי בקשת מיקום מ-Windows.")) tr["לפי כתובת האינטרנט בלבד. בלי בקשת מיקום מ-Windows."] = new[] { "From your internet address only. No Windows location prompt.", "Только по интернет-адресу. Без запроса местоположения Windows.", "حسب عنوان الإنترنت فقط. دون طلب موقع من Windows.", "Solo por tu dirección de internet. Sin solicitud de ubicación de Windows.", "Uniquement d'après l'adresse Internet. Aucune demande de localisation Windows.", "Nur anhand der Internetadresse. Keine Standortabfrage von Windows.", "Apenas pelo endereço de internet. Sem pedido de localização do Windows.", "仅根据网络地址，不会弹出 Windows 位置请求。" };
+        if (!tr.ContainsKey("לרוחב")) tr["לרוחב"] = new[] { "Horizontal", "Горизонтально", "أفقي", "Horizontal", "Horizontal", "Querformat", "Horizontal", "横向" };
+        if (!tr.ContainsKey("מה שמתנגן עכשיו בכל נגן שמופיע בפקדי המדיה של Windows (Spotify, YouTube בדפדפן ועוד), עם כפתורי שליטה ועוצמת שמע.")) tr["מה שמתנגן עכשיו בכל נגן שמופיע בפקדי המדיה של Windows (Spotify, YouTube בדפדפן ועוד), עם כפתורי שליטה ועוצמת שמע."] = new[] { "What's playing now in any player shown in the Windows media controls (Spotify, YouTube in a browser and more), with playback buttons and volume.", "Что играет сейчас в любом плеере из медиаэлементов Windows (Spotify, YouTube в браузере и др.), с кнопками управления и громкостью.", "ما يُشغَّل الآن في أي مشغل يظهر في عناصر تحكم الوسائط في Windows (Spotify وYouTube في المتصفح وغيرها)، مع أزرار التحكم ومستوى الصوت.", "Lo que suena ahora en cualquier reproductor de los controles multimedia de Windows (Spotify, YouTube en el navegador y más), con botones y volumen.", "Ce qui joue maintenant dans tout lecteur des contrôles multimédias de Windows (Spotify, YouTube dans le navigateur, etc.), avec boutons et volume.", "Was gerade in einem Player der Windows-Mediensteuerung läuft (Spotify, YouTube im Browser u. a.), mit Tasten und Lautstärke.", "O que está tocando agora em qualquer player dos controles de mídia do Windows (Spotify, YouTube no navegador e mais), com botões e volume.", "显示 Windows 媒体控件中任意播放器正在播放的内容（Spotify、浏览器中的 YouTube 等），带播放按钮和音量。" };
+        if (!tr.ContainsKey("מוזיקה")) tr["מוזיקה"] = new[] { "Music", "Музыка", "الموسيقى", "Música", "Musique", "Musik", "Música", "音乐" };
+        if (!tr.ContainsKey("מונע הזזה בטעות")) tr["מונע הזזה בטעות"] = new[] { "Prevents moving it by accident", "Защищает от случайного перемещения", "يمنع التحريك عن طريق الخطأ", "Evita moverlo por accidente", "Évite de le déplacer par erreur", "Verhindert versehentliches Verschieben", "Evita movê-lo sem querer", "防止误移动" };
+        if (!tr.ContainsKey("מוצג על שולחן העבודה")) tr["מוצג על שולחן העבודה"] = new[] { "On the desktop", "На рабочем столе", "على سطح المكتب", "En el escritorio", "Sur le bureau", "Auf dem Desktop", "Na área de trabalho", "显示在桌面上" };
+        if (!tr.ContainsKey("מוצמד לשולחן העבודה")) tr["מוצמד לשולחן העבודה"] = new[] { "pinned to the desktop", "закреплено на рабочем столе", "مثبت على سطح المكتب", "fijado en el escritorio", "épinglé sur le bureau", "an den Desktop angeheftet", "fixado na área de trabalho", "已固定到桌面" };
+        if (!tr.ContainsKey("מושהה לרגע")) tr["מושהה לרגע"] = new[] { "paused for a moment", "ненадолго приостановлено", "متوقف مؤقتًا", "en pausa un momento", "en pause un instant", "kurz pausiert", "pausado por um momento", "暂时暂停" };
+        if (!tr.ContainsKey("מזג אוויר")) tr["מזג אוויר"] = new[] { "Weather", "Погода", "الطقس", "Tiempo", "Météo", "Wetter", "Tempo", "天气" };
+        if (!tr.ContainsKey("מזג האוויר עכשיו ותחזית לימים הקרובים.")) tr["מזג האוויר עכשיו ותחזית לימים הקרובים."] = new[] { "The weather now and the forecast for the next days.", "Погода сейчас и прогноз на ближайшие дни.", "الطقس الآن والتوقعات للأيام القادمة.", "El tiempo ahora y la previsión de los próximos días.", "La météo actuelle et les prévisions des prochains jours.", "Das Wetter jetzt und die Vorhersage für die nächsten Tage.", "O tempo agora e a previsão para os próximos dias.", "当前天气和未来几天的预报。" };
+        if (!tr.ContainsKey("מחוגים")) tr["מחוגים"] = new[] { "Analog", "Стрелочные", "عقارب", "Analógico", "Analogique", "Analog", "Analógico", "指针" };
+        if (!tr.ContainsKey("מחירים חיים של מניות, קרנות סל, מטבעות וקריפטו, עם גרפים, השוואה והצמדה לשולחן העבודה.")) tr["מחירים חיים של מניות, קרנות סל, מטבעות וקריפטו, עם גרפים, השוואה והצמדה לשולחן העבודה."] = new[] { "Live prices for stocks, ETFs, currencies and crypto, with charts, comparison and pinning to the desktop.", "Цены акций, ETF, валют и криптовалют в реальном времени, с графиками, сравнением и закреплением на рабочем столе.", "أسعار مباشرة للأسهم والصناديق والعملات والعملات المشفرة، مع رسوم بيانية ومقارنة وتثبيت على سطح المكتب.", "Precios en vivo de acciones, ETF, divisas y cripto, con gráficos, comparación y fijado en el escritorio.", "Cours en direct des actions, ETF, devises et cryptos, avec graphiques, comparaison et épinglage sur le bureau.", "Live-Kurse für Aktien, ETFs, Währungen und Krypto, mit Diagrammen, Vergleich und Anheften an den Desktop.", "Preços ao vivo de ações, ETFs, moedas e cripto, com gráficos, comparação e fixação na área de trabalho.", "股票、ETF、货币和加密货币的实时价格，支持图表、比较和固定到桌面。" };
+        if (!tr.ContainsKey("מחפש…")) tr["מחפש…"] = new[] { "Searching…", "Поиск…", "جارٍ البحث…", "Buscando…", "Recherche…", "Suche…", "Pesquisando…", "正在搜索…" };
+        if (!tr.ContainsKey("מינימלי")) tr["מינימלי"] = new[] { "Minimal", "Минимализм", "بسيط", "Minimalista", "Minimal", "Minimal", "Minimalista", "极简" };
+        if (!tr.ContainsKey("מיקום אוטומטי")) tr["מיקום אוטומטי"] = new[] { "Automatic location", "Автоматическое местоположение", "موقع تلقائي", "Ubicación automática", "Position automatique", "Automatischer Standort", "Localização automática", "自动定位" };
+        if (!tr.ContainsKey("מיקום על המסך")) tr["מיקום על המסך"] = new[] { "Position on screen", "Положение на экране", "الموضع على الشاشة", "Posición en pantalla", "Position à l'écran", "Position auf dem Bildschirm", "Posição na tela", "屏幕位置" };
+        if (!tr.ContainsKey("מיקום")) tr["מיקום"] = new[] { "Position", "Положение", "الموضع", "Posición", "Position", "Position", "Posição", "位置" };
+        if (!tr.ContainsKey("ממטרי שלג")) tr["ממטרי שלג"] = new[] { "Snow showers", "Снегопад", "زخات ثلجية", "Chubascos de nieve", "Averses de neige", "Schneeschauer", "Pancadas de neve", "阵雪" };
+        if (!tr.ContainsKey("ממטרים")) tr["ממטרים"] = new[] { "Showers", "Ливни", "زخات", "Chubascos", "Averses", "Schauer", "Pancadas de chuva", "阵雨" };
+        if (!tr.ContainsKey("מניות וקריפטו")) tr["מניות וקריפטו"] = new[] { "Stocks & crypto", "Акции и криптовалюта", "الأسهم والعملات المشفرة", "Acciones y cripto", "Actions et crypto", "Aktien & Krypto", "Ações e cripto", "股票与加密货币" };
+        if (!tr.ContainsKey("מסך שני, למטה")) tr["מסך שני, למטה"] = new[] { "Second screen, bottom", "Второй экран, внизу", "الشاشة الثانية، أسفل", "Segunda pantalla, abajo", "Second écran, en bas", "Zweiter Bildschirm, unten", "Segunda tela, embaixo", "第二屏幕，下方" };
+        if (!tr.ContainsKey("מסך שני, למעלה")) tr["מסך שני, למעלה"] = new[] { "Second screen, top", "Второй экран, вверху", "الشاشة الثانية، أعلى", "Segunda pantalla, arriba", "Second écran, en haut", "Zweiter Bildschirm, oben", "Segunda tela, em cima", "第二屏幕，上方" };
+        if (!tr.ContainsKey("מעונן חלקית")) tr["מעונן חלקית"] = new[] { "Partly cloudy", "Переменная облачность", "غائم جزئيًا", "Parcialmente nublado", "Partiellement nuageux", "Teilweise bewölkt", "Parcialmente nublado", "局部多云" };
+        if (!tr.ContainsKey("מעונן")) tr["מעונן"] = new[] { "Cloudy", "Облачно", "غائم", "Nublado", "Nuageux", "Bewölkt", "Nublado", "多云" };
+        if (!tr.ContainsKey("מרגיש כמו")) tr["מרגיש כמו"] = new[] { "Feels like", "Ощущается как", "الإحساس", "Sensación", "Ressenti", "Gefühlt", "Sensação", "体感" };
+        if (!tr.ContainsKey("נבחר: ")) tr["נבחר: "] = new[] { "Selected: ", "Выбрано: ", "المحدد: ", "Seleccionado: ", "Sélectionné : ", "Ausgewählt: ", "Selecionado: ", "已选择：" };
+        if (!tr.ContainsKey("נעל מיקום")) tr["נעל מיקום"] = new[] { "Lock position", "Заблокировать положение", "قفل الموضع", "Bloquear posición", "Verrouiller la position", "Position sperren", "Bloquear posição", "锁定位置" };
+        if (!tr.ContainsKey("נתונים: Yahoo Finance. בחלק מהבורסות המחירים באיחור של 15-20 דקות. לא ייעוץ השקעות.")) tr["נתונים: Yahoo Finance. בחלק מהבורסות המחירים באיחור של 15-20 דקות. לא ייעוץ השקעות."] = new[] { "Data: Yahoo Finance. Some exchanges are delayed by 15-20 minutes. Not investment advice.", "Данные: Yahoo Finance. На некоторых биржах задержка 15-20 минут. Не инвестиционный совет.", "البيانات: Yahoo Finance. بعض البورصات متأخرة 15-20 دقيقة. ليست نصيحة استثمارية.", "Datos: Yahoo Finance. Algunas bolsas tienen un retraso de 15-20 minutos. No es asesoramiento de inversión.", "Données : Yahoo Finance. Certaines places sont différées de 15-20 minutes. Pas un conseil en investissement.", "Daten: Yahoo Finance. Manche Börsen sind 15-20 Minuten verzögert. Keine Anlageberatung.", "Dados: Yahoo Finance. Algumas bolsas têm atraso de 15-20 minutos. Não é recomendação de investimento.", "数据：Yahoo Finance。部分交易所延迟 15-20 分钟。不构成投资建议。" };
+        if (!tr.ContainsKey("סופת רעמים")) tr["סופת רעמים"] = new[] { "Thunderstorm", "Гроза", "عاصفة رعدية", "Tormenta", "Orage", "Gewitter", "Tempestade", "雷暴" };
+        if (!tr.ContainsKey("עיצוב השעון")) tr["עיצוב השעון"] = new[] { "Clock design", "Вид часов", "تصميم الساعة", "Diseño del reloj", "Style de l'horloge", "Uhrendesign", "Design do relógio", "时钟样式" };
+        if (!tr.ContainsKey("עיצוב")) tr["עיצוב"] = new[] { "Design", "Оформление", "التصميم", "Diseño", "Style", "Design", "Design", "样式" };
+        if (!tr.ContainsKey("עיר")) tr["עיר"] = new[] { "City", "Город", "المدينة", "Ciudad", "Ville", "Stadt", "Cidade", "城市" };
+        if (!tr.ContainsKey("ערפל")) tr["ערפל"] = new[] { "Fog", "Туман", "ضباب", "Niebla", "Brouillard", "Nebel", "Neblina", "雾" };
+        if (!tr.ContainsKey("פתח גרף")) tr["פתח גרף"] = new[] { "Open chart", "Открыть график", "فتح الرسم البياني", "Abrir gráfico", "Ouvrir le graphique", "Diagramm öffnen", "Abrir gráfico", "打开图表" };
+        if (!tr.ContainsKey("פתח מניות וקריפטו")) tr["פתח מניות וקריפטו"] = new[] { "Open Stocks & crypto", "Открыть «Акции и криптовалюта»", "فتح الأسهم والعملات المشفرة", "Abrir Acciones y cripto", "Ouvrir Actions et crypto", "Aktien & Krypto öffnen", "Abrir Ações e cripto", "打开股票与加密货币" };
+        if (!tr.ContainsKey("צבע הדגשה")) tr["צבע הדגשה"] = new[] { "Accent color", "Цвет акцента", "لون التمييز", "Color de acento", "Couleur d'accent", "Akzentfarbe", "Cor de destaque", "强调色" };
+        if (!tr.ContainsKey("קמ\"ש")) tr["קמ\"ש"] = new[] { "km/h", "км/ч", "كم/س", "km/h", "km/h", "km/h", "km/h", "公里/时" };
+        if (!tr.ContainsKey("רוח")) tr["רוח"] = new[] { "Wind", "Ветер", "الرياح", "Viento", "Vent", "Wind", "Vento", "风" };
+        if (!tr.ContainsKey("רשימת המעקב")) tr["רשימת המעקב"] = new[] { "Watchlist", "Список отслеживания", "قائمة المتابعة", "Lista de seguimiento", "Liste de suivi", "Watchlist", "Lista de acompanhamento", "关注列表" };
+        if (!tr.ContainsKey("שום דבר לא מתנגן")) tr["שום דבר לא מתנגן"] = new[] { "Nothing playing", "Ничего не играет", "لا شيء قيد التشغيل", "No se reproduce nada", "Rien en lecture", "Es läuft nichts", "Nada tocando", "没有正在播放的内容" };
+        if (!tr.ContainsKey("שורות בווידג'ט")) tr["שורות בווידג'ט"] = new[] { "Rows in the widget", "Строк в виджете", "الصفوف في الأداة", "Filas en el widget", "Lignes dans le widget", "Zeilen im Widget", "Linhas no widget", "小组件行数" };
+        if (!tr.ContainsKey("שלג")) tr["שלג"] = new[] { "Snow", "Снег", "ثلج", "Nieve", "Neige", "Schnee", "Neve", "雪" };
+        if (!tr.ContainsKey("שעון 24 שעות")) tr["שעון 24 שעות"] = new[] { "24-hour clock", "24-часовой формат", "ساعة 24 ساعة", "Reloj de 24 horas", "Format 24 heures", "24-Stunden-Format", "Relógio de 24 horas", "24 小时制" };
+        if (!tr.ContainsKey("שעון על שולחן העבודה בכמה עיצובים.")) tr["שעון על שולחן העבודה בכמה עיצובים."] = new[] { "A desktop clock in several designs.", "Часы на рабочем столе в нескольких вариантах.", "ساعة على سطح المكتب بعدة تصميمات.", "Un reloj de escritorio con varios diseños.", "Une horloge de bureau en plusieurs styles.", "Eine Desktop-Uhr in mehreren Designs.", "Um relógio na área de trabalho em vários designs.", "多种样式的桌面时钟。" };
+        if (!tr.ContainsKey("שעון")) tr["שעון"] = new[] { "Clock", "Часы", "الساعة", "Reloj", "Horloge", "Uhr", "Relógio", "时钟" };
+        if (!tr.ContainsKey("שקוף")) tr["שקוף"] = new[] { "Transparent", "Прозрачный", "شفاف", "Transparente", "Transparent", "Transparent", "Transparente", "透明" };
+        if (!tr.ContainsKey("שקיפות הרקע")) tr["שקיפות הרקע"] = new[] { "Background opacity", "Непрозрачность фона", "عتامة الخلفية", "Opacidad del fondo", "Opacité du fond", "Hintergrund-Deckkraft", "Opacidade do fundo", "背景不透明度" };
+        if (!tr.ContainsKey("תצוגה")) tr["תצוגה"] = new[] { "Display", "Вид", "العرض", "Visualización", "Affichage", "Anzeige", "Exibição", "显示" };
+    }
+}

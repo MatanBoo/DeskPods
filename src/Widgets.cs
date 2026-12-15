@@ -1,0 +1,528 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Windows.Threading;
+
+// ======================================================================= v0.12 desktop widgets (local build only)
+// widgets.json (next to settings.json) holds every widget's on/off, look and position. Both the DeskPods window and the host
+// read-modify-write it (WidgetStore.Update); the host follows the file and shows / updates / closes the desktop widgets.
+// Every widget is OFF by default: with all of them off nothing is created, no timer runs and nothing goes online.
+
+public class WCfg
+{
+    public string id { get; set; }        // pins: own id
+    public bool on { get; set; }
+    public string style { get; set; }     // glass | light | dark | accent | clear
+    public int opacity { get; set; }      // 20 - 100 %
+    public int scale { get; set; }        // 70 - 160 %
+    public string orient { get; set; }    // v | h
+    public bool placed { get; set; }      // x / y were set (drag or preset)
+    public int x { get; set; }            // physical pixels, top-left
+    public int y { get; set; }
+    public bool locked { get; set; }      // position locked: no dragging
+    public string anchor { get; set; }    // tl | tr | bl | br | c  (+ "2" suffix = second screen)
+    public int anchorStamp { get; set; }  // bumped by Settings: the host moves the widget to the anchor once
+    public string design { get; set; }    // clock: digital | analog | minimal | ring
+    public bool seconds { get; set; }
+    public bool h24 { get; set; }
+    public int rows { get; set; }         // stocks: rows shown on the desktop widget
+    public string city { get; set; }      // weather
+    public double lat { get; set; }
+    public double lon { get; set; }
+    public bool autoLoc { get; set; }
+    public string units { get; set; }     // c | f
+    public string sym { get; set; }       // pin: the symbol
+    public WCfg()
+    {
+        id = ""; style = "glass"; opacity = 82; scale = 100; orient = "v"; anchor = "tr"; design = "digital"; h24 = true; rows = 5;
+        city = ""; autoLoc = true; units = "c"; sym = "";
+    }
+    public WCfg Clone() { return (WCfg)MemberwiseClone(); }
+}
+
+public class WidgetsCfg
+{
+    public int version { get; set; }
+    public WCfg stocks { get; set; }
+    public WCfg music { get; set; }
+    public WCfg clock { get; set; }
+    public WCfg weather { get; set; }
+    public List<string> watch { get; set; }     // stocks / ETFs / crypto / currencies (Yahoo symbols), unlimited
+    public List<string> compare { get; set; }   // symbols drawn together on the big chart
+    public string range { get; set; }           // 1d 5d 1mo 6mo ytd 1y 5y 10y max
+    public List<WCfg> pins { get; set; }        // symbols pinned to the desktop as their own mini widget
+    public WidgetsCfg()
+    {
+        version = 1;
+        stocks = new WCfg { anchor = "tr" }; music = new WCfg { anchor = "br", orient = "h" }; clock = new WCfg { anchor = "tl" }; weather = new WCfg { anchor = "bl" };
+        watch = new List<string> { "^GSPC", "AAPL", "TSLA", "BTC-USD", "ETH-USD", "USDILS=X" };
+        compare = new List<string>(); range = "1mo"; pins = new List<WCfg>();
+    }
+    public WCfg Get(string kind)
+    {
+        switch (kind) { case "stocks": return stocks; case "music": return music; case "clock": return clock; case "weather": return weather; }
+        if (kind != null && kind.StartsWith("pin:")) { string id = kind.Substring(4); return pins.FirstOrDefault(p => p.id == id); }
+        return null;
+    }
+}
+
+static class WidgetStore
+{
+    public static readonly string[] Kinds = { "stocks", "music", "clock", "weather" };
+    public static string FilePath { get { return Path.Combine(Store.Dir, "widgets.json"); } }
+    static readonly JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+    static readonly object gate = new object();
+    public static string PathOverride;   // selftest
+    static string F { get { return PathOverride ?? FilePath; } }
+
+    public static WidgetsCfg Parse(string json)
+    {
+        WidgetsCfg c = null;
+        try { if (!string.IsNullOrWhiteSpace(json)) c = js.Deserialize<WidgetsCfg>(json); } catch { c = null; }
+        return Fix(c ?? new WidgetsCfg());
+    }
+    public static WidgetsCfg Fix(WidgetsCfg c)
+    {
+        var d = new WidgetsCfg();
+        if (c.stocks == null) c.stocks = d.stocks; if (c.music == null) c.music = d.music; if (c.clock == null) c.clock = d.clock; if (c.weather == null) c.weather = d.weather;
+        if (c.watch == null) c.watch = d.watch; if (c.compare == null) c.compare = new List<string>(); if (c.pins == null) c.pins = new List<WCfg>();
+        if (string.IsNullOrEmpty(c.range)) c.range = "1mo";
+        c.watch = c.watch.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim().ToUpperInvariant()).Distinct().ToList();
+        c.compare = c.compare.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim().ToUpperInvariant()).Distinct().Take(8).ToList();
+        foreach (var w in new[] { c.stocks, c.music, c.clock, c.weather }.Concat(c.pins)) FixOne(w);
+        c.pins = c.pins.Where(p => !string.IsNullOrEmpty(p.sym)).ToList();
+        foreach (var p in c.pins) if (string.IsNullOrEmpty(p.id)) p.id = Guid.NewGuid().ToString("N").Substring(0, 8);
+        return c;
+    }
+    static void FixOne(WCfg w)
+    {
+        if (w.style == null || Array.IndexOf(Styles, w.style) < 0) w.style = "glass";
+        w.opacity = Math.Max(20, Math.Min(100, w.opacity <= 0 ? 82 : w.opacity));
+        w.scale = Math.Max(70, Math.Min(160, w.scale <= 0 ? 100 : w.scale));
+        if (w.orient != "h") w.orient = "v";
+        if (string.IsNullOrEmpty(w.anchor)) w.anchor = "tr";
+        if (w.design == null || Array.IndexOf(Designs, w.design) < 0) w.design = "digital";
+        w.rows = Math.Max(1, Math.Min(15, w.rows <= 0 ? 5 : w.rows));
+        if (w.units != "f") w.units = "c";
+        if (w.city == null) w.city = ""; if (w.sym == null) w.sym = ""; if (w.id == null) w.id = "";
+    }
+    public static readonly string[] Styles = { "glass", "light", "dark", "accent", "clear" };
+    public static readonly string[] Designs = { "digital", "analog", "minimal", "ring" };
+
+    public static WidgetsCfg Load()
+    {
+        lock (gate)
+        {
+            try { if (File.Exists(F)) return Parse(File.ReadAllText(F, Encoding.UTF8)); } catch { }
+            return Fix(new WidgetsCfg());
+        }
+    }
+    public static string ReadRaw() { try { return File.Exists(F) ? File.ReadAllText(F, Encoding.UTF8) : ""; } catch { return null; } }
+    public static string Serialize(WidgetsCfg c) { return js.Serialize(c); }
+    public static void Save(WidgetsCfg c)
+    {
+        lock (gate)
+        {
+            string tmp = F + ".tmp";
+            for (int i = 0; i < 5; i++)
+            {
+                try
+                {
+                    File.WriteAllText(tmp, js.Serialize(Fix(c)), new UTF8Encoding(false));
+                    if (File.Exists(F)) File.Replace(tmp, F, null); else File.Move(tmp, F);
+                    return;
+                }
+                catch (IOException) { Thread.Sleep(30); }
+                catch (UnauthorizedAccessException) { Thread.Sleep(30); }
+            }
+        }
+    }
+    // re-read, change, save: the two processes never overwrite each other's newer values with stale ones
+    public static WidgetsCfg Update(Action<WidgetsCfg> change)
+    {
+        using (var m = new Mutex(false, "Local\\DeskPodsWidgetsCfg"))
+        {
+            bool got = false; try { got = m.WaitOne(2000); } catch (AbandonedMutexException) { got = true; }
+            try { var c = Load(); change(c); Save(c); return c; }
+            finally { if (got) try { m.ReleaseMutex(); } catch { } }
+        }
+    }
+    public static string NameOf(string kind)
+    {
+        switch (kind)
+        {
+            case "stocks": return L.T("מניות וקריפטו");
+            case "music": return L.T("מוזיקה");
+            case "clock": return L.T("שעון");
+            case "weather": return L.T("מזג אוויר");
+        }
+        return kind;
+    }
+    public static string GlyphOf(string kind)
+    {
+        switch (kind) { case "stocks": return "\uE9D2"; case "music": return "\uE8D6"; case "clock": return "\uE823"; case "weather": return "\uE753"; }
+        return "\uE71D";
+    }
+}
+
+// ---------------------------------------------------------------- small shared helpers (network, json, culture)
+static class WNet
+{
+    public static string UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) DeskPods-Widgets";
+    public static string Get(string url, int timeoutMs)
+    {
+        ServicePointManager.SecurityProtocol = ServicePointManager.SecurityProtocol | SecurityProtocolType.Tls12;
+        var rq = (HttpWebRequest)WebRequest.Create(url);
+        rq.Timeout = timeoutMs; rq.ReadWriteTimeout = timeoutMs; rq.UserAgent = UserAgent; rq.Accept = "application/json";
+        rq.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+        using (var rs = (HttpWebResponse)rq.GetResponse())
+        using (var sr = new StreamReader(rs.GetResponseStream(), Encoding.UTF8)) return sr.ReadToEnd();
+    }
+    public static int Status(Exception ex)
+    {
+        var we = ex as WebException; if (we == null) return 0;
+        var r = we.Response as HttpWebResponse; return r == null ? -1 : (int)r.StatusCode;
+    }
+    // run on a pool thread, come back on the dispatcher
+    public static void Async<T>(Dispatcher d, Func<T> work, Action<T> ok, Action<Exception> fail)
+    {
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            T r = default(T); Exception err = null;
+            try { r = work(); } catch (Exception ex) { err = ex; }
+            try { d.BeginInvoke(new Action(() => { try { if (err == null) ok(r); else if (fail != null) fail(err); } catch (Exception ex2) { Crash.Log("widget-async", ex2); } })); } catch { }
+        });
+    }
+    public static string Q(string s) { return Uri.EscapeDataString(s ?? ""); }
+}
+
+static class WJ
+{
+    static readonly JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+    public static object Parse(string s) { return js.DeserializeObject(s); }
+    public static object At(object o, params object[] path)
+    {
+        foreach (var p in path)
+        {
+            if (o == null) return null;
+            if (p is string) { var d = o as IDictionary<string, object>; object v; if (d == null || !d.TryGetValue((string)p, out v)) return null; o = v; }
+            else { var a = o as object[]; int i = (int)p; if (a == null || i < 0 || i >= a.Length) return null; o = a[i]; }
+        }
+        return o;
+    }
+    public static double Num(object o, double def)
+    {
+        if (o == null) return def;
+        try { return Convert.ToDouble(o, CultureInfo.InvariantCulture); } catch { return def; }
+    }
+    public static string Str(object o) { return o == null ? null : Convert.ToString(o, CultureInfo.InvariantCulture); }
+    public static object[] Arr(object o) { return o as object[] ?? new object[0]; }
+}
+
+static class WCulture
+{
+    public static CultureInfo Get()
+    {
+        string c = L.Code ?? "en";
+        string n = c == "he" ? "he-IL" : c == "ru" ? "ru-RU" : c == "ar" ? "ar-EG" : c == "es" ? "es-ES" : c == "fr" ? "fr-FR" : c == "de" ? "de-DE" : c == "pt" ? "pt-BR" : c == "zh" ? "zh-CN" : "en-US";
+        try { var ci = (CultureInfo)CultureInfo.GetCultureInfo(n).Clone(); if (!(ci.Calendar is GregorianCalendar)) ci.DateTimeFormat.Calendar = new GregorianCalendar(); return ci; } catch { return CultureInfo.InvariantCulture; }
+    }
+}
+
+// ---------------------------------------------------------------- the base desktop widget window: frosted glass card, styles, drag, z-order
+abstract class DeskCard : Window
+{
+    public string Kind;              // stocks | music | clock | weather | pin:<id>
+    public WCfg C;
+    protected readonly Border Card = new Border();
+    protected readonly ScaleTransform Zoom = new ScaleTransform(1, 1);
+    protected Color AccentC = Color.FromRgb(0x0A, 0x84, 0xFF);
+    bool down, dragging; Native.POINT sp; int wx0, wy0; int appliedStamp = -1;
+    public static bool NoPlace;      // selftest: never touch the real desktop z-order
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] public struct RECT { public int l, t, r, b; }
+
+    protected DeskCard(string kind, WCfg c)
+    {
+        Kind = kind; C = c;
+        WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false; ResizeMode = ResizeMode.NoResize;
+        ShowActivated = false; Topmost = false; SizeToContent = SizeToContent.WidthAndHeight; UseLayoutRounding = true; Title = "DeskPods widget";
+        FontFamily = new FontFamily("Segoe UI");
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
+        try { var hs = HostApp.Current; if (hs != null) AccentC = Gfx.Parse(hs.Settings.accent); else AccentC = Gfx.Parse(Store.LoadSettings().accent); } catch { }
+        Card.LayoutTransform = Zoom; Card.Margin = new Thickness(14); Card.SnapsToDevicePixels = true;
+        Content = Card;
+        SourceInitialized += (s, e) =>
+        {
+            var h = new WindowInteropHelper(this).Handle;
+            int ex = Native.GetWindowLong(h, -20); Native.SetWindowLong(h, -20, ex | 0x80 | 0x08000000);   // TOOLWINDOW | NOACTIVATE
+            ZGuard.Attach(this);
+        };
+        Loaded += (s, e) => { Place(true); };
+        PreviewMouseLeftButtonDown += (s, e) =>
+        {
+            if (IsInteractive(e.OriginalSource as DependencyObject)) return;
+            down = true; dragging = false; Native.GetCursorPos(out sp);
+            RECT r; GetWindowRect(new WindowInteropHelper(this).Handle, out r); wx0 = r.l; wy0 = r.t;
+            CaptureMouse();
+        };
+        PreviewMouseMove += (s, e) =>
+        {
+            if (!down) return;
+            Native.POINT p; Native.GetCursorPos(out p);
+            if (!dragging && (Math.Abs(p.x - sp.x) > 5 || Math.Abs(p.y - sp.y) > 5)) { if (C.locked) { down = false; ReleaseMouseCapture(); return; } dragging = true; Card.Opacity = 0.92; }
+            if (dragging) MoveTo(wx0 + p.x - sp.x, wy0 + p.y - sp.y);
+        };
+        PreviewMouseLeftButtonUp += (s, e) =>
+        {
+            if (!down) return; down = false; ReleaseMouseCapture();
+            if (dragging)
+            {
+                dragging = false; Card.Opacity = 1; e.Handled = true;
+                RECT r; GetWindowRect(new WindowInteropHelper(this).Handle, out r);
+                int nx = r.l, ny = r.t; string k = Kind;
+                C.placed = true; C.x = nx; C.y = ny;
+                WidgetHost.SaveQuiet(c => { var w = c.Get(k); if (w != null) { w.placed = true; w.x = nx; w.y = ny; } });
+            }
+            else OnBodyClick();
+        };
+        MouseRightButtonUp += (s, e) => { e.Handled = true; ShowMenu(); };
+    }
+    static bool IsInteractive(DependencyObject d)
+    {
+        while (d != null)
+        {
+            var fe = d as FrameworkElement; if (fe != null && (fe.Tag as string) == "ia") return true;
+            if (d is DeskCard) return false;
+            d = (d is Visual || d is System.Windows.Media.Media3D.Visual3D) ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+        }
+        return false;
+    }
+    protected virtual void OnBodyClick() { }
+    protected virtual void AddMenu(List<MItem> items) { }
+    void ShowMenu()
+    {
+        var items = new List<MItem>();
+        AddMenu(items);
+        items.Add(new MItem(L.T("הגדרות הווידג'ט"), "\uE713", () => WidgetHost.OpenSettings(Kind)));
+        items.Add(new MItem(C.locked ? L.T("בטל נעילת מיקום") : L.T("נעל מיקום"), C.locked ? "\uE785" : "\uE72E", () => { string k = Kind; bool v = !C.locked; C.locked = v; WidgetHost.SaveQuiet(c => { var w = c.Get(k); if (w != null) w.locked = v; }); }));
+        items.Add(MItem.Separator());
+        items.Add(new MItem(Kind.StartsWith("pin:") ? L.T("בטל הצמדה") : L.T("הסתר ווידג'ט"), "\uE711", () => WidgetHost.TurnOff(Kind)) { Danger = true });
+        try { MenuWindow.Open(items, null); } catch (Exception ex) { Crash.Log("widget-menu", ex); }
+    }
+
+    // ---- look
+    public bool LightText { get { return C.style != "light"; } }
+    protected Brush Fg(double a)
+    {
+        var c = C.style == "light" ? Color.FromRgb(0x1A, 0x1A, 0x22) : Colors.White;
+        return new SolidColorBrush(Color.FromArgb((byte)Math.Round(255 * Math.Max(0, Math.Min(1, a))), c.R, c.G, c.B));
+    }
+    protected Color Up { get { return C.style == "light" ? Color.FromRgb(0x14, 0x9A, 0x3C) : Color.FromRgb(0x34, 0xD3, 0x6A); } }
+    protected Color Down { get { return C.style == "light" ? Color.FromRgb(0xD7, 0x26, 0x2E) : Color.FromRgb(0xFF, 0x5A, 0x5F); } }
+    protected TextBlock T(string s, double size, bool bold, double a)
+    {
+        var t = new TextBlock { Text = s, FontSize = size, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, Foreground = Fg(a), TextTrimming = TextTrimming.CharacterEllipsis };
+        if (C.style == "clear") t.Effect = new DropShadowEffect { BlurRadius = 6, ShadowDepth = 1, Opacity = 0.75, Color = Colors.Black };
+        return t;
+    }
+    protected TextBlock Icon(string glyph, double size, double a)
+    {
+        var t = T(glyph, size, false, a); t.FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"); t.TextTrimming = TextTrimming.None; return t;
+    }
+    protected Border IconBtn(string glyph, double size, Action click)
+    {
+        var b = new Border { Tag = "ia", Width = size + 18, Height = size + 18, CornerRadius = new CornerRadius((size + 18) / 2), Background = Brushes.Transparent, Cursor = Cursors.Hand };
+        var ic = Icon(glyph, size, 0.95); ic.HorizontalAlignment = HorizontalAlignment.Center; ic.VerticalAlignment = VerticalAlignment.Center; b.Child = ic;
+        b.MouseEnter += (s, e) => b.Background = Fg(0.14);
+        b.MouseLeave += (s, e) => b.Background = Brushes.Transparent;
+        b.MouseLeftButtonUp += (s, e) => { e.Handled = true; try { click(); } catch (Exception ex) { Crash.Log("widget-btn", ex); } };
+        return b;
+    }
+    public static void Look(Border card, WCfg c, Color accent)
+    {
+        byte a = (byte)Math.Round(255 * c.opacity / 100.0);
+        card.CornerRadius = new CornerRadius(22); card.Padding = new Thickness(16);
+        card.BorderThickness = new Thickness(1);
+        switch (c.style)
+        {
+            case "light":
+                card.Background = new LinearGradientBrush(Color.FromArgb(a, 0xF7, 0xF7, 0xFA), Color.FromArgb(a, 0xE2, 0xE3, 0xEA), 90);
+                card.BorderBrush = new SolidColorBrush(Color.FromArgb(0x70, 255, 255, 255)); break;
+            case "dark":
+                card.Background = new SolidColorBrush(Color.FromArgb(a, 0x10, 0x10, 0x14));
+                card.BorderBrush = new SolidColorBrush(Color.FromArgb(0x18, 255, 255, 255)); break;
+            case "accent":
+                card.Background = new LinearGradientBrush(Color.FromArgb(a, (byte)(accent.R * 0.75), (byte)(accent.G * 0.75), (byte)(accent.B * 0.75)), Color.FromArgb(a, (byte)(accent.R * 0.35), (byte)(accent.G * 0.35), (byte)(accent.B * 0.35)), 90);
+                card.BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 255, 255, 255)); break;
+            case "clear":
+                card.Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
+                card.BorderBrush = Brushes.Transparent; break;
+            default:   // frosted glass
+                card.Background = new LinearGradientBrush(Color.FromArgb(a, 0x34, 0x35, 0x40), Color.FromArgb(a, 0x18, 0x18, 0x1F), 90);
+                card.BorderBrush = new SolidColorBrush(Color.FromArgb(0x38, 255, 255, 255)); break;
+        }
+        card.Effect = c.style == "clear" ? null : new DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Direction = 270, Opacity = 0.35, Color = Colors.Black };
+    }
+    // (re)build the look + content from C
+    public void Apply(WCfg c)
+    {
+        C = c;
+        Look(Card, C, AccentC);
+        Zoom.ScaleX = Zoom.ScaleY = C.scale / 100.0;
+        FlowDirection = L.Flow;
+        Build();
+        if (IsLoaded) Place(false);
+    }
+    protected abstract void Build();
+    public virtual void Stop() { }
+
+    // ---- position (physical pixels). first show / preset / screen gone: use the anchor corner
+    public void Place(bool first)
+    {
+        if (NoPlace) return;
+        var h = new WindowInteropHelper(this).Handle; if (h == IntPtr.Zero) return;
+        UpdateLayout();
+        RECT r; GetWindowRect(h, out r); int w = r.r - r.l, hh = r.b - r.t;
+        bool stampChanged = appliedStamp != C.anchorStamp; appliedStamp = C.anchorStamp;
+        int x = C.x, y = C.y;
+        if (!C.placed || (stampChanged && !first) || !OnScreen(x, y, w, hh))
+        {
+            var p = AnchorPos(C.anchor, w, hh, Kind); x = p.X; y = p.Y;
+        }
+        if (x != r.l || y != r.t) MoveTo(x, y);
+        if (first) WidgetHost.PlaceZ();
+    }
+    void MoveTo(int x, int y)
+    {
+        var h = new WindowInteropHelper(this).Handle; if (h == IntPtr.Zero) return;
+        ZGuard.Placing = true;
+        try { Native.SetWindowPos(h, IntPtr.Zero, x, y, 0, 0, 0x1 | 0x4 | 0x10 | 0x200); } finally { ZGuard.Placing = false; }
+    }
+    static bool OnScreen(int x, int y, int w, int h)
+    {
+        foreach (var s in System.Windows.Forms.Screen.AllScreens)
+        {
+            var b = s.Bounds; int cx = x + w / 2, cy = y + Math.Min(h, 60) / 2;
+            if (cx >= b.Left && cx < b.Right && cy >= b.Top && cy < b.Bottom) return true;
+        }
+        return false;
+    }
+    public static System.Drawing.Point AnchorPos(string anchor, int w, int h, string kind)
+    {
+        var scr = System.Windows.Forms.Screen.PrimaryScreen;
+        string a = anchor ?? "tr";
+        if (a.EndsWith("2")) { var other = System.Windows.Forms.Screen.AllScreens.FirstOrDefault(s => !s.Primary); if (other != null) scr = other; a = a.Substring(0, a.Length - 1); }
+        var wa = scr.WorkingArea; int m = 28;
+        int x = a.EndsWith("l") ? wa.Left + m : a == "c" ? wa.Left + (wa.Width - w) / 2 : wa.Right - w - m;
+        int y = a.StartsWith("t") ? wa.Top + m : a == "c" ? wa.Top + (wa.Height - h) / 2 : wa.Bottom - h - m;
+        return new System.Drawing.Point(x, y);
+    }
+}
+
+// ---------------------------------------------------------------- the host side: shows / updates / closes the widgets as widgets.json changes
+static class WidgetHost
+{
+    static readonly Dictionary<string, DeskCard> live = new Dictionary<string, DeskCard>();
+    static FileSystemWatcher fw; static DispatcherTimer deb; static string lastRaw; static Dispatcher disp;
+    public static IEnumerable<Window> Windows { get { return live.Values.Cast<Window>().ToList(); } }
+    public static int Count { get { return live.Count; } }
+    public static DeskCard Find(string kind) { DeskCard w; return live.TryGetValue(kind, out w) ? w : null; }
+
+    public static void Start(Dispatcher d)
+    {
+        disp = d;
+        try { Directory.CreateDirectory(Store.Dir); } catch { }
+        deb = new DispatcherTimer(DispatcherPriority.Background, d) { Interval = TimeSpan.FromMilliseconds(300) };
+        deb.Tick += (s, e) => { deb.Stop(); Reload(false); };
+        try
+        {
+            fw = new FileSystemWatcher(Store.Dir, "widgets.json") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName, EnableRaisingEvents = true };
+            FileSystemEventHandler h = (s, e) => { try { d.BeginInvoke(new Action(() => { deb.Stop(); deb.Start(); })); } catch { } };
+            fw.Changed += h; fw.Created += h; fw.Renamed += (s, e) => h(s, null);
+        }
+        catch (Exception ex) { Crash.Log("widgets-watch", ex); }
+        Reload(true);
+    }
+    public static void Stop() { foreach (var w in live.Values.ToList()) { try { w.Stop(); w.Close(); } catch { } } live.Clear(); }
+    static void Reload(bool force)
+    {
+        string raw = WidgetStore.ReadRaw(); if (raw == null) return;
+        if (!force && raw == lastRaw) return; lastRaw = raw;
+        try { Apply(WidgetStore.Parse(raw)); } catch (Exception ex) { Crash.Log("widgets-apply", ex); }
+    }
+    public static void Apply(WidgetsCfg c)
+    {
+        var want = new Dictionary<string, WCfg>();
+        foreach (var k in WidgetStore.Kinds) { var w = c.Get(k); if (w != null && w.on) want[k] = w; }
+        foreach (var p in c.pins) want["pin:" + p.id] = p;
+        foreach (var k in live.Keys.ToList()) if (!want.ContainsKey(k)) { var w = live[k]; live.Remove(k); try { w.Stop(); w.Close(); } catch { } }
+        bool added = false;
+        foreach (var kv in want)
+        {
+            DeskCard w;
+            if (live.TryGetValue(kv.Key, out w)) { if (WidgetStore.Serialize(new WidgetsCfg { pins = new List<WCfg> { w.C } }) != WidgetStore.Serialize(new WidgetsCfg { pins = new List<WCfg> { kv.Value } })) w.Apply(kv.Value); else w.Refresh(c); continue; }
+            w = Make(kv.Key, kv.Value); if (w == null) continue;
+            live[kv.Key] = w; w.Apply(kv.Value); w.Refresh(c);
+            try { w.Show(); added = true; } catch (Exception ex) { Crash.Log("widget-show " + kv.Key, ex); live.Remove(kv.Key); }
+        }
+        if (added) PlaceZ();
+        if (live.Count == 0) Market.StopAll();
+    }
+    static DeskCard Make(string kind, WCfg c)
+    {
+        switch (kind)
+        {
+            case "stocks": return new StocksWidget(c);
+            case "music": return new MusicWidget(c);
+            case "clock": return new ClockWidget(c);
+            case "weather": return new WeatherWidget(c);
+        }
+        if (kind.StartsWith("pin:")) return new PinWidget(kind, c);
+        return null;
+    }
+    public static void PlaceZ()
+    {
+        if (DeskCard.NoPlace) return;
+        try
+        {
+            var hs = HostApp.Current;
+            if (hs != null && hs.Desk != null) { hs.Desk.PlaceAll(); return; }
+            IntPtr b = Native.DesktopLayer();
+            foreach (var w in live.Values) { var h = new WindowInteropHelper(w).Handle; if (h != IntPtr.Zero) DeskHost.PlaceAbove(h, b); }
+        }
+        catch { }
+    }
+    public static bool IsOurs(IntPtr h) { foreach (var w in live.Values) if (new WindowInteropHelper(w).Handle == h) return true; return false; }
+    // a change made from a widget itself (drag, lock, pin...): saved, and remembered as already applied so nothing gets rebuilt
+    public static void SaveQuiet(Action<WidgetsCfg> change)
+    {
+        try { WidgetStore.Update(change); lastRaw = WidgetStore.ReadRaw(); } catch (Exception ex) { Crash.Log("widgets-save", ex); }
+    }
+    public static void Save(Action<WidgetsCfg> change)
+    {
+        try { var c = WidgetStore.Update(change); if (disp != null) { lastRaw = WidgetStore.ReadRaw(); Apply(c); } } catch (Exception ex) { Crash.Log("widgets-save", ex); }
+    }
+    public static void TurnOff(string kind)
+    {
+        if (kind.StartsWith("pin:")) { string id = kind.Substring(4); Save(c => c.pins.RemoveAll(p => p.id == id)); }
+        else Save(c => { var w = c.Get(kind); if (w != null) w.on = false; });
+    }
+    public static void OpenSettings(string kind)
+    {
+        try { Ipc.ShowWidget(kind.StartsWith("pin:") ? "stocks" : kind); } catch (Exception ex) { Crash.Log("widget-settings", ex); }
+    }
+}
