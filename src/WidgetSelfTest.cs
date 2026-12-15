@@ -16,6 +16,21 @@ static class WidgetSelfTest
             System.Windows.Threading.Dispatcher.PushFrame(f); System.Threading.Thread.Sleep(5);
         }
     }
+    public static int NetCheck(string outDir)
+    {
+        var log = new List<string>();
+        foreach (var q in new[] { "ילין לפידות S&P 500", "Yelin S&P 500", "טבע", "לאומי", "הראל סל נאסדק", "TEVA.TA", "NVDA", "bitcoin" })
+        {
+            try { var h = Market.SearchNow(q); log.Add(q + " => " + string.Join(" ; ", h.Take(4).Select(x => x.Sym + " | " + x.Name))); }
+            catch (Exception ex) { log.Add(q + " => ERROR " + ex.Message); }
+        }
+        try { Market.FetchNow(new List<string> { "YELN-F1.TA", "TEVA.TA", "LUMI.TA", "AAPL", "BTC-USD" }); foreach (var s in new[] { "YELN-F1.TA", "TEVA.TA", "LUMI.TA", "AAPL", "BTC-USD" }) { var q = Market.Get(s); log.Add("quote " + s + ": " + (q == null ? "none " + Market.LastError : Market.Price(q.Price, q.Cur) + " " + Market.Pct(q.Pct) + " " + q.State + " | " + q.Name)); } }
+        catch (Exception ex) { log.Add("quotes ERROR " + ex.Message); }
+        try { var w = Weather.Load(new WCfg { autoLoc = true }); log.Add("weather auto: " + w.City + " " + w.Temp + " code " + w.Code + " days " + w.Days.Count); } catch (Exception ex) { log.Add("weather auto ERROR " + ex.Message); }
+        try { var g = Weather.Geocode("Paris"); log.Add("geocode Paris: " + string.Join(" ; ", g.Take(3).Select(x => x.ToString()))); } catch (Exception ex) { log.Add("geocode ERROR " + ex.Message); }
+        File.WriteAllLines(Path.Combine(outDir, "netcheck.txt"), log, System.Text.Encoding.UTF8);
+        return 0;
+    }
     public static void Run(Action<string, bool> chk, string tmp)
     {
         string old = WidgetStore.PathOverride;
@@ -48,6 +63,9 @@ static class WidgetSelfTest
             string search = "{\"quotes\":[{\"symbol\":\"tsla\",\"quoteType\":\"EQUITY\",\"longname\":\"Tesla, Inc.\",\"exchDisp\":\"NASDAQ\"},{\"symbol\":\"X\",\"quoteType\":\"OPTION\"},{\"symbol\":\"SPY\",\"quoteType\":\"ETF\",\"shortname\":\"SPDR\"},{\"symbol\":\"ETH-USD\",\"quoteType\":\"CRYPTOCURRENCY\"}]}";
             var hits = Market.ParseSearch(search);
             chk("stocks: search finds stocks, ETFs and crypto (and skips options)", hits.Count == 3 && hits[0].Sym == "TSLA" && hits[0].Name == "Tesla, Inc." && hits.Any(h => h.Sym == "SPY") && hits.Any(h => h.Sym == "ETH-USD"));
+            chk("stocks: Hebrew names are translated for the search (Israeli funds and companies)", Market.Translate("ילין לפידות S&P 500") == "Yelin Lapidot S&P 500" && Market.Translate("טבע") == "Teva" && Market.Translate("קרן סל הראל נאסדק") == "ETF Harel Nasdaq");
+            var rk = Market.Rank(new List<SearchHit> { new SearchHit { Sym = "YELN-F4.TA", Name = "Yelin Lapidot - Nasdaq100 Etf" }, new SearchHit { Sym = "YELN-F1.TA", Name = "Yelin Lapidot - S&P 500 Etf" } }, Market.Terms("Yelin Lapidot S&P 500"));
+            chk("stocks: results that match more of the typed words come first", rk[0].Sym == "YELN-F1.TA");
             chk("stocks: change % text", Market.Pct(1.234) == "+1.23%" && Market.Pct(-2) == "\u22122.00%");
 
             string wx = "{\"current\":{\"temperature_2m\":21.4,\"apparent_temperature\":20,\"relative_humidity_2m\":55,\"weather_code\":3,\"is_day\":0,\"wind_speed_10m\":12},\"daily\":{\"time\":[\"2026-12-15\",\"2026-12-16\"],\"weather_code\":[3,61],\"temperature_2m_max\":[22,19],\"temperature_2m_min\":[12,11]}}";
@@ -57,6 +75,12 @@ static class WidgetSelfTest
             chk("weather: an empty answer is an error, never a fake 0°", threw);
             var geo = Weather.ParseGeo("{\"results\":[{\"name\":\"Tel Aviv\",\"admin1\":\"Tel Aviv\",\"country\":\"Israel\",\"latitude\":32.08,\"longitude\":34.78}]}");
             chk("weather: city search results are read", geo.Count == 1 && geo[0].Name == "Tel Aviv" && Math.Abs(geo[0].Lat - 32.08) < 1e-9);
+            string cty, ctr; Weather.SplitPlace("Paris, United States", out cty, out ctr);
+            var many = new List<GeoHit> { new GeoHit { Name = "Paris", Country = "France" }, new GeoHit { Name = "Paris", Admin = "Texas", Country = "United States" } };
+            chk("weather: 'city, country' picks the right country among same-named cities", cty == "Paris" && ctr == "United States" && Weather.FilterCountry(many, ctr).Count == 1 && Weather.FilterCountry(many, ctr)[0].Admin == "Texas" && Weather.FilterCountry(many, "").Count == 2);
+            string metJ = "{\"properties\":{\"timeseries\":[{\"time\":\"2026-12-15T10:00:00Z\",\"data\":{\"instant\":{\"details\":{\"air_temperature\":20.0,\"relative_humidity\":50,\"wind_speed\":5}},\"next_1_hours\":{\"summary\":{\"symbol_code\":\"partlycloudy_day\"}},\"next_6_hours\":{\"summary\":{\"symbol_code\":\"rain\"}}}},{\"time\":\"2026-12-16T10:00:00Z\",\"data\":{\"instant\":{\"details\":{\"air_temperature\":12.0}},\"next_6_hours\":{\"summary\":{\"symbol_code\":\"heavyrainandthunder\"}}}}]}}";
+            var mwx = Weather.ParseMet(metJ, 34.8, false, new DateTime(2026, 12, 15, 10, 30, 0, DateTimeKind.Utc));
+            chk("weather: the second free source (MET Norway) is read when Open-Meteo refuses", mwx.Temp == 20 && mwx.Code == 2 && mwx.Day && Math.Abs(mwx.Wind - 18) < 1e-9 && mwx.Days.Count == 2 && mwx.Days[1].Code == 95 && Weather.ParseMet(metJ, 34.8, true, new DateTime(2026, 12, 15, 10, 30, 0, DateTimeKind.Utc)).Temp == 68);
             chk("weather: every weather code has a text", new[] { 0, 1, 2, 3, 45, 51, 61, 71, 80, 95 }.All(c => !string.IsNullOrEmpty(Weather.Text(c))));
 
             var tr = (Dictionary<string, string[]>)typeof(L).GetField("Tr", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);

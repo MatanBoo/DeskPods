@@ -115,6 +115,8 @@ static class WidgetLang
         "שקוף",
         "שקיפות הרקע",
         "תצוגה",
+        "עיר וארץ",
+        "כל עיר בעולם. אפשר להוסיף פסיק וארץ, למשל: פריז, צרפת",
     };
     public static void Add(Dictionary<string, string[]> tr)
     {
@@ -229,5 +231,7 @@ static class WidgetLang
         if (!tr.ContainsKey("שקוף")) tr["שקוף"] = new[] { "Transparent", "Прозрачный", "شفاف", "Transparente", "Transparent", "Transparent", "Transparente", "透明" };
         if (!tr.ContainsKey("שקיפות הרקע")) tr["שקיפות הרקע"] = new[] { "Background opacity", "Непрозрачность фона", "عتامة الخلفية", "Opacidad del fondo", "Opacité du fond", "Hintergrund-Deckkraft", "Opacidade do fundo", "背景不透明度" };
         if (!tr.ContainsKey("תצוגה")) tr["תצוגה"] = new[] { "Display", "Вид", "العرض", "Visualización", "Affichage", "Anzeige", "Exibição", "显示" };
+        if (!tr.ContainsKey("עיר וארץ")) tr["עיר וארץ"] = new[] { "City and country", "Город и страна", "المدينة والبلد", "Ciudad y país", "Ville et pays", "Stadt und Land", "Cidade e país", "城市和国家" };
+        if (!tr.ContainsKey("כל עיר בעולם. אפשר להוסיף פסיק וארץ, למשל: פריז, צרפת")) tr["כל עיר בעולם. אפשר להוסיף פסיק וארץ, למשל: פריז, צרפת"] = new[] { "Any city in the world. You can add a comma and a country, e.g. Paris, France", "Любой город мира. Можно добавить запятую и страну, например: Париж, Франция", "أي مدينة في العالم. يمكنك إضافة فاصلة ثم البلد، مثل: باريس، فرنسا", "Cualquier ciudad del mundo. Puedes añadir una coma y el país, p. ej.: París, Francia", "N'importe quelle ville du monde. Ajoutez une virgule et un pays, ex. : Paris, France", "Jede Stadt der Welt. Du kannst ein Komma und ein Land anhängen, z. B. Paris, Frankreich", "Qualquer cidade do mundo. Você pode adicionar uma vírgula e o país, ex.: Paris, França", "世界上任何城市。可以加逗号和国家，例如：巴黎, 法国" };
     }
 }

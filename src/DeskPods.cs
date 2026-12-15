@@ -4704,6 +4704,7 @@ static class Program
 
         if (a.Length >= 1 && a[0] == "--selftest") return SelfTest.Run(a);
         if (a.Length >= 1 && a[0] == "--locktest") return LockedSelfTest.Cli(a);
+        if (a.Length >= 2 && a[0] == "--netcheck") return WidgetSelfTest.NetCheck(a[1]);   // live check of the free data sources (read only)
         if (a.Length >= 1 && a[0] == "--restore-desktop") { Take.Force(); return 0; }
         if (a.Length >= 1 && a[0] == "--uninstall") return Uninstall.Run(a.Contains("--quiet"));
         if (a.Length >= 2 && a[0] == "--guard") { Take.Guard(a[1]); return 0; }

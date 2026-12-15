@@ -132,7 +132,7 @@ static class Market
         var q = new Quote
         {
             Sym = sym.ToUpperInvariant(), Cur = NormCur(cur), Type = WJ.Str(WJ.At(meta, "instrumentType")) ?? "",
-            Name = WJ.Str(WJ.At(meta, "shortName")) ?? WJ.Str(WJ.At(meta, "longName")) ?? sym,
+            Name = (sym.EndsWith(".TA") ? WJ.Str(WJ.At(meta, "longName")) : null) ?? WJ.Str(WJ.At(meta, "shortName")) ?? WJ.Str(WJ.At(meta, "longName")) ?? sym,
             Exch = WJ.Str(WJ.At(meta, "fullExchangeName")) ?? WJ.Str(WJ.At(meta, "exchangeName")) ?? "",
             Price = WJ.Num(WJ.At(meta, "regularMarketPrice"), double.NaN) / dv,
             Time = (long)WJ.Num(WJ.At(meta, "regularMarketTime"), 0)
@@ -208,10 +208,81 @@ static class Market
     public static void Search(Dispatcher d, string text, Action<List<SearchHit>> ok)
     {
         if (string.IsNullOrWhiteSpace(text)) { ok(new List<SearchHit>()); return; }
-        WNet.Async(d, () => ParseSearch(WNet.Get("https://query1.finance.yahoo.com/v1/finance/search?q=" + WNet.Q(text.Trim()) + "&quotesCount=12&newsCount=0&listsCount=0", 8000)),
+        WNet.Async(d, () => SearchNow(text),
             ok, ex => { Fail(ex); ok(null); });
     }
 
+
+    // ---- v0.12.1: wider search. Hebrew names of Israeli issuers / companies are translated, Tel Aviv (.TA) results get their full names,
+    // and results are ranked by how many of the typed words they match (so "ילין S&P 500" finds Yelin Lapidot's S&P 500 fund first).
+    static readonly string[,] HeAlias = {
+        { "ילין לפידות", "Yelin Lapidot" }, { "ילין", "Yelin Lapidot" }, { "הראל", "Harel" }, { "קסם", "Kesem" }, { "תכלית", "Tachlit" }, { "מגדל", "Migdal" },
+        { "אי.בי.אי", "IBI" }, { "איביאי", "IBI" }, { "פסגות", "Psagot" }, { "מור", "More" }, { "אנליסט", "Analyst" }, { "מיטב", "Meitav" }, { "אלטשולר", "Altshuler" },
+        { "איילון", "Ayalon" }, { "סיגמא", "Sigma" }, { "טבע", "Teva" }, { "לאומי", "Leumi" }, { "הפועלים", "Hapoalim" }, { "פועלים", "Hapoalim" }, { "דיסקונט", "Discount" },
+        { "מזרחי", "Mizrahi" }, { "הבינלאומי", "First International" }, { "אלביט", "Elbit" }, { "נייס", "Nice" }, { "בזק", "Bezeq" }, { "אל על", "El Al" },
+        { "דלק", "Delek" }, { "שופרסל", "Shufersal" }, { "עזריאלי", "Azrieli" }, { "אמות", "Amot" }, { "כיל", "ICL" }, { "שטראוס", "Strauss" }, { "פרטנר", "Partner" },
+        { "סלקום", "Cellcom" }, { "אורמת", "Ormat" }, { "נובה", "Nova" }, { "טאואר", "Tower Semiconductor" }, { "קמטק", "Camtek" }, { "הפניקס", "Phoenix" },
+        { "כלל ביטוח", "Clal" }, { "מנורה", "Menora" }, { "אנרג'יאן", "Energean" }, { "ניו מד", "NewMed" }, { "אלקטרה", "Electra" }, { "שיכון ובינוי", "Shikun" },
+        { "נאסד\"ק", "Nasdaq" }, { "נאסדק", "Nasdaq" }, { "אס אנד פי", "S&P 500" }, { "אס.אנד.פי", "S&P 500" }, { "ביטקוין", "Bitcoin" }, { "אתריום", "Ethereum" },
+        { "אפל", "Apple" }, { "טסלה", "Tesla" }, { "מיקרוסופט", "Microsoft" }, { "גוגל", "Alphabet" }, { "אמזון", "Amazon" }, { "אנבידיה", "Nvidia" }, { "אינבידיה", "Nvidia" },
+        { "מטא", "Meta Platforms" }, { "נטפליקס", "Netflix" }, { "דולר שקל", "USDILS=X" }, { "דולר", "USDILS=X" }, { "יורו", "EURILS=X" }, { "זהב", "Gold" },
+        { "תל אביב 35", "TA-35" }, { "ת\"א 35", "TA-35" }, { "תא 35", "TA-35" }, { "תל אביב 125", "TA-125" }, { "ת\"א 125", "TA-125" },
+        { "קרן סל", "ETF" }, { "קרנות סל", "ETF" }, { "מחקה", "" }, { "מדד", "" }, { "קרן", "" }
+    };
+    static readonly string[] Issuers = { "Yelin Lapidot", "Harel", "Kesem", "Tachlit", "Migdal", "IBI", "Psagot", "More", "Analyst", "Meitav", "Altshuler", "Ayalon", "Sigma" };
+    public static bool HasHebrew(string s) { return s != null && s.Any(ch => ch >= '\u0590' && ch <= '\u05FF'); }
+    public static string Translate(string text)
+    {
+        string q = " " + (text ?? "").Trim() + " ";
+        var pairs = new List<KeyValuePair<string, string>>();
+        for (int i = 0; i < HeAlias.GetLength(0); i++) pairs.Add(new KeyValuePair<string, string>(HeAlias[i, 0], HeAlias[i, 1]));
+        foreach (var p in pairs.OrderByDescending(x => x.Key.Length)) if (q.Contains(p.Key)) q = q.Replace(p.Key, " " + p.Value + " ");
+        q = new string(q.Select(ch => ch >= '\u0590' && ch <= '\u05FF' ? ' ' : ch).ToArray());
+        return string.Join(" ", q.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
+    }
+    public static List<string> Terms(string text) { return (text ?? "").ToLowerInvariant().Split(new[] { ' ', ',', '-', '(', ')' }, StringSplitOptions.RemoveEmptyEntries).Where(t => t.Length >= 2 || char.IsDigit(t[0])).Distinct().ToList(); }
+    public static int Score(SearchHit h, List<string> terms) { string n = ((h.Name ?? "") + " " + (h.Sym ?? "")).ToLowerInvariant(); return terms.Count(t => n.Contains(t)); }
+    public static List<SearchHit> SearchNow(string text)
+    {
+        string q = Translate(text); if (q.Length == 0) return new List<SearchHit>();
+        var terms = Terms(q);
+        string url = "https://query1.finance.yahoo.com/v1/finance/search?q={0}&quotesCount=25&newsCount=0&listsCount=0&enableFuzzyQuery=true";
+        var hits = ParseSearch(WNet.Get(string.Format(url, WNet.Q(q)), 8000));
+        if (terms.Count > 1 && !hits.Take(5).Any(h => Score(h, terms) >= Math.Min(2, terms.Count)))
+        {   // nothing for the whole phrase: search by the first words (the issuer) and rank by the rest
+            string head = q.Split(' ')[0] + (q.Split(' ').Length > 1 && !q.Split(' ')[1].Any(char.IsDigit) && q.Split(' ')[1].IndexOf('&') < 0 && q.Split(' ')[1].ToUpperInvariant() != "ETF" ? " " + q.Split(' ')[1] : "");
+            try { foreach (var h in ParseSearch(WNet.Get(string.Format(url, WNet.Q(head)), 8000))) if (!hits.Any(x => x.Sym == h.Sym)) hits.Add(h); } catch { }
+        }
+        var qTerms = Terms(q); string issuer = Issuers.FirstOrDefault(x => qTerms.Contains(x.ToLowerInvariant().Split(' ')[0]));
+        if (issuer != null)
+        {   // an Israeli fund house was named: always list its funds too, and rank them first
+            try { foreach (var h in ParseSearch(WNet.Get(string.Format(url, WNet.Q(issuer)), 8000))) if (!hits.Any(x => x.Sym == h.Sym)) hits.Add(h); } catch { }
+            terms.Add(issuer.ToLowerInvariant()); terms.Add(issuer.ToLowerInvariant().Split(' ')[0]);
+        }
+        var ta = hits.Where(h => h.Sym.EndsWith(".TA")).Select(h => h.Sym).Take(20).ToList();
+        if (ta.Count > 0)
+        {   // Yahoo cuts Tel Aviv fund names ("YELIN LAPIDOT MUTU"): take the full name from the quote
+            try
+            {
+                var o = WJ.Parse(WNet.Get("https://query1.finance.yahoo.com/v7/finance/spark?symbols=" + string.Join(",", ta.Select(WNet.Q)) + "&range=1d&interval=1d", 8000));
+                foreach (var it in WJ.Arr(WJ.At(o, "spark", "result")))
+                {
+                    var m = WJ.At(it, "response", 0, "meta"); string s = WJ.Str(WJ.At(m, "symbol")), ln = WJ.Str(WJ.At(m, "longName"));
+                    if (string.IsNullOrEmpty(s) || string.IsNullOrEmpty(ln)) continue;
+                    foreach (var h in hits.Where(x => x.Sym == s.ToUpperInvariant())) { h.Name = ln; if (string.IsNullOrEmpty(h.Exch)) h.Exch = "Tel Aviv"; }
+                }
+            }
+            catch { }
+        }
+        var ranked = Rank(hits, terms);
+        int top = ranked.Count == 0 ? 0 : Score(ranked[0], terms);
+        if (top >= 2) ranked = ranked.Where(h => Score(h, terms) >= 1).ToList();   // drop fuzzy junk once real matches exist
+        return ranked;
+    }
+    public static List<SearchHit> Rank(List<SearchHit> hits, List<string> terms)
+    {
+        return hits.Select((h, i) => new { h, i, s = Score(h, terms) }).OrderByDescending(x => x.s).ThenBy(x => x.i).Select(x => x.h).ToList();
+    }
     // ---- formatting
     public static string Price(double p, string cur)
     {

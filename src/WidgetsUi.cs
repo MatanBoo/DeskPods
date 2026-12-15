@@ -184,7 +184,7 @@ partial class ManagerWindow
         string curCity = w.autoLoc ? L.T("לפי כתובת האינטרנט (משוער)") : (string.IsNullOrEmpty(w.city) ? "—" : w.city);
         return Card(
             SRow(L.T("מיקום אוטומטי"), L.T("לפי כתובת האינטרנט בלבד. בלי בקשת מיקום מ-Windows."), auto, false),
-            SRow(L.T("עיר"), L.T("המיקום עכשיו: ") + curCity, box, false),
+            SRow(L.T("עיר וארץ"), L.T("המיקום עכשיו: ") + curCity + "\n" + L.T("כל עיר בעולם. אפשר להוסיף פסיק וארץ, למשל: פריז, צרפת"), box, false),
             SRow(L.T("יחידות"), null, Segmented(new[] { "\u00B0C", "\u00B0F" }, w.units == "f" ? 1 : 0, i => Wupd("weather", x => x.units = i == 1 ? "f" : "c", false)), true));
     }
 }

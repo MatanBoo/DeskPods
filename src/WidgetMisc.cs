@@ -329,10 +329,63 @@ static class Weather
     {
         double lat = c.lat, lon = c.lon; string city = c.city;
         if (c.autoLoc || (lat == 0 && lon == 0)) { var g = IpLocate(); if (g != null) { lat = g.Lat; lon = g.Lon; city = g.Name; } }
+        if (lat == 0 && lon == 0) throw new InvalidDataException("no location");   // never show the weather of "0,0" (the middle of the ocean)
         string url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat.ToString("0.####", CultureInfo.InvariantCulture) + "&longitude=" + lon.ToString("0.####", CultureInfo.InvariantCulture) +
             "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=6" +
             (c.units == "f" ? "&temperature_unit=fahrenheit&wind_speed_unit=mph" : "");
-        var d = Parse(WNet.Get(url, 10000)); d.City = city ?? ""; return d;
+        WxData d;
+        try { d = Parse(WNet.Get(url, 10000)); }
+        catch (Exception ex) { Crash.Note("[weather] open-meteo failed (" + ex.Message + "), using MET Norway"); d = LoadMet(lat, lon, c.units == "f"); }
+        d.City = city ?? ""; return d;
+    }
+
+    // ---- v0.12.1: second free source (MET Norway, no key). Used when Open-Meteo refuses (e.g. "429 too many requests" on a shared VPN address).
+    public static WxData LoadMet(double lat, double lon, bool fahrenheit)
+    {
+        string url = "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=" + lat.ToString("0.####", CultureInfo.InvariantCulture) + "&lon=" + lon.ToString("0.####", CultureInfo.InvariantCulture);
+        string ua = WNet.UserAgent; WNet.UserAgent = "DeskPods-Widgets/0.12 github.com/MatanBoo";
+        try { return ParseMet(WNet.Get(url, 10000), lon, fahrenheit, DateTime.UtcNow); } finally { WNet.UserAgent = ua; }
+    }
+    public static int MetCode(string sym, out bool day)
+    {
+        sym = (sym ?? "").ToLowerInvariant(); day = !sym.EndsWith("_night");
+        int u = sym.IndexOf('_'); string s = u > 0 ? sym.Substring(0, u) : sym;
+        if (s.Contains("thunder")) return 95;
+        if (s == "clearsky") return 0; if (s == "fair") return 1; if (s == "partlycloudy") return 2; if (s == "cloudy") return 3; if (s == "fog") return 45;
+        if (s.Contains("sleet")) return 66;
+        if (s.Contains("snowshowers")) return 85;
+        if (s.Contains("snow")) return s.StartsWith("light") ? 71 : s.StartsWith("heavy") ? 75 : 73;
+        if (s.Contains("rainshowers")) return s.StartsWith("light") ? 80 : s.StartsWith("heavy") ? 82 : 81;
+        if (s.Contains("rain")) return s.StartsWith("light") ? 61 : s.StartsWith("heavy") ? 65 : 63;
+        return 3;
+    }
+    public static WxData ParseMet(string json, double lon, bool fahrenheit, DateTime nowUtc)
+    {
+        Func<double, double> T = c => fahrenheit ? c * 9 / 5 + 32 : c;
+        var ts = WJ.Arr(WJ.At(WJ.Parse(json), "properties", "timeseries"));
+        if (ts.Length == 0) throw new InvalidDataException("no weather");
+        double off = Math.Round(lon / 15.0);   // local time, near enough for "which day"
+        var d = new WxData { Got = DateTime.Now };
+        object first = ts[0];
+        foreach (var e in ts) { DateTime t; if (DateTime.TryParse(WJ.Str(WJ.At(e, "time")), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out t) && t <= nowUtc) first = e; else break; }
+        var det = WJ.At(first, "data", "instant", "details");
+        d.Temp = T(WJ.Num(WJ.At(det, "air_temperature"), double.NaN)); d.Feels = d.Temp; d.Hum = WJ.Num(WJ.At(det, "relative_humidity"), double.NaN);
+        d.Wind = WJ.Num(WJ.At(det, "wind_speed"), double.NaN) * (fahrenheit ? 2.23694 : 3.6);
+        bool day; d.Code = MetCode(WJ.Str(WJ.At(first, "data", "next_1_hours", "summary", "symbol_code")) ?? WJ.Str(WJ.At(first, "data", "next_6_hours", "summary", "symbol_code")), out day); d.Day = day;
+        var days = new SortedDictionary<DateTime, WxDay>(); var best = new Dictionary<DateTime, double>();
+        foreach (var e in ts)
+        {
+            DateTime t; if (!DateTime.TryParse(WJ.Str(WJ.At(e, "time")), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out t)) continue;
+            var lt = t.AddHours(off); var key = lt.Date; double v = T(WJ.Num(WJ.At(e, "data", "instant", "details", "air_temperature"), double.NaN)); if (double.IsNaN(v)) continue;
+            WxDay wd; if (!days.TryGetValue(key, out wd)) { if (days.Count >= 6) break; wd = new WxDay { Date = key, Max = v, Min = v, Code = 3 }; days[key] = wd; best[key] = 99; }
+            wd.Max = Math.Max(wd.Max, v); wd.Min = Math.Min(wd.Min, v);
+            string sym = WJ.Str(WJ.At(e, "data", "next_6_hours", "summary", "symbol_code")) ?? WJ.Str(WJ.At(e, "data", "next_1_hours", "summary", "symbol_code"));
+            double dist = Math.Abs(lt.Hour - 12); bool dd;
+            if (sym != null && dist < best[key]) { best[key] = dist; wd.Code = MetCode(sym, out dd); }
+        }
+        d.Days = days.Values.ToList();
+        if (double.IsNaN(d.Temp)) throw new InvalidDataException("no weather");
+        return d;
     }
     public static WxData Parse(string json)
     {
@@ -349,16 +402,42 @@ static class Weather
         if (double.IsNaN(d.Temp)) throw new InvalidDataException("no weather");
         return d;
     }
+    static GeoHit ipCache; static DateTime ipAt = DateTime.MinValue;
+    // rough location from the internet address only (no Windows location prompt); several free sources, the answer is kept for 3 hours
     public static GeoHit IpLocate()
     {
-        try { var o = WJ.Parse(WNet.Get("https://ipwho.is/", 6000)); if (WJ.At(o, "success") is bool && (bool)WJ.At(o, "success")) return new GeoHit { Name = WJ.Str(WJ.At(o, "city")), Country = WJ.Str(WJ.At(o, "country")), Lat = WJ.Num(WJ.At(o, "latitude"), 0), Lon = WJ.Num(WJ.At(o, "longitude"), 0) }; } catch { }
-        try { var o = WJ.Parse(WNet.Get("https://ipapi.co/json/", 6000)); return new GeoHit { Name = WJ.Str(WJ.At(o, "city")), Country = WJ.Str(WJ.At(o, "country_name")), Lat = WJ.Num(WJ.At(o, "latitude"), 0), Lon = WJ.Num(WJ.At(o, "longitude"), 0) }; } catch { }
+        if (ipCache != null && (DateTime.UtcNow - ipAt).TotalHours < 3) return ipCache;
+        var tries = new List<Func<GeoHit>>
+        {
+            () => { var o = WJ.Parse(WNet.Get("https://ipwho.is/", 6000)); if (!(WJ.At(o, "success") is bool && (bool)WJ.At(o, "success"))) return null; return new GeoHit { Name = WJ.Str(WJ.At(o, "city")), Country = WJ.Str(WJ.At(o, "country")), Lat = WJ.Num(WJ.At(o, "latitude"), 0), Lon = WJ.Num(WJ.At(o, "longitude"), 0) }; },
+            () => { var o = WJ.Parse(WNet.Get("https://ipinfo.io/json", 6000)); var ll = (WJ.Str(WJ.At(o, "loc")) ?? "").Split(','); if (ll.Length != 2) return null; return new GeoHit { Name = WJ.Str(WJ.At(o, "city")), Country = WJ.Str(WJ.At(o, "country")), Lat = double.Parse(ll[0], CultureInfo.InvariantCulture), Lon = double.Parse(ll[1], CultureInfo.InvariantCulture) }; },
+            () => { var o = WJ.Parse(WNet.Get("https://get.geojs.io/v1/ip/geo.json", 6000)); return new GeoHit { Name = WJ.Str(WJ.At(o, "city")), Country = WJ.Str(WJ.At(o, "country")), Lat = WJ.Num(WJ.At(o, "latitude"), 0), Lon = WJ.Num(WJ.At(o, "longitude"), 0) }; },
+            () => { var o = WJ.Parse(WNet.Get("https://freeipapi.com/api/json", 6000)); return new GeoHit { Name = WJ.Str(WJ.At(o, "cityName")), Country = WJ.Str(WJ.At(o, "countryName")), Lat = WJ.Num(WJ.At(o, "latitude"), 0), Lon = WJ.Num(WJ.At(o, "longitude"), 0) }; },
+        };
+        foreach (var t in tries)
+        {
+            try { var g = t(); if (g != null && !(g.Lat == 0 && g.Lon == 0)) { ipCache = g; ipAt = DateTime.UtcNow; return g; } } catch { }
+        }
         return null;
     }
     public static List<GeoHit> Geocode(string name)
     {
         string lang = L.Code == "zh" ? "zh" : (L.Code ?? "en");
-        return ParseGeo(WNet.Get("https://geocoding-api.open-meteo.com/v1/search?count=8&format=json&language=" + lang + "&name=" + WNet.Q(name), 8000));
+        string city, country; SplitPlace(name, out city, out country);
+        var all = ParseGeo(WNet.Get("https://geocoding-api.open-meteo.com/v1/search?count=30&format=json&language=" + lang + "&name=" + WNet.Q(city), 8000));
+        return FilterCountry(all, country).Take(12).ToList();
+    }
+    // "Paris, France" / "פריז, צרפת": the part after the comma picks the country (or region) among same-named cities
+    public static void SplitPlace(string text, out string city, out string country)
+    {
+        text = (text ?? "").Replace('，', ',').Replace('،', ',').Trim(); int i = text.IndexOf(',');
+        city = i < 0 ? text : text.Substring(0, i).Trim(); country = i < 0 ? "" : text.Substring(i + 1).Trim();
+    }
+    public static List<GeoHit> FilterCountry(List<GeoHit> all, string country)
+    {
+        if (string.IsNullOrEmpty(country)) return all;
+        var f = all.Where(g => (g.Country ?? "").IndexOf(country, StringComparison.OrdinalIgnoreCase) >= 0 || (g.Admin ?? "").IndexOf(country, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+        return f.Count > 0 ? f : all;
     }
     public static List<GeoHit> ParseGeo(string json)
     {
