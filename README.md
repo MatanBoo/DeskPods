@@ -13,7 +13,7 @@
   <a href="https://x.com/MatanBoo1"><img alt="X (Twitter)" src="https://img.shields.io/badge/Follow-%40MatanBoo1-000000?logo=x&logoColor=white"></a>
 </p>
 
-<p align="center"><b>Modern frosted glass folders for your Windows 11 desktop.</b></p>
+<p align="center"><b>Your desktop, finally clean.</b></p>
 
 <p align="center"><a href="https://github.com/MatanBoo/DeskPods/releases/latest/download/DeskPods-Setup.exe"><b>⬇️ Download DeskPods – one-click installer (always the latest version)</b></a><br><sub><a href="https://github.com/MatanBoo/DeskPods/releases/latest/download/DeskPods-Setup.exe">https://github.com/MatanBoo/DeskPods/releases/latest/download/DeskPods-Setup.exe</a><br>Windows 11 · no admin rights needed · portable ZIP on the <a href="../../releases/latest">Releases</a> page · news &amp; updates on X: <a href="https://x.com/MatanBoo1">@MatanBoo1</a> · <a href="CODE_SIGNING_POLICY.md">Code signing policy</a></sub></p>
 
