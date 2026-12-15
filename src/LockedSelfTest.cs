@@ -19,6 +19,7 @@ static class LockedSelfTest
     static string AttachAnd(FolderCfg f, string id) { LockedVault.Attach(f); return LockedVault.Materialize(id, f.apps.First(a => a.name == "big.bin")); }
     public static void Run(Action<string, bool> chk, string tmp)
     {
+        LockedDeskTest.Run(chk, tmp);   // v0.11.1: the real Desktop folder + drops
         string oldRoot = LockedVault.Root, oldTemp = LockedVault.TempRoot; int oldGrace = LockedVault.OpenGraceSeconds; bool oldForce = VaultHello.ForceUnavailable;
         string root = Path.Combine(tmp, "lk_vaults"), troot = Path.Combine(tmp, "lk_temp"), src = Path.Combine(tmp, "lk_src"), outd = Path.Combine(tmp, "lk_out");
         try

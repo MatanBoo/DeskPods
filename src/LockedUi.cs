@@ -98,6 +98,7 @@ static class LockedUi
                 if (hello != null && hello.IsChecked == true) { string e2; if (!LockedVault.HelloEnable(c.id, null, out e2)) { helloFailed = true; Crash.Note("[locked] Windows Hello not enabled: " + e2); } }
                 LockedVault.Attach(c);
                 Store.Regenerate(c);
+                try { LockedDesk.Ensure(c, true); } catch (Exception exD) { Crash.Log("locked desk folder", exD); }   // v0.11.1: a real Desktop folder that holds only the encrypted vault
                 made = c; return true;
             }
             catch (Exception ex) { err.Text = ex.Message; return false; }
@@ -111,14 +112,15 @@ static class LockedUi
 
     // ---- unlock: password, or Windows Hello when it is on for this folder. A few wrong tries add a short wait.
     static int fails; static DateTime waitUntil = DateTime.MinValue;
-    public static bool Unlock(Window owner, FolderCfg f)
+    public static bool Unlock(Window owner, FolderCfg f) { return Unlock(owner, f, null); }
+    public static bool Unlock(Window owner, FolderCfg f, string msg)
     {
         if (f == null || !f.locked || LockedVault.IsUnlocked(f.id)) return true;
         if (!LockedVault.Exists(f.id)) { Dlg.Info(owner, f.name, L.T("לא מצאתי את הקבצים המוצפנים של התיקייה הזו במחשב.")); return false; }
         bool hello = LockedVault.HelloOn(f.id) && HelloOffered();
         var sp = Panel(); var pw = Pw(); sp.Children.Add(pw); var err = ErrorLine(); sp.Children.Add(err);
         var btns = hello ? new[] { L.T("פתח"), L.T("Windows Hello"), L.T("ביטול") } : new[] { L.T("פתח"), L.T("ביטול") };
-        var d = new DialogWindow(owner, f.name, L.T("התיקייה נעולה. הקלד את הסיסמה כדי לפתוח אותה."), btns, 0, -1, null, sp);
+        var d = new DialogWindow(owner, f.name, msg ?? L.T("התיקייה נעולה. הקלד את הסיסמה כדי לפתוח אותה."), btns, 0, -1, null, sp);
         d.FocusOnLoad = pw;
         bool ok = false;
         d.Validate = r =>
@@ -209,6 +211,7 @@ static class LockedUi
         {
             Mouse.OverrideCursor = Cursors.Wait;
             var probe = new FolderCfg { id = f.id, name = f.name };
+            LockedDesk.SetBusy(f.id, true);   // the Desktop inbox leaves the folder alone while it is decrypted
             string dir = RealFolders.EnsureDir(probe);
             List<string> failed;
             var items = LockedVault.Unvault(f.id, pw, dir, out failed);
@@ -225,7 +228,7 @@ static class LockedUi
             return true;
         }
         catch (Exception ex) { Mouse.OverrideCursor = null; Dlg.Info(owner, L.T("הסרת הנעילה"), ex.Message); return false; }
-        finally { Mouse.OverrideCursor = null; }
+        finally { Mouse.OverrideCursor = null; LockedDesk.SetBusy(f.id, false); }
     }
     // a locked folder with encrypted files is never deleted (that would destroy them): remove the lock first
     public static bool CanDelete(Window owner, FolderCfg f)

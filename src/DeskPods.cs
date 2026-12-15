@@ -537,6 +537,7 @@ static class Store
     public static void Regenerate(FolderCfg f, bool normalized)
     {
         if (GamesHost.IsGames(f)) { SaveJson(f); return; }   // the Games folder has no Desktop directory and no shortcut: only its look is saved
+        if (f.locked) { try { LockedDesk.Ensure(f, false); } catch (Exception ex) { Crash.Log("LockedDesk.Ensure", ex); } }
         if (!normalized && !f.locked) { try { RealFolders.Normalize(f, false); } catch (Exception ex) { Crash.Log("RealFolders.Normalize", ex); } }
         var icons = f.locked ? new List<BitmapSource>() : f.apps.Take(9).Select(a => IconCache.ForApp(a)).ToList();   // a locked tile never shows what is inside
         string ico = System.IO.Path.Combine(FDir, f.id + "_" + DateTime.UtcNow.Ticks + ".ico");
@@ -562,7 +563,7 @@ static class Store
     public static void Delete(FolderCfg f, bool release)
     {
         if (GamesHost.IsGames(f)) { GamesHost.Apply(false); return; }
-        if (f.locked) { release = false; LockedVault.DeleteVault(f.id); }   // keeps the vault if it still holds encrypted files (the UI asks to remove the lock first)
+        if (f.locked) { release = false; LockedVault.DeleteVault(f.id); LockedDesk.RemoveDir(f.id); }   // keeps the vault if it still holds encrypted files (the UI asks to remove the lock first)
         if (release)
         {   // whatever is still inside goes the safe way: shortcuts to the Recycle Bin, real files back to the desktop as one tidy block at the folder's spot
             var back = RealFolders.Release(f, false);
@@ -1849,6 +1850,8 @@ class FolderWindow : Window
     // v0.11: files dropped into an open locked folder are encrypted on a background thread (the folder stays smooth), then committed here
     void LockedDrop(string[] paths)
     {
+        Crash.Note("[locked] drop into the open folder: " + paths.Length + " path(s), unlocked=" + LockedVault.IsUnlocked(Cfg.id));
+        if (!LockedVault.IsUnlocked(Cfg.id)) { LockedDesk.EncryptInto(this, Cfg.id, paths, L.T("גררת קבצים לתיקייה נעולה. הקלד את הסיסמה כדי להצפין אותם."), null); return; }
         busy++; string fid = Cfg.id;
         Flash(L.T("מצפין…"));
         System.Threading.Tasks.Task.Factory.StartNew(() => LockedVault.Prepare(fid, paths, (i, n) => Dispatcher.BeginInvoke(new Action(() => { if (n > 1) Flash(string.Format(L.T("מצפין {0} מתוך {1}…"), i, n)); }))))
@@ -1934,7 +1937,7 @@ class FolderWindow : Window
         bool inPanel = IsInside(e.OriginalSource as DependencyObject, panelHost);
         bool item = Items.HasItem(e.Data), files = Items.HasFiles(e.Data);
         if (item) e.Effects = DragDropEffects.Move;
-        else if (files && inPanel) e.Effects = DragDropEffects.Copy;
+        else if (files && (inPanel || Cfg.locked)) e.Effects = DragDropEffects.Copy;   // v0.11.1: a locked folder takes files dropped anywhere on it
         else e.Effects = DragDropEffects.None;
         SetGlow(inPanel && e.Effects != DragDropEffects.None && !(item && IsSelfItem(e.Data)));
         e.Handled = true;
@@ -1976,7 +1979,7 @@ class FolderWindow : Window
             Items.Mark("move");
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => { Commit(Cfg.apps.Count - 1); Flash(L.T("＋ נוסף")); }));
         }
-        else if (inPanel && Items.HasFiles(e.Data))
+        else if ((inPanel || Cfg.locked) && Items.HasFiles(e.Data))
         {
             e.Effects = DragDropEffects.Copy;
             var paths = Items.Paths(e.Data);
@@ -2789,7 +2792,16 @@ class HostApp
     {
         var f = w.Cfg; int added = 0;
         if (GamesHost.IsGames(f)) { e.Effects = DragDropEffects.None; return; }
-        if (f.locked && !LockedVault.IsUnlocked(f.id)) { if (Items.HasItem(e.Data)) Items.Mark("keep"); e.Effects = DragDropEffects.None; return; }   // v0.11: open it first
+        if (f.locked)
+        {   // v0.11.1: files dropped on a locked folder's icon are encrypted (password / Windows Hello first when it is locked), in the background
+            if (Items.HasItem(e.Data)) Items.Mark("keep");
+            var lp = Items.Paths(e.Data);
+            Crash.Note("[locked] drop on icon: " + lp.Length + " path(s), unlocked=" + LockedVault.IsUnlocked(f.id));
+            if (lp.Length == 0) { e.Effects = DragDropEffects.None; return; }
+            e.Effects = DragDropEffects.Copy; string lid = f.id;
+            App.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => LockedDesk.EncryptInto(null, lid, lp, L.T("גררת קבצים לתיקייה נעולה. הקלד את הסיסמה כדי להצפין אותם."), null)));
+            return;
+        }
         var grp = DeskSel.GroupOf(e.Data);
         if (grp.Count > 1 && e.Data.GetDataPresent("DeskPodsDeskItem"))
         {   // a desktop multi-selection dropped on an app folder: the regular items move in; app folders in the selection are never nested and stay put
@@ -3961,6 +3973,12 @@ class ManagerWindow : Window
             if (Items.Adopt(f, it)) added = 1;
             Items.Mark("move"); e.Effects = DragDropEffects.Move;
         }
+        else if (Items.HasFiles(e.Data) && f.locked)
+        {   // v0.11.1: encrypted in the background (password first when it is locked)
+            var lp = Items.Paths(e.Data); string lid = f.id; e.Effects = DragDropEffects.Copy;
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() => LockedDesk.EncryptInto(this, lid, lp, L.T("גררת קבצים לתיקייה נעולה. הקלד את הסיסמה כדי להצפין אותם."), null)));
+            return;
+        }
         else if (Items.HasFiles(e.Data)) { added = Items.AddPaths(f, Items.Paths(e.Data)).Count; e.Effects = DragDropEffects.Copy; }
         if (added == 0) return;
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
@@ -4681,6 +4699,7 @@ static class Program
             var quit = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\DeskPodsHostQuit");
             ThreadPool.RegisterWaitForSingleObject(quit, (o, to) => app.Dispatcher.BeginInvoke(new Action(() => app.Shutdown())), null, -1, true);
             host.Start();
+            try { LockedDesk.MigrateAll(); LockedDesk.Watch(app.Dispatcher); } catch (Exception ex) { Crash.Log("locked desk", ex); }   // v0.11.1
             LockedVault.Install(app.Dispatcher);   // v0.11: idle timeout + Windows lock
             LockedVault.AutoLock += lid => { try { var hp = HostApp.Current; if (hp != null && hp.HasPopup(lid)) { var pw = hp.EnsurePopup(lid); if (pw != null && pw.IsOpen) pw.Quit(); } } catch { } };
             app.Exit += (s0, e0) => LockedVault.Shutdown();

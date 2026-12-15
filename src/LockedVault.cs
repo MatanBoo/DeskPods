@@ -316,7 +316,7 @@ static class LockedVault
     static readonly Dictionary<string, byte[]> pendingKeys = new Dictionary<string, byte[]>();
     public static event Action<string> AutoLock;   // the idle timeout fired for this folder (the host closes its window)
 
-    public static string Dir(string id) { return Path.Combine(Root, id); }
+    public static string Dir(string id) { var v = LockedDesk.VaultDirOf(id); return v ?? Path.Combine(Root, id); }   // v0.11.1: inside its Desktop folder once moved there
     static string HeaderPath(string id) { return Path.Combine(Dir(id), "vault.json"); }
     static string IndexPath(string id) { return Path.Combine(Dir(id), "index.dpv"); }
     static string FilesDir(string id) { return Path.Combine(Dir(id), "files"); }
@@ -545,7 +545,7 @@ static class LockedVault
     // and removes each original only if it did not change since it was encrypted. A folder locked in between: the prepared files are thrown away.
     public static List<VaultPrep> Prepare(string folderId, IList<string> paths, Action<int, int> progress)
     {
-        var res = new List<VaultPrep>(); var s = Get(folderId); if (s == null) return res;
+        var res = new List<VaultPrep>(); var s = Get(folderId); if (s == null || !Exists(folderId)) return res;   // no vault (being removed): nothing is written, nothing deleted
         byte[] key = (byte[])s.Key.Clone();
         try
         {
@@ -584,7 +584,7 @@ static class LockedVault
             bool ok = false;
             try
             {
-                if (s == null || pr.Skip) continue;
+                if (s == null || pr.Skip || !Exists(f.id)) continue;
                 if (s.Apps.Any(x => string.Equals(x.path, pr.Path, StringComparison.OrdinalIgnoreCase))) { ok = true; continue; }
                 if (pr.Ref)
                 {

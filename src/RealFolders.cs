@@ -336,7 +336,7 @@ static class RealFolders
         var all = Store.LoadAll(); var ids = new HashSet<string>(all.Select(c => c.id));
         foreach (var c in all)
         {
-            if (c.locked) continue;   // v0.11: a locked folder has no Desktop directory (its files are in the encrypted vault)
+            if (c.locked) { try { bool lch; if (LockedDesk.Follow(c, out lch) && lch) { Store.Regenerate(c, true); any = true; } } catch { } continue; }   // v0.11.1: its Desktop folder holds only the encrypted vault; never deleted from here
             try
             {
                 if (string.IsNullOrEmpty(c.dir))
