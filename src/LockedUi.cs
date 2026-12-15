@@ -230,6 +230,63 @@ static class LockedUi
         catch (Exception ex) { Mouse.OverrideCursor = null; Dlg.Info(owner, L.T("הסרת הנעילה"), ex.Message); return false; }
         finally { Mouse.OverrideCursor = null; LockedDesk.SetBusy(f.id, false); }
     }
+
+    // ---- v0.11.2: lock an existing regular folder (same warning, password and Windows Hello as a new locked folder)
+    public static bool LockExisting(Window owner, FolderCfg f)
+    {
+        if (f == null || f.locked || GamesHost.IsGames(f)) return false;
+        string dir = f.dir;
+        if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) { Dlg.Info(owner, f.name, L.T("לא מצאתי את התיקייה בשולחן העבודה.")); return false; }
+        if (LockedDesk.Contents(dir).Any(p => Directory.Exists(p))) { Dlg.Info(owner, f.name, L.T("יש בתיקייה הזו תיקיות. אפשר לנעול רק תיקייה עם קבצים בלבד. הוצא את התיקיות ממנה ונסה שוב.")); return false; }
+        if (!Warn(owner)) return false;
+        var sp = Panel();
+        sp.Children.Add(Label(L.T("סיסמה (לפחות 6 תווים)"))); var p1 = Pw(); sp.Children.Add(p1);
+        sp.Children.Add(Label(L.T("הקלד שוב את הסיסמה"))); var p2 = Pw(); sp.Children.Add(p2);
+        CheckBox hello = null;
+        if (HelloOffered()) { hello = Check(L.T("לפתוח גם עם Windows Hello (טביעת אצבע, פנים או PIN). הסיסמה תמיד תעבוד גם."), true); sp.Children.Add(hello); }
+        var err = ErrorLine(); sp.Children.Add(err);
+        var d = new DialogWindow(owner, L.T("נעילת התיקייה") + " \"" + f.name + "\"", L.T("כל הקבצים בתיקייה יוצפנו. כל קובץ נמחק רק אחרי שהעותק המוצפן שלו נבדק. כדי לפתוח את התיקייה צריך את הסיסמה."), new[] { L.T("נעל את התיקייה"), L.T("ביטול") }, 0, -1, null, sp);
+        d.FocusOnLoad = p1; string pw = null;
+        d.Validate = r =>
+        {
+            if (r != 0) return true;
+            if (p1.Password.Length < LockedVault.MinPassword) { err.Text = L.T("הסיסמה צריכה להיות באורך 6 תווים לפחות."); p1.Focus(); return false; }
+            if (p1.Password != p2.Password) { err.Text = L.T("הסיסמאות לא זהות. נסה שוב."); p2.Clear(); p2.Focus(); return false; }
+            pw = p1.Password; return true;
+        };
+        d.ShowDialog();
+        bool wantHello = hello != null && hello.IsChecked == true;
+        p1.Clear(); p2.Clear();
+        if (pw == null) return false;
+        var c = Store.Load(f.id) ?? f;
+        string e1 = null, bk = null; List<string> left = null; List<AppCfg> res = null;
+        LockedDesk.Toast(L.T("מצפין…"));
+        try
+        {
+            Mouse.OverrideCursor = Cursors.Wait;
+            var task = System.Threading.Tasks.Task.Factory.StartNew(() => { res = LockedDesk.LockDirCore(c, dir, pw, out e1, out left, out bk); });
+            while (!task.IsCompleted)
+            {   // keep the UI alive while big files are encrypted
+                var fr = new System.Windows.Threading.DispatcherFrame();
+                System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() => fr.Continue = false));
+                System.Windows.Threading.Dispatcher.PushFrame(fr); System.Threading.Thread.Sleep(30);
+            }
+        }
+        finally { Mouse.OverrideCursor = null; pw = null; }
+        if (res == null)
+        {
+            Dlg.Info(owner, L.T("נעילת התיקייה"), L.T("הנעילה נכשלה. שום קובץ לא נמחק. עותק גיבוי נשמר כאן:") + "\n" + (bk ?? "-") + "\n\n" + (e1 ?? ""));
+            if (c.locked) { try { Store.Regenerate(c); } catch { } }
+            return c.locked;
+        }
+        if (wantHello) { string e2; if (!LockedVault.HelloEnable(c.id, null, out e2)) Crash.Note("[locked] Windows Hello not enabled: " + e2); }
+        Store.Regenerate(c);
+        try { HostApp.NotifyFolderChanged(c.id); } catch { }
+        LockedVault.Lock(c.id);
+        if (left != null && left.Count > 0) Dlg.Info(owner, L.T("נעילת התיקייה"), L.T("חלק מהקבצים לא הוצפנו ונשארו בתיקייה. עותק גיבוי של כל הקבצים נשמר כאן:") + "\n" + bk + "\n\n" + string.Join("\n", left.Take(6).Select(Path.GetFileName)));
+        else LockedDesk.Toast(string.Format(L.T("התיקייה ננעלה. {0} קבצים הוצפנו."), res.Count));
+        return true;
+    }
     // a locked folder with encrypted files is never deleted (that would destroy them): remove the lock first
     public static bool CanDelete(Window owner, FolderCfg f)
     {

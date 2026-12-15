@@ -186,7 +186,7 @@ static class WNet
         ServicePointManager.SecurityProtocol = ServicePointManager.SecurityProtocol | SecurityProtocolType.Tls12;
         var rq = (HttpWebRequest)WebRequest.Create(url);
         rq.Timeout = timeoutMs; rq.ReadWriteTimeout = timeoutMs; rq.UserAgent = UserAgent; rq.Accept = "application/json";
-        rq.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+        rq.AutomaticDecompression = DecompressionMethods.GZip;   // gzip only: a "deflate" answer (zlib-wrapped) breaks .NET's DeflateStream
         using (var rs = (HttpWebResponse)rq.GetResponse())
         using (var sr = new StreamReader(rs.GetResponseStream(), Encoding.UTF8)) return sr.ReadToEnd();
     }

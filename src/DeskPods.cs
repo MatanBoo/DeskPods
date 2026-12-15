@@ -1668,6 +1668,8 @@ class FolderWindow : Window
         list.Add(Ipc.CreatorItem(() => Quit()));
         list.Add(MItem.Separator());
         if (!string.IsNullOrEmpty(Cfg.dir) && Directory.Exists(Cfg.dir))
+            list.Add(new MItem(L.T("נעל את התיקייה"), LockedVault.LockGlyph, () => { busy++; bool lk = false; try { lk = LockedUi.LockExisting(this, Cfg); } catch (Exception ex) { Crash.Log("lock existing", ex); } busy--; if (lk) Quit(); }));   // v0.11.2
+        if (!string.IsNullOrEmpty(Cfg.dir) && Directory.Exists(Cfg.dir))
             list.Add(new MItem(L.T("הפוך לתיקיית Windows רגילה"), "\uE8B7", () => ToWindowsFolder()));
         list.Add(new MItem(L.T("מחק תיקייה"), "\uE74D", () => DeleteFolder()) { Danger = true });
         OpenMenu(list);
@@ -2084,8 +2086,13 @@ class FolderWindow : Window
 // ---------------------------------------------------------------- toast (non-host drops onto the .lnk)
 class ToastWindow : Window
 {
-    public ToastWindow(string text)
+    public static int ShutdownRequests;   // selftest
+    public static bool TestOffscreen;
+    readonly bool hostedToast;
+    public ToastWindow(string text) : this(text, false) { }
+    public ToastWindow(string text, bool hosted)
     {
+        hostedToast = hosted;
         WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false; Topmost = true;
         ResizeMode = ResizeMode.NoResize; ShowActivated = false; SizeToContent = SizeToContent.WidthAndHeight; FlowDirection = L.Flow;
         var acc = Gfx.Parse(Store.LoadSettings().accent);
@@ -2107,6 +2114,7 @@ class ToastWindow : Window
         {
             var wa = SystemParameters.WorkArea;
             Left = wa.Left + (wa.Width - ActualWidth) / 2; Top = wa.Bottom - ActualHeight - 30;
+            if (TestOffscreen) Left = -20000;
             var sp2 = new ElasticEase { Oscillations = 1, Springiness = 4, EasingMode = EasingMode.EaseOut };
             sc.BeginAnimation(ScaleTransform.ScaleXProperty, Motion.P(new DoubleAnimation(0.6, 1, TimeSpan.FromMilliseconds(450)) { EasingFunction = sp2 }));
             sc.BeginAnimation(ScaleTransform.ScaleYProperty, Motion.P(new DoubleAnimation(0.6, 1, TimeSpan.FromMilliseconds(450)) { EasingFunction = sp2 }));
@@ -2115,7 +2123,7 @@ class ToastWindow : Window
             t.Tick += (a, b) =>
             {
                 t.Stop();
-                var f = Motion.P(new DoubleAnimation(0, TimeSpan.FromMilliseconds(260))); f.Completed += (x, y) => Application.Current.Shutdown();
+                var f = Motion.P(new DoubleAnimation(0, TimeSpan.FromMilliseconds(260))); f.Completed += (x, y) => { if (hostedToast) { try { Close(); } catch { } return; } ShutdownRequests++; Application.Current.Shutdown(); };
                 BeginAnimation(OpacityProperty, f);
             };
             t.Start();
@@ -2727,6 +2735,8 @@ class HostApp
             list.Add(new MItem(L.T("פתח בסייר הקבצים"), "\uE838", () => { try { Process.Start("explorer.exe", "\"" + f.dir + "\""); } catch { } }));
         list.Add(Ipc.CreatorItem(null));
         list.Add(MItem.Separator());
+        if (!string.IsNullOrEmpty(f.dir) && Directory.Exists(f.dir))
+            list.Add(new MItem(L.T("נעל את התיקייה"), LockedVault.LockGlyph, () => { bool lk = false; try { lk = LockedUi.LockExisting(null, f); } catch (Exception ex) { Crash.Log("lock existing", ex); } if (lk) Reload(); }));   // v0.11.2
         list.Add(new MItem(L.T("מחק תיקייה"), "\uE74D", () => DeleteFolder(w)) { Danger = true });
         MenuWindow.Open(list, null);
     }
@@ -3477,7 +3487,21 @@ partial class ManagerWindow : Window
         var del = UI.Btn(rd, L.T("מחק תיקייה"), Color.FromArgb(0x30, 0xFF, 0x45, 0x3A), Color.FromRgb(0xFF, 0x7A, 0x70)); del.Click += (s, e) => DeleteCur();
         statusTxt = UI.Lbl("", 13.5, false, 0.7); statusTxt.VerticalAlignment = VerticalAlignment.Center; statusTxt.Margin = new Thickness(18, 0, 18, 0);
         var save = UI.Btn(rd, L.T("שמור"), Accent, Colors.White); save.Padding = new Thickness(40, 11, 40, 11); save.FontWeight = FontWeights.SemiBold; save.Click += (s, e) => Save();
-        foot.Children.Add(del); Grid.SetColumn(statusTxt, 1); foot.Children.Add(statusTxt); Grid.SetColumn(save, 2); foot.Children.Add(save);
+        FrameworkElement delEl = del;
+        if (!cur.locked && !GamesHost.IsGames(cur) && !string.IsNullOrEmpty(cur.dir) && Directory.Exists(cur.dir))
+        {   // v0.11.2: lock this folder (its files are encrypted into a vault)
+            var lkb = UI.Btn(rd, L.T("נעל את התיקייה"), Color.FromArgb(0x2E, 255, 255, 255), Colors.White); lkb.Margin = new Thickness(8, 0, 0, 0); lkb.Tag = "lock-existing";
+            string lid2 = cur.id; var lf = cur;
+            lkb.Click += (s, e) =>
+            {
+                if (!LockedUi.LockExisting(this, lf)) return;
+                var fresh = Store.Load(lid2); int ix = folders.FindIndex(x => x.id == lid2);
+                if (fresh != null && ix >= 0) { folders[ix] = fresh; cur = fresh; }
+                HostApp.NotifyFolderChanged(lid2); BuildSide(); BuildMain();
+            };
+            var dp = new StackPanel { Orientation = Orientation.Horizontal }; dp.Children.Add(del); dp.Children.Add(lkb); delEl = dp;
+        }
+        foot.Children.Add(delEl); Grid.SetColumn(statusTxt, 1); foot.Children.Add(statusTxt); Grid.SetColumn(save, 2); foot.Children.Add(save);
         Grid.SetRow(foot, 4); g.Children.Add(foot);
 
         // v0.9.5 scroll fix: the appearance card (24 symbols + custom color picker) made the fixed rows taller than the window,
@@ -4701,7 +4725,7 @@ static class Program
             var quit = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\DeskPodsHostQuit");
             ThreadPool.RegisterWaitForSingleObject(quit, (o, to) => app.Dispatcher.BeginInvoke(new Action(() => app.Shutdown())), null, -1, true);
             host.Start();
-            try { LockedDesk.MigrateAll(); LockedDesk.Watch(app.Dispatcher); } catch (Exception ex) { Crash.Log("locked desk", ex); }   // v0.11.1
+            try { LockedDesk.MigrateAll(); LockedDesk.Watch(app.Dispatcher); app.Exit += (s0, e0) => LockedDesk.StopWatch(); } catch (Exception ex) { Crash.Log("locked desk", ex); }   // v0.11.1
             LockedVault.Install(app.Dispatcher);   // v0.11: idle timeout + Windows lock
             LockedVault.AutoLock += lid => { try { var hp = HostApp.Current; if (hp != null && hp.HasPopup(lid)) { var pw = hp.EnsurePopup(lid); if (pw != null && pw.IsOpen) pw.Quit(); } } catch { } };
             app.Exit += (s0, e0) => LockedVault.Shutdown();
