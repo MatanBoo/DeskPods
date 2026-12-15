@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Diagnostics;
@@ -1351,6 +1351,7 @@ class DeskHost
         list.Add(new MItem(L.T("רענן"), "\uE72C", () => RefreshAll()));
         list.Add(new MItem(L.T("תיקיית אפליקציות חדשה"), "\uE8F4", () => NewFolderAt(new Point(cp.x, cp.y))));
         list.Add(new MItem(L.T("תיקיית Windows חדשה"), "\uE8B7", () => NewWinFolderAt(new Point(cp.x, cp.y), true)));
+        list.Add(new MItem(L.T("תיקייה נעולה חדשה"), LockedVault.LockGlyph, () => NewLockedAt(new Point(cp.x, cp.y))));
         list.Add(new MItem(L.T("הגדרות תצוגה"), "\uE7F4", () => { try { Process.Start(new ProcessStartInfo("ms-settings:display") { UseShellExecute = true }); } catch { } }));
         list.Add(new MItem(L.T("התאמה אישית"), "\uE771", () => { try { Process.Start(new ProcessStartInfo("ms-settings:personalization") { UseShellExecute = true }); } catch { } }));
         list.Add(MItem.Separator());
@@ -1385,6 +1386,17 @@ class DeskHost
             Host.Open(c.id, true);
         }
         catch (Exception ex) { Dlg.Info(null, L.T("תיקייה חדשה"), ex.Message); }
+    }
+    void NewLockedAt(Point where)
+    {
+        try
+        {
+            var c = LockedUi.Create(null, true, where.X - Metrics.M.CellW / 2, where.Y - Metrics.M.CellH / 2);
+            if (c == null) return;
+            Host.ReloadNow(); Reflow(false);
+            Host.Open(c.id);
+        }
+        catch (Exception ex) { Dlg.Info(null, L.T("תיקייה נעולה חדשה"), ex.Message); }
     }
     // a regular Windows (file-system) folder in the user's Desktop, placed where the menu was opened, then named right away
     public static string UniqueDesktopFolder()

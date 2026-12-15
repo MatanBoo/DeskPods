@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -1288,6 +1288,7 @@ static class SelfTest
             try
             {   // ---- Games folder (opt-in): parsers on fixtures, fallback tracker, no-launcher behaviour, on / off / on lifecycle, integration guards, details window
                 GamesSelfTest.Run(chk, tmp);
+                LockedSelfTest.Run(chk, tmp);
                 var gc = GamesHost.BuildCfg(new List<GameInfo> { new GameInfo { Key = "steam:1", Launcher = "Steam", Id = "1", Name = "Alpha" } });
                 chk("games folder: a virtual folder (no Desktop directory, no shortcut) with a translated name and game launch entries", GamesHost.IsGames(gc) && string.IsNullOrEmpty(gc.dir) && gc.name == L.T("משחקים") && gc.apps.Count == 1 && GamesHost.IsGamePath(gc.apps[0].path) && GamesHost.KeyOf(gc.apps[0].path) == "steam:1");
                 string gfile = System.IO.Path.Combine(tmp, "g_drop.txt"); File.WriteAllText(gfile, "x");

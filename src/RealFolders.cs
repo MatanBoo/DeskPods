@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -268,6 +268,7 @@ static class RealFolders
     public static bool Normalize(FolderCfg f, bool migrating)
     {
         if (f.apps == null) f.apps = new List<AppCfg>();
+        if (f.locked) return false;
         EnsureDir(f);
         bool changed = false;
         foreach (var a in f.apps.ToList())
@@ -335,6 +336,7 @@ static class RealFolders
         var all = Store.LoadAll(); var ids = new HashSet<string>(all.Select(c => c.id));
         foreach (var c in all)
         {
+            if (c.locked) continue;   // v0.11: a locked folder has no Desktop directory (its files are in the encrypted vault)
             try
             {
                 if (string.IsNullOrEmpty(c.dir))

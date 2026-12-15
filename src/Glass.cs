@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -427,10 +427,11 @@ class MenuWindow : Window
 class DialogWindow : Window
 {
     public int Result = -1; public string Text; TextBox input;
+    public Func<int, bool> Validate; public IInputElement FocusOnLoad;   // v0.11: keep the dialog open when Validate says no; focus a custom field
     const double PW = 400, R = 24, SHD = 32;
     bool closing; readonly int primary; readonly Border panelHost; readonly ScaleTransform ps = new ScaleTransform(1, 1);
 
-    public DialogWindow(Window owner, string title, string msg, string[] btns, int primary, int danger, string inputInit = null)
+    public DialogWindow(Window owner, string title, string msg, string[] btns, int primary, int danger, string inputInit = null, FrameworkElement extra = null)
     {
         this.primary = primary;
         WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false;
@@ -452,6 +453,7 @@ class DialogWindow : Window
             input.PreviewKeyDown += (s, e) => { if (e.Key == Key.Enter) { e.Handled = true; Finish(0); } };
             inner.Children.Add(input);
         }
+        if (extra != null) inner.Children.Add(extra);
         var grid = new Grid();
         for (int i = 0; i < btns.Length; i++) grid.ColumnDefinitions.Add(new ColumnDefinition());
         for (int i = 0; i < btns.Length; i++)
@@ -501,14 +503,16 @@ class DialogWindow : Window
         };
         Loaded += (s, e) =>
         {
-            try { if (!Glass.Offscreen) { Activate(); Focus(); } if (input != null) { input.Focus(); input.SelectAll(); } } catch { }
+            try { if (!Glass.Offscreen) { Activate(); Focus(); } if (FocusOnLoad != null) { FocusOnLoad.Focus(); Keyboard.Focus(FocusOnLoad); } else if (input != null) { input.Focus(); input.SelectAll(); } } catch { }
             Glass.From(ps, ScaleTransform.ScaleXProperty, 0.88, 1, 400, Glass.Spring()); Glass.From(ps, ScaleTransform.ScaleYProperty, 0.88, 1, 400, Glass.Spring());
             panelHost.BeginAnimation(OpacityProperty, Motion.P(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(130))));
         };
     }
     void Finish(int r)
     {
-        if (closing) return; closing = true; Result = r; if (input != null) Text = input.Text;
+        if (closing) return;
+        if (r >= 0 && Validate != null) { bool ok; try { ok = Validate(r); } catch { ok = false; } if (!ok) return; }
+        closing = true; Result = r; if (input != null) Text = input.Text;
         var a = Motion.P(new DoubleAnimation(0, TimeSpan.FromMilliseconds(90))); a.Completed += (s, e) => { try { Close(); } catch { } };
         BeginAnimation(OpacityProperty, a);
     }

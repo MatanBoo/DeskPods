@@ -55,13 +55,15 @@ static class FolderSort
     public static void ByName(FolderCfg c)
     {
         if (c == null || c.apps == null) return;
-        c.apps = c.apps.Select((a, i) => new { a, i }).OrderBy(x => FolderSearch.NameOf(x.a), StringComparer.CurrentCultureIgnoreCase).ThenBy(x => x.i).Select(x => x.a).ToList();
+        Set(c, c.apps.Select((a, i) => new { a, i }).OrderBy(x => FolderSearch.NameOf(x.a), StringComparer.CurrentCultureIgnoreCase).ThenBy(x => x.i).Select(x => x.a).ToList());
     }
     public static void ByMostUsed(FolderCfg c)
     {
         if (c == null || c.apps == null) return;
-        c.apps = c.apps.Select((a, i) => new { a, i }).OrderByDescending(x => x.a == null ? 0 : x.a.uses).ThenBy(x => FolderSearch.NameOf(x.a), StringComparer.CurrentCultureIgnoreCase).ThenBy(x => x.i).Select(x => x.a).ToList();
+        Set(c, c.apps.Select((a, i) => new { a, i }).OrderByDescending(x => x.a == null ? 0 : x.a.uses).ThenBy(x => FolderSearch.NameOf(x.a), StringComparer.CurrentCultureIgnoreCase).ThenBy(x => x.i).Select(x => x.a).ToList());
     }
+    // a locked folder's list is the vault session's own list: sorted in place so it stays the same object
+    static void Set(FolderCfg c, List<AppCfg> sorted) { if (c.locked) { c.apps.Clear(); c.apps.AddRange(sorted); } else c.apps = sorted; }
     // an app was launched from a DeskPods folder: count it and persist the folder json (best effort, never throws)
     public static void CountLaunch(FolderCfg c, AppCfg a) { CountLaunch(c, a, true); }
     public static void CountLaunch(FolderCfg c, AppCfg a, bool save)
@@ -104,7 +106,7 @@ static class FolderLook
         foreach (var ch in h) if (!Uri.IsHexDigit(ch)) return "";
         return "#" + h.ToUpperInvariant();
     }
-    public static string NormBadge(string s) { return (s != null && Array.IndexOf(Badges, s) >= 0) ? s : ""; }
+    public static string NormBadge(string s) { return (s != null && (Array.IndexOf(Badges, s) >= 0 || s == LockedVault.LockGlyph)) ? s : ""; }
     public static bool HasTint(FolderCfg c) { return c != null && NormTint(c.tint).Length > 0; }
     public static bool HasBadge(FolderCfg c) { return c != null && NormBadge(c.badge).Length > 0; }
     public static Color TintOr(FolderCfg c, Color fallback) { return HasTint(c) ? Gfx.Parse(NormTint(c.tint)) : fallback; }
@@ -113,7 +115,7 @@ static class FolderLook
         t = Math.Max(0, Math.Min(1, t));
         return Color.FromArgb(a.A, (byte)Math.Round(a.R + (b.R - a.R) * t), (byte)Math.Round(a.G + (b.G - a.G) * t), (byte)Math.Round(a.B + (b.B - a.B) * t));
     }
-    public static List<BitmapSource> Icons(FolderCfg c) { return c == null || c.apps == null ? new List<BitmapSource>() : c.apps.Take(9).Select(a => IconCache.ForApp(a)).ToList(); }
+    public static List<BitmapSource> Icons(FolderCfg c) { return c == null || c.apps == null || c.locked ? new List<BitmapSource>() : c.apps.Take(9).Select(a => IconCache.ForApp(a)).ToList(); }
     public static BitmapSource Render(int s, FolderCfg c, string accent) { return Render(s, Icons(c), c, accent); }
     public static BitmapSource Render(int s, List<BitmapSource> icons, FolderCfg c, string accent)
     {
