@@ -4,11 +4,25 @@
   "id": "matanboo.crypto-trending",
   "name": {
     "en": "Crypto + trending",
-    "he": "קריפטו ומה חם"
+    "he": "קריפטו ומה חם",
+    "ru": "Крипто и тренды",
+    "ar": "العملات المشفرة والرائج",
+    "es": "Cripto y tendencias",
+    "fr": "Crypto et tendances",
+    "de": "Krypto und Trends",
+    "pt": "Cripto e tendências",
+    "zh": "加密货币与热门"
   },
   "description": {
     "en": "Bitcoin and Ethereum prices and the coins trending on CoinGecko.",
-    "he": "מחירי ביטקוין ואת'ריום, והמטבעות החמים ב-CoinGecko."
+    "he": "מחירי ביטקוין ואת'ריום, והמטבעות החמים ב-CoinGecko.",
+    "ru": "Цены биткоина и эфира и монеты в тренде на CoinGecko.",
+    "ar": "أسعار بيتكوين وإيثريوم والعملات الرائجة على CoinGecko.",
+    "es": "Precios de Bitcoin y Ethereum y las monedas en tendencia en CoinGecko.",
+    "fr": "Prix du Bitcoin et de l'Ethereum et les cryptos tendance sur CoinGecko.",
+    "de": "Bitcoin- und Ethereum-Kurse und die angesagten Coins auf CoinGecko.",
+    "pt": "Preços de Bitcoin e Ethereum e as moedas em alta no CoinGecko.",
+    "zh": "比特币和以太坊价格，以及 CoinGecko 上的热门币种。"
   },
   "author": "MatanBoo",
   "author_github": "MatanBoo",
@@ -20,10 +34,20 @@
     {
       "type": "image",
       "url": "screenshot.png",
-      "caption": "The widget on the desktop (dark style)"
+      "caption": "The widget on the desktop (dark style)",
+      "caption_i18n": {
+        "he": "הווידג'ט על שולחן העבודה (סגנון כהה)",
+        "ru": "Виджет на рабочем столе (тёмный стиль)",
+        "ar": "الأداة على سطح المكتب (النمط الداكن)",
+        "es": "El widget en el escritorio (estilo oscuro)",
+        "fr": "Le widget sur le bureau (style sombre)",
+        "de": "Das Widget auf dem Desktop (dunkler Stil)",
+        "pt": "O widget na área de trabalho (estilo escuro)",
+        "zh": "桌面上的小组件（深色样式）"
+      }
     }
   ],
-  "version": "1.0.0",
+  "version": "1.1.0",
   "width": 230,
   "network": [
     "api.coingecko.com"
@@ -76,11 +100,31 @@
   "layout": [
     {
       "type": "title",
-      "text": "Crypto"
+      "text": "Crypto",
+      "text_i18n": {
+        "he": "קריפטו",
+        "ru": "Крипто",
+        "ar": "العملات المشفرة",
+        "es": "Cripto",
+        "fr": "Crypto",
+        "de": "Krypto",
+        "pt": "Cripto",
+        "zh": "加密货币"
+      }
     },
     {
       "type": "caption",
-      "text": "Bitcoin (USD)"
+      "text": "Bitcoin (USD)",
+      "text_i18n": {
+        "he": "ביטקוין (USD)",
+        "ru": "Биткоин (USD)",
+        "ar": "بيتكوين (USD)",
+        "es": "Bitcoin (USD)",
+        "fr": "Bitcoin (USD)",
+        "de": "Bitcoin (USD)",
+        "pt": "Bitcoin (USD)",
+        "zh": "比特币 (USD)"
+      }
     },
     {
       "type": "big",
@@ -88,14 +132,34 @@
     },
     {
       "type": "caption",
-      "text": "Ethereum ${price.ethereum.usd|int}"
+      "text": "Ethereum ${price.ethereum.usd|int}",
+      "text_i18n": {
+        "he": "את'ריום ${price.ethereum.usd|int}",
+        "ru": "Эфириум ${price.ethereum.usd|int}",
+        "ar": "إيثريوم ${price.ethereum.usd|int}",
+        "es": "Ethereum ${price.ethereum.usd|int}",
+        "fr": "Ethereum ${price.ethereum.usd|int}",
+        "de": "Ethereum ${price.ethereum.usd|int}",
+        "pt": "Ethereum ${price.ethereum.usd|int}",
+        "zh": "以太坊 ${price.ethereum.usd|int}"
+      }
     },
     {
       "type": "divider"
     },
     {
       "type": "text",
-      "text": "Trending"
+      "text": "Trending",
+      "text_i18n": {
+        "he": "חם עכשיו",
+        "ru": "В тренде",
+        "ar": "الرائج",
+        "es": "Tendencias",
+        "fr": "Tendances",
+        "de": "Im Trend",
+        "pt": "Em alta",
+        "zh": "热门"
+      }
     },
     {
       "type": "list",

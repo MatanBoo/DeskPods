@@ -25,6 +25,36 @@ class CwEl
 {
     public string Type = "", Text = "", Sub = "", Label = "", Items = "", Value = "", Max = "", Url = "", Format = "", Tz = "", To = "";
     public int Limit = 5, Height = 0;
+    // v0.13.4 translations of text / sub / label: "text_i18n": { "he": "...", "es": "..." } (or "text" itself as such a map); English / the plain text is the fallback
+    public Dictionary<string, Dictionary<string, string>> Tr = new Dictionary<string, Dictionary<string, string>>();
+    public string Here(string field, string plain) { Dictionary<string, string> m; return Tr.TryGetValue(field, out m) ? CwI18n.Pick(m, plain) : plain; }
+}
+static class CwI18n
+{
+    static readonly Regex PhRx = new Regex(@"\{[^{}]*\}");
+    public static string Pick(Dictionary<string, string> m, string plain)
+    {
+        string v, lc = "en"; try { lc = L.Code; } catch { }
+        if (m != null && lc != null && m.TryGetValue(lc, out v) && v.Trim() != "") return v;
+        if (!string.IsNullOrEmpty(plain)) return plain;
+        if (m != null && m.TryGetValue("en", out v)) return v;
+        return m == null ? "" : (m.Values.FirstOrDefault() ?? "");
+    }
+    // a language map: only the 9 app languages, short texts, and the same {placeholders} as the English text
+    public static Dictionary<string, string> Map(object v, string plain, int max, string what, List<string> err)
+    {
+        var r = new Dictionary<string, string>(); var d = v as Dictionary<string, object>;
+        if (d == null) { err.Add(what + " translations must be an object of language: text"); return r; }
+        var ph = new HashSet<string>(PhRx.Matches(plain ?? "").Cast<Match>().Select(x => x.Value));
+        foreach (var kv in d)
+        {
+            if (Array.IndexOf(L.Codes, kv.Key) < 0) { err.Add(what + ": unknown language " + kv.Key); continue; }
+            var s = kv.Value as string; if (s == null || s.Trim() == "" || s.Length > max) { err.Add(what + "." + kv.Key + " must be a short text"); continue; }
+            if (!string.IsNullOrEmpty(plain) && !new HashSet<string>(PhRx.Matches(s).Cast<Match>().Select(x => x.Value)).SetEquals(ph)) { err.Add(what + "." + kv.Key + " must use the same {placeholders} as the English text"); continue; }
+            r[kv.Key] = s;
+        }
+        return r;
+    }
 }
 class CwSource { public string Name = "", Url = ""; public int Refresh = 900; }
 class CwPackage
@@ -122,10 +152,12 @@ class CwPackage
                 {
                     var mo = mx as Dictionary<string, object>; if (mo == null) { err.Add("media item is not an object"); continue; }
                     var m = new CwMedia { Type = Str(mo, "type") ?? "", Url = Str(mo, "url") ?? "", Poster = Str(mo, "poster") ?? "", Caption = Str(mo, "caption") ?? "" };
+                    object cm; if (mo.TryGetValue("caption", out cm) && cm is Dictionary<string, object>) { m.Captions = CwI18n.Map(cm, null, 120, "media caption", err); m.Caption = CwI18n.Pick(new Dictionary<string, string>(), m.Captions.ContainsKey("en") ? m.Captions["en"] : m.Captions.Values.FirstOrDefault() ?? ""); }
+                    if (mo.TryGetValue("caption_i18n", out cm)) foreach (var kv in CwI18n.Map(cm, m.Caption, 120, "media caption_i18n", err)) m.Captions[kv.Key] = kv.Value;
                     if (m.Type != "image" && m.Type != "video") err.Add("media type must be image or video");
                     else if (!StoreMedia.RefOk(m.Url, m.Type == "video")) err.Add("media url must be a " + (m.Type == "video" ? ".mp4 / .webm" : "png / jpg / gif / webp") + " file next to widget.json or an https address on GitHub");
                     if (m.Poster != "" && !StoreMedia.RefOk(m.Poster, false)) err.Add("media poster must be an image");
-                    if (m.Caption.Length > 120) err.Add("media caption is longer than 120");
+                    if (m.Caption.Length > 120 || m.Captions.Values.Any(x => x.Length > 120)) err.Add("media caption is longer than 120");
                     p.Media.Add(m);
                 }
             }
@@ -144,9 +176,22 @@ class CwPackage
                 foreach (var k in new[] { "text", "sub", "label", "items", "value", "max", "url", "format", "tz", "to" })
                 {
                     object v; if (!e.TryGetValue(k, out v)) continue;
+                    if ((k == "text" || k == "sub" || k == "label") && v is Dictionary<string, object>)
+                    {   // the text itself given as a language map: English (or the first language) is the plain text
+                        var dm = (Dictionary<string, object>)v; object ev; v = dm.TryGetValue("en", out ev) ? ev : dm.Values.FirstOrDefault();
+                        el.Tr[k] = CwI18n.Map(dm, null, MaxText, el.Type + "." + k, err);
+                    }
                     string sv = v is string ? (string)v : v is int || v is decimal || v is double || v is long ? Convert.ToString(v, CultureInfo.InvariantCulture) : null;
                     if (sv == null || sv.Length > MaxText) { err.Add(el.Type + "." + k + " must be a short text"); continue; }
                     switch (k) { case "text": el.Text = sv; break; case "sub": el.Sub = sv; break; case "label": el.Label = sv; break; case "items": el.Items = sv; break; case "value": el.Value = sv; break; case "max": el.Max = sv; break; case "url": el.Url = sv; break; case "format": el.Format = sv; break; case "tz": el.Tz = sv; break; case "to": el.To = sv; break; }
+                }
+                foreach (var k in new[] { "text", "sub", "label" })
+                {
+                    object tv; if (!e.TryGetValue(k + "_i18n", out tv)) continue;
+                    string plain = k == "text" ? el.Text : k == "sub" ? el.Sub : el.Label;
+                    var mm = CwI18n.Map(tv, plain, MaxText, el.Type + "." + k + "_i18n", err); Dictionary<string, string> old;
+                    if (el.Tr.TryGetValue(k, out old)) foreach (var kv in old) if (!mm.ContainsKey(kv.Key)) mm[kv.Key] = kv.Value;
+                    el.Tr[k] = mm;
                 }
                 object lim; if (e.TryGetValue("limit", out lim) && lim is int) el.Limit = Math.Max(1, Math.Min(10, (int)lim));
                 object hv; if (e.TryGetValue("height", out hv) && hv is int) el.Height = Math.Max(0, Math.Min(el.Type == "image" ? 200 : 40, (int)hv));
@@ -191,10 +236,10 @@ static class CwTemplate
         if (v is bool) return (bool)v ? "\u2713" : "\u2715";
         if (v is string && (fmt == null || fmt == "upper" || fmt == "lower")) { var s = (string)v; return fmt == "upper" ? s.ToUpperInvariant() : fmt == "lower" ? s.ToLowerInvariant() : s; }
         double d = Num(v); if (double.IsNaN(d)) return Convert.ToString(v, CultureInfo.InvariantCulture);
-        if (fmt == "int") return Math.Round(d, MidpointRounding.AwayFromZero).ToString("#,0", CultureInfo.CurrentCulture);
-        if (fmt == "pct") return d.ToString("0.##", CultureInfo.CurrentCulture) + "%";
-        if (fmt != null && fmt.StartsWith("n")) return d.ToString("N" + fmt.Substring(1), CultureInfo.CurrentCulture);
-        return d.ToString("#,0.##", CultureInfo.CurrentCulture);
+        if (fmt == "int") return Math.Round(d, MidpointRounding.AwayFromZero).ToString("#,0", WCulture.Get());
+        if (fmt == "pct") return d.ToString("0.##", WCulture.Get()) + "%";
+        if (fmt != null && fmt.StartsWith("n")) return d.ToString("N" + fmt.Substring(1), WCulture.Get());
+        return d.ToString("#,0.##", WCulture.Get());
     }
     public static string Fill(string t, object scope, object root)
     {
@@ -275,6 +320,9 @@ class CwEntry
 {
     public string Id = "", Name = "", Desc = "", Author = "", Version = "", Package = "", Sha = ""; public List<string> Network = new List<string>();
     public CwPackage Pkg; public byte[] Bytes; public string Problem = "", Loc = "", Catalog = "";
+    public Dictionary<string, string> Names = new Dictionary<string, string>(), Descs = new Dictionary<string, string>();   // v0.13.4 translations from the catalog
+    public string NameHere() { return CwI18n.Pick(Names, Name); }
+    public string DescHere() { return CwI18n.Pick(Descs, Desc); }
     public string Repo = ""; public bool Recommended, ByDeveloper, Verified;   // v0.13.1 GitHub repo (for stars) + curation badges (trusted only from the official catalog)
 }
 // the community catalog: index.json at a configurable address (https, or a local file / folder for testing)
@@ -312,6 +360,10 @@ static class CwCatalog
                 var en = new CwEntry { Id = s("id"), Name = s("name"), Desc = s("description"), Author = s("author"), Version = s("version"), Package = s("package"), Sha = s("sha256").ToLowerInvariant() };
                 object nv; if (e.TryGetValue("network", out nv) && nv is object[]) en.Network = ((object[])nv).OfType<string>().ToList();
                 en.Repo = StarCache.RepoOk(s("repo")) ? s("repo") : "";
+                // v0.13.4 translated store name / description: "name_i18n" / "description_i18n" (older apps read only the English "name" / "description")
+                var ie = new List<string>(); object iv;
+                if (e.TryGetValue("name_i18n", out iv)) en.Names = CwI18n.Map(iv, en.Name, 40, "name_i18n", ie);
+                if (e.TryGetValue("description_i18n", out iv)) en.Descs = CwI18n.Map(iv, en.Desc, 300, "description_i18n", ie);
                 Func<string, bool> bo = k => { object v; return e.TryGetValue(k, out v) && v is bool && (bool)v; };
                 en.Recommended = bo("recommended"); en.ByDeveloper = bo("by_developer"); en.Verified = bo("verified");
                 if (!CwPackage.IdRx.IsMatch(en.Id) || r.Any(y => y.Id == en.Id)) continue;
@@ -399,10 +451,10 @@ static class CwRender
             {
                 switch (el.Type)
                 {
-                    case "title": root.Children.Add(Wrap(T(CwTemplate.Fill(el.Text, rootScope, rootScope), 15, true, 1), 2)); break;
-                    case "text": root.Children.Add(Wrap(T(CwTemplate.Fill(el.Text, rootScope, rootScope), 13, false, 0.9), 2)); break;
-                    case "caption": root.Children.Add(Wrap(T(CwTemplate.Fill(el.Text, rootScope, rootScope), 11.5, false, 0.6), 2)); break;
-                    case "big": root.Children.Add(Wrap(T(CwTemplate.Fill(el.Text, rootScope, rootScope), 28, true, 1), 0)); break;
+                    case "title": root.Children.Add(Wrap(T(CwTemplate.Fill(el.Here("text", el.Text), rootScope, rootScope), 15, true, 1), 2)); break;
+                    case "text": root.Children.Add(Wrap(T(CwTemplate.Fill(el.Here("text", el.Text), rootScope, rootScope), 13, false, 0.9), 2)); break;
+                    case "caption": root.Children.Add(Wrap(T(CwTemplate.Fill(el.Here("text", el.Text), rootScope, rootScope), 11.5, false, 0.6), 2)); break;
+                    case "big": root.Children.Add(Wrap(T(CwTemplate.Fill(el.Here("text", el.Text), rootScope, rootScope), 28, true, 1), 0)); break;
                     case "divider": root.Children.Add(new Border { Height = 1, Background = Fg(0.15), Margin = new Thickness(0, 6, 0, 6) }); break;
                     case "spacer": root.Children.Add(new Border { Height = el.Height > 0 ? el.Height : 8 }); break;
                     case "bar":
@@ -410,7 +462,7 @@ static class CwRender
                             double v = CwTemplate.Num(CwTemplate.Value(el.Value, rootScope, rootScope)), mx = el.Max == "" ? 100 : CwTemplate.Num(CwTemplate.Value(el.Max, rootScope, rootScope));
                             double f = double.IsNaN(v) || double.IsNaN(mx) || mx <= 0 ? 0 : Math.Max(0, Math.Min(1, v / mx));
                             var sp = new StackPanel { Margin = new Thickness(0, 4, 0, 6) };
-                            var lbl = T(CwTemplate.Fill(el.Label, rootScope, rootScope), 12.5, true, 0.85); sp.Children.Add(lbl);
+                            var lbl = T(CwTemplate.Fill(el.Here("label", el.Label), rootScope, rootScope), 12.5, true, 0.85); sp.Children.Add(lbl);
                             var g = new Grid { Margin = new Thickness(0, 4, 0, 0) };
                             g.Children.Add(new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = Fg(0.15) });
                             g.Children.Add(new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(accent), HorizontalAlignment = HorizontalAlignment.Left, Width = p.Width * f });
@@ -424,8 +476,8 @@ static class CwRender
                             foreach (var it in seq.Take(el.Limit))
                             {
                                 var row = new StackPanel { Margin = new Thickness(0, 3, 0, 3) };
-                                var a = T(CwTemplate.Fill(el.Text, it, rootScope), 13, false, 1); a.TextTrimming = TextTrimming.CharacterEllipsis; row.Children.Add(a);
-                                if (el.Sub != "") { var b = T(CwTemplate.Fill(el.Sub, it, rootScope), 11, false, 0.55); b.TextTrimming = TextTrimming.CharacterEllipsis; row.Children.Add(b); }
+                                var a = T(CwTemplate.Fill(el.Here("text", el.Text), it, rootScope), 13, false, 1); a.TextTrimming = TextTrimming.CharacterEllipsis; row.Children.Add(a);
+                                if (el.Sub != "") { var b = T(CwTemplate.Fill(el.Here("sub", el.Sub), it, rootScope), 11, false, 0.55); b.TextTrimming = TextTrimming.CharacterEllipsis; row.Children.Add(b); }
                                 root.Children.Add(row); i++;
                             }
                             break;
@@ -438,17 +490,17 @@ static class CwRender
                         }
                     case "clock":
                         {
-                            var lbl = el.Label == "" ? null : T(CwTemplate.Fill(el.Label, rootScope, rootScope), 11.5, false, 0.6);
+                            var lbl = el.Label == "" ? null : T(CwTemplate.Fill(el.Here("label", el.Label), rootScope, rootScope), 11.5, false, 0.6);
                             var tb = T("", 22, true, 1); TimeZoneInfo tz = null; try { if (el.Tz != "") tz = TimeZoneInfo.FindSystemTimeZoneById(el.Tz); } catch { }
                             string fmt = el.Format == "" ? "HH:mm" : el.Format;
-                            Action up = () => { var n = tz == null ? DateTime.Now : TimeZoneInfo.ConvertTime(DateTime.Now, tz); try { tb.Text = n.ToString(fmt, CultureInfo.CurrentCulture); } catch { tb.Text = n.ToString("HH:mm"); } };
+                            Action up = () => { var n = tz == null ? DateTime.Now : TimeZoneInfo.ConvertTime(DateTime.Now, tz); try { tb.Text = n.ToString(fmt, WCulture.Get()); } catch { tb.Text = n.ToString("HH:mm"); } };
                             up(); if (tickers != null) tickers.Add(up);
                             var sp = new StackPanel { Margin = new Thickness(0, 2, 0, 6) }; if (lbl != null) sp.Children.Add(lbl); sp.Children.Add(tb); root.Children.Add(sp); break;
                         }
                     case "countdown":
                         {
                             DateTime to; DateTime.TryParse(el.To, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out to); if (to.Kind == DateTimeKind.Utc) to = to.ToLocalTime();
-                            var lbl = el.Label == "" ? null : T(CwTemplate.Fill(el.Label, rootScope, rootScope), 11.5, false, 0.6);
+                            var lbl = el.Label == "" ? null : T(CwTemplate.Fill(el.Here("label", el.Label), rootScope, rootScope), 11.5, false, 0.6);
                             var tb = T("", 22, true, 1);
                             Action up = () => { var d = to - DateTime.Now; if (d < TimeSpan.Zero) d = TimeSpan.Zero; tb.Text = string.Format(L.T("{0} ימים {1:00}:{2:00}:{3:00}"), (int)d.TotalDays, d.Hours, d.Minutes, d.Seconds); };
                             up(); if (tickers != null) tickers.Add(up);
@@ -503,7 +555,7 @@ class CommunityWidget : DeskCard
 
 // v0.13 store details: creator (GitHub), dates, logo, screenshots / videos. Media come only from the catalog's own place or GitHub,
 // are size-limited, checked to really be images, and cached in %LOCALAPPDATA%\DeskPods\cache\store.
-class CwMedia { public string Type = "image", Url = "", Poster = "", Caption = ""; }
+class CwMedia { public string Type = "image", Url = "", Poster = "", Caption = ""; public Dictionary<string, string> Captions = new Dictionary<string, string>(); public string Here() { return CwI18n.Pick(Captions, Caption); } }
 static class StoreMedia
 {
     public const int MaxImage = 2 * 1048576, MaxCache = 50 * 1048576, MaxMedia = 8;
@@ -741,7 +793,7 @@ static class StoreTest
                 string srcDir = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(cat));
                 foreach (var f in Directory.GetFiles(srcDir, "*.json", SearchOption.AllDirectories)) { var rel = f.Substring(srcDir.Length + 1); var dst = System.IO.Path.Combine(tdir, rel); Directory.CreateDirectory(System.IO.Path.GetDirectoryName(dst)); File.Copy(f, dst); }
                 var victim = Directory.GetFiles(System.IO.Path.Combine(tdir, "widgets"), "widget.json", SearchOption.AllDirectories).First();
-                File.WriteAllText(victim, File.ReadAllText(victim).Replace("\"1.0.0\"", "\"1.0.1\""));
+                File.WriteAllText(victim, File.ReadAllText(victim) + " ");   // any change at all breaks the checksum
                 var tl = CwCatalog.Load(System.IO.Path.Combine(tdir, "index.json"), out err);
                 chk("a changed package is refused (checksum)", tl.Count(x => x.Pkg == null && x.Problem.Contains("checksum")) == 1);
                 }

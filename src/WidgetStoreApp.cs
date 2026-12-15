@@ -47,7 +47,7 @@ static class StoreQuery
         foreach (var e in list)
         {
             var p = e.Pkg; string id = e.Id;
-            var it = new StoreItem { Key = "cw:" + id, Name = p != null ? p.Name : e.Name, Desc = p != null ? p.Desc : e.Desc, Author = p != null ? p.Author : e.Author, Github = p != null ? p.AuthorGithub : "", Repo = p != null && p.Repo != "" ? p.Repo : e.Repo,
+            var it = new StoreItem { Key = "cw:" + id, Name = p != null ? p.Name : e.NameHere(), Desc = p != null ? p.Desc : e.DescHere(), Author = p != null ? p.Author : e.Author, Github = p != null ? p.AuthorGithub : "", Repo = p != null && p.Repo != "" ? p.Repo : e.Repo,
                 Glyph = "\uE7B8", Entry = e, Host = StoreMedia.CatalogHost(catalogUrl), Recommended = trust && e.Recommended, ByDeveloper = trust && e.ByDeveloper, Verified = trust && e.Verified,
                 Added = CommunityStore.Installed(id) && c.community.Any(x => x.id == id), Updated = p == null ? DateTime.MinValue : (p.Updated != DateTime.MinValue ? p.Updated : p.Published) };
             it.On = it.Added && c.community.First(x => x.id == id).on;

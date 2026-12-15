@@ -116,6 +116,27 @@
                 },
                 "caption": {
                   "type": "string"
+                },
+                "caption_i18n": {
+                  "type": "object",
+                  "propertyNames": {
+                    "enum": [
+                      "he",
+                      "en",
+                      "ru",
+                      "ar",
+                      "es",
+                      "fr",
+                      "de",
+                      "pt",
+                      "zh"
+                    ]
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  }
                 }
               }
             }
@@ -138,6 +159,50 @@
           "verified": {
             "type": "boolean",
             "description": "Verified and checked by the developer (set only in curation.json)"
+          },
+          "name_i18n": {
+            "type": "object",
+            "propertyNames": {
+              "enum": [
+                "he",
+                "en",
+                "ru",
+                "ar",
+                "es",
+                "fr",
+                "de",
+                "pt",
+                "zh"
+              ]
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "description": "Translations keyed by app language (he, en, ru, ar, es, fr, de, pt, zh); English / the plain text is the fallback"
+          },
+          "description_i18n": {
+            "type": "object",
+            "propertyNames": {
+              "enum": [
+                "he",
+                "en",
+                "ru",
+                "ar",
+                "es",
+                "fr",
+                "de",
+                "pt",
+                "zh"
+              ]
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "description": "Translations keyed by app language (he, en, ru, ar, es, fr, de, pt, zh); English / the plain text is the fallback"
           }
         }
       }

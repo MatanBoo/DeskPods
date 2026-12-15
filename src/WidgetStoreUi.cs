@@ -187,7 +187,7 @@ partial class ManagerWindow
         d.Name = p.Name; d.Desc = p.Desc; d.Author = p.Author; d.Github = p.AuthorGithub; d.Version = p.Version; d.Glyph = "\uE7B8"; d.Network = p.Network;
         d.Published = p.Published; d.Updated = p.Updated; d.Host = StoreMedia.CatalogHost(cat); d.Pkg = loc;
         d.Logo = p.Logo == "" ? "" : StoreMedia.Resolve(loc, p.Logo) ?? "";
-        foreach (var m in p.Media) { var r = StoreMedia.Resolve(loc, m.Url); if (r == null) continue; d.Media.Add(new CwMedia { Type = m.Type, Url = r, Caption = m.Caption, Poster = m.Poster == "" ? "" : StoreMedia.Resolve(loc, m.Poster) ?? "" }); }
+        foreach (var m in p.Media) { var r = StoreMedia.Resolve(loc, m.Url); if (r == null) continue; d.Media.Add(new CwMedia { Type = m.Type, Url = r, Caption = m.Here(), Poster = m.Poster == "" ? "" : StoreMedia.Resolve(loc, m.Poster) ?? "" }); }
         return d;
     }
     // loads a (cached, checked) image off the UI thread, then shows it

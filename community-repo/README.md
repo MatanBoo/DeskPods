@@ -83,3 +83,15 @@ The JSON Schemas are in `schema/`.
 ### בעברית, בקצרה
 
 ווידג'ט קהילה הוא קובץ JSON אחד שרק מתאר מה להציג. אין בו קוד, ואין לו גישה לקבצים או למחשב. הוא יכול להתחבר רק לכתובות HTTPS שהוא מצהיר עליהן. כדי להגיש ווידג'ט: פותחים pull request עם `widgets/<id>/widget.json`, והבדיקה האוטומטית מאשרת אותו.
+
+## Translations (all 9 DeskPods languages)
+
+Every text a user reads can be translated. Languages: he, en, ru, ar, es, fr, de, pt, zh. English is the fallback, so a widget with only English still works.
+
+- name / description: an object, e.g. "name": { "en": "World clocks", "he": "שעונים בעולם", "es": "Relojes mundiales" }
+- layout text / sub / label: keep the English text and add "text_i18n" (or "sub_i18n" / "label_i18n"), e.g.
+  { "type": "text", "text": "Forks: {repo.forks_count|int}", "text_i18n": { "he": "פורקים: {repo.forks_count|int}" } }
+  A translation must use exactly the same {placeholders} as the English text.
+- media: "caption_i18n" next to "caption".
+
+Numbers ({x|int}, {x|n2}, {x|pct}) and clocks follow the language the user picked in DeskPods. Older DeskPods versions ignore the *_i18n fields and show English.

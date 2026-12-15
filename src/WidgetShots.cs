@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -21,17 +22,27 @@ static class OfficialShots
         for (int i = 0; i < sp.Length; i++) { v += (price - v) / (sp.Length - i) + (rnd.NextDouble() - 0.5) * price * 0.004; sp[i] = v; } sp[sp.Length - 1] = price;
         return new Quote { Sym = sym, Name = name, Cur = cur, Type = "EQUITY", Exch = "NMS", Price = price, Prev = price / (1 + pct / 100), Pct = pct, Time = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds, Spark = sp, State = "live" };
     }
+    // every text a rendered widget shows (TextBlocks, tooltips, button captions)
+    public static IEnumerable<string> AllTexts(DependencyObject d)
+    {
+        var tb = d as TextBlock; if (tb != null && !string.IsNullOrWhiteSpace(tb.Text)) yield return tb.Text;
+        var fe = d as FrameworkElement; if (fe != null && fe.ToolTip is string) yield return (string)fe.ToolTip;
+        var cc = d as ContentControl; if (cc != null && cc.Content is string) yield return (string)cc.Content;
+        int n = 0; try { n = VisualTreeHelper.GetChildrenCount(d); } catch { }
+        for (int i = 0; i < n; i++) foreach (var x in AllTexts(VisualTreeHelper.GetChild(d, i))) yield return x;
+    }
     public static int Cli(string[] a)
     {
         string outDir = a.Length > 1 ? a[1] : Path.Combine(Path.GetTempPath(), "dp-officialshots"); Directory.CreateDirectory(outDir);
         string work = Path.Combine(Path.GetTempPath(), "dp-officialshots-work"); Directory.CreateDirectory(work);
-        var log = new List<string>(); int made = 0;
+        var log = new List<string>(); int made = 0; var texts = new List<string>();
+        string lang = a.Length > 2 ? a[2] : "en"; string pre = a.Length > 2 ? lang + "-" : "";   // v0.13.4 any app language (+ a folder of community widget.json files)
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Startup += (s, e) =>
         {
             try
             {
-                L.Apply("en");
+                L.Apply(lang);
                 WidgetStore.PathOverride = Path.Combine(work, "widgets.json"); try { File.Delete(WidgetStore.PathOverride); } catch { }
                 ListenLog.PathOverride = Path.Combine(work, "listening.tsv");
                 DeskCard.NoPlace = true; DeskCard.Demo = true;
@@ -61,15 +72,20 @@ static class OfficialShots
                     Tuple.Create<string, string, Action<WCfg>>("listen", "", w => { w.period = "all"; }),
                     Tuple.Create<string, string, Action<WCfg>>("worldclock", "", w => { w.cities = new List<string> { "tel-aviv", "new-york", "tokyo", "london" }; }),
                 };
+                var cws = new List<Tuple<string, CwPackage>>();
+                if (a.Length > 3 && Directory.Exists(a[3]))
+                    foreach (var wf in Directory.GetFiles(a[3], "widget.json", SearchOption.AllDirectories)) { List<string> er; var pk = CwPackage.Parse(File.ReadAllText(wf), out er); if (pk != null) cws.Add(Tuple.Create(pk.Id, pk)); else log.Add("FAIL parse " + wf + ": " + string.Join("; ", er)); }
+                foreach (var cw in cws) { var c0 = cw; shots.Add(Tuple.Create<string, string, Action<WCfg>>("cw:" + c0.Item1, "", w => { })); }
                 foreach (var sh in shots)
                 {
                     try
                     {
                         var wc = new WCfg { on = true, added = true }; WidgetStore.FixOne(wc); wc.style = "dark"; wc.opacity = 100; wc.scale = 100; sh.Item3(wc); WidgetStore.FixOne(wc);
-                        var dw = WidgetHost.MakeForTest(sh.Item1, wc); dw.FlowDirection = FlowDirection.LeftToRight;
+                        DeskCard dw = sh.Item1.StartsWith("cw:") ? (DeskCard)new CommunityWidget(sh.Item1.Substring(3), cws.First(x => "cw:" + x.Item1 == sh.Item1).Item2, wc) : WidgetHost.MakeForTest(sh.Item1, wc); dw.FlowDirection = FlowDirection.LeftToRight;
                         dw.Apply(wc); dw.Refresh(cfg); dw.Left = -30000; dw.Top = -30000; dw.ShowActivated = false; dw.Show(); dw.Left = -30000; dw.FlowDirection = FlowDirection.LeftToRight;
                         Pump(sh.Item1 == "perf" ? 4500 : 900);
                         var fe = (FrameworkElement)dw.Content; fe.UpdateLayout();
+                        foreach (var t in AllTexts(fe)) texts.Add(sh.Item1 + sh.Item2 + "\t" + t.Replace("\n", " ").Replace("\t", " "));
                         int pw = (int)Math.Ceiling(fe.ActualWidth * 2), ph = (int)Math.Ceiling(fe.ActualHeight * 2);
                         // the widget on a soft desktop-like background, so glass and light styles read well
                         var dv = new DrawingVisual(); int pad = 48;
@@ -80,14 +96,14 @@ static class OfficialShots
                         }
                         var rtb = new RenderTargetBitmap(pw + pad * 2, ph + pad * 2, 192, 192, PixelFormats.Pbgra32); rtb.Render(dv);
                         var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(rtb));
-                        using (var fs = File.Create(Path.Combine(outDir, "store." + sh.Item1 + sh.Item2 + ".png"))) enc.Save(fs);
+                        using (var fs = File.Create(Path.Combine(outDir, pre + "store." + sh.Item1.Replace(":", "_") + sh.Item2 + ".png"))) enc.Save(fs);
                         dw.Stop(); dw.Close(); made++; log.Add("shot " + sh.Item1 + sh.Item2 + " " + pw + "x" + ph);
                     }
                     catch (Exception ex) { log.Add("FAIL " + sh.Item1 + sh.Item2 + ": " + ex.Message); }
                 }
             }
             catch (Exception ex) { log.Add("FAIL " + ex); }
-            finally { File.WriteAllLines(Path.Combine(outDir, "shots.log"), log); app.Shutdown(made == 12 ? 0 : 1); }
+            finally { File.WriteAllLines(Path.Combine(outDir, pre + "shots.log"), log); File.WriteAllLines(Path.Combine(outDir, pre + "texts.tsv"), texts, new System.Text.UTF8Encoding(false)); app.Shutdown(made >= 13 ? 0 : 1); }
         };
         return app.Run();
     }

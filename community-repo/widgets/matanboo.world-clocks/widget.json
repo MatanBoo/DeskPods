@@ -4,11 +4,25 @@
   "id": "matanboo.world-clocks",
   "name": {
     "en": "World clocks",
-    "he": "שעונים בעולם"
+    "he": "שעונים בעולם",
+    "ru": "Мировое время",
+    "ar": "ساعات العالم",
+    "es": "Relojes mundiales",
+    "fr": "Horloges mondiales",
+    "de": "Weltuhren",
+    "pt": "Relógios mundiais",
+    "zh": "世界时钟"
   },
   "description": {
     "en": "The time in Tel Aviv, New York and Tokyo, and a countdown to the new year. Works offline.",
-    "he": "השעה בתל אביב, ניו יורק וטוקיו, וספירה לאחור לשנה החדשה. עובד בלי אינטרנט."
+    "he": "השעה בתל אביב, ניו יורק וטוקיו, וספירה לאחור לשנה החדשה. עובד בלי אינטרנט.",
+    "ru": "Время в Тель-Авиве, Нью-Йорке и Токио и обратный отсчёт до Нового года. Работает без интернета.",
+    "ar": "الوقت في تل أبيب ونيويورك وطوكيو، وعدّ تنازلي للعام الجديد. يعمل دون إنترنت.",
+    "es": "La hora en Tel Aviv, Nueva York y Tokio, y una cuenta atrás para el año nuevo. Funciona sin conexión.",
+    "fr": "L'heure à Tel Aviv, New York et Tokyo, et un compte à rebours jusqu'au nouvel an. Fonctionne hors ligne.",
+    "de": "Die Uhrzeit in Tel Aviv, New York und Tokio und ein Countdown bis Neujahr. Funktioniert offline.",
+    "pt": "A hora em Tel Aviv, Nova York e Tóquio, e uma contagem regressiva para o ano novo. Funciona offline.",
+    "zh": "特拉维夫、纽约和东京的时间，以及新年倒计时。无需联网。"
   },
   "author": "MatanBoo",
   "author_github": "MatanBoo",
@@ -20,30 +34,80 @@
     {
       "type": "image",
       "url": "screenshot.png",
-      "caption": "The widget on the desktop (dark style)"
+      "caption": "The widget on the desktop (dark style)",
+      "caption_i18n": {
+        "he": "הווידג'ט על שולחן העבודה (סגנון כהה)",
+        "ru": "Виджет на рабочем столе (тёмный стиль)",
+        "ar": "الأداة على سطح المكتب (النمط الداكن)",
+        "es": "El widget en el escritorio (estilo oscuro)",
+        "fr": "Le widget sur le bureau (style sombre)",
+        "de": "Das Widget auf dem Desktop (dunkler Stil)",
+        "pt": "O widget na área de trabalho (estilo escuro)",
+        "zh": "桌面上的小组件（深色样式）"
+      }
     }
   ],
-  "version": "1.0.0",
+  "version": "1.1.0",
   "width": 220,
   "layout": [
     {
       "type": "title",
-      "text": "World clocks"
+      "text": "World clocks",
+      "text_i18n": {
+        "he": "שעונים בעולם",
+        "ru": "Мировое время",
+        "ar": "ساعات العالم",
+        "es": "Relojes mundiales",
+        "fr": "Horloges mondiales",
+        "de": "Weltuhren",
+        "pt": "Relógios mundiais",
+        "zh": "世界时钟"
+      }
     },
     {
       "type": "clock",
       "label": "Tel Aviv",
-      "tz": "Israel Standard Time"
+      "tz": "Israel Standard Time",
+      "label_i18n": {
+        "he": "תל אביב",
+        "ru": "Тель-Авив",
+        "ar": "تل أبيب",
+        "es": "Tel Aviv",
+        "fr": "Tel Aviv",
+        "de": "Tel Aviv",
+        "pt": "Tel Aviv",
+        "zh": "特拉维夫"
+      }
     },
     {
       "type": "clock",
       "label": "New York",
-      "tz": "Eastern Standard Time"
+      "tz": "Eastern Standard Time",
+      "label_i18n": {
+        "he": "ניו יורק",
+        "ru": "Нью-Йорк",
+        "ar": "نيويورك",
+        "es": "Nueva York",
+        "fr": "New York",
+        "de": "New York",
+        "pt": "Nova York",
+        "zh": "纽约"
+      }
     },
     {
       "type": "clock",
       "label": "Tokyo",
-      "tz": "Tokyo Standard Time"
+      "tz": "Tokyo Standard Time",
+      "label_i18n": {
+        "he": "טוקיו",
+        "ru": "Токио",
+        "ar": "طوكيو",
+        "es": "Tokio",
+        "fr": "Tokyo",
+        "de": "Tokio",
+        "pt": "Tóquio",
+        "zh": "东京"
+      }
     },
     {
       "type": "divider"
@@ -51,7 +115,17 @@
     {
       "type": "countdown",
       "label": "New year 2027",
-      "to": "2027-01-01T00:00:00"
+      "to": "2027-01-01T00:00:00",
+      "label_i18n": {
+        "he": "השנה החדשה 2027",
+        "ru": "Новый год 2027",
+        "ar": "العام الجديد 2027",
+        "es": "Año nuevo 2027",
+        "fr": "Nouvel an 2027",
+        "de": "Neujahr 2027",
+        "pt": "Ano novo 2027",
+        "zh": "2027 新年"
+      }
     }
   ]
 }

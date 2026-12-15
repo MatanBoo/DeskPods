@@ -10,7 +10,19 @@ import { join } from "node:path";
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 const MAX_BYTES = 65536, MAX_ELEMENTS = 40, MAX_SOURCES = 3, MAX_HOSTS = 5, MAX_TEXT = 300;
 const TYPES = ["title", "text", "caption", "big", "divider", "spacer", "bar", "list", "image", "clock", "countdown"];
-const FIELDS = ["text", "sub", "label", "items", "value", "max", "url", "format", "tz", "to", "limit", "height", "type"];
+const FIELDS = ["text", "sub", "label", "items", "value", "max", "url", "format", "tz", "to", "limit", "height", "type", "text_i18n", "sub_i18n", "label_i18n"];
+// the 9 DeskPods languages. Any text a user reads can be translated: name / description as { "en": ..., "he": ... },
+// layout text / sub / label with "text_i18n": { "he": ..., "es": ... }, media "caption_i18n". English (or the plain text) is the fallback.
+export const LANGS = ["he", "en", "ru", "ar", "es", "fr", "de", "pt", "zh"];
+const PH = s => [...String(s || "").matchAll(/\{[^{}]*\}/g)].map(m => m[0]).sort().join("|");
+function i18n(v, plain, max, what, err) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) { err.push(what + " must be an object of language: text"); return; }
+  for (const [k, t] of Object.entries(v)) {
+    if (!LANGS.includes(k)) err.push(what + ": unknown language " + k);
+    else if (typeof t !== "string" || !t.trim() || t.length > max) err.push(what + "." + k + " must be a short text");
+    else if (plain && PH(t) !== PH(plain)) err.push(what + "." + k + " must use the same {placeholders} as the English text");
+  }
+}
 const ID_RX = /^[a-z0-9][a-z0-9-]{1,40}(\.[a-z0-9][a-z0-9-]{0,40}){0,4}$/;
 const HOST_RX = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
 const REPO_RX = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}\/[A-Za-z0-9._-]{1,100}$/;
@@ -44,6 +56,7 @@ function texts(v, max, what, err) {
   if (!vals.length || vals.some(s => !s.trim())) err.push(what + " is missing");
   if (vals.some(s => s.length > max)) err.push(what + " is longer than " + max);
   if (!("en" in o)) err.push(what + " needs an English (en) text");
+  for (const k of Object.keys(o)) if (!LANGS.includes(k)) err.push(what + ": unknown language " + k);
   return o;
 }
 export function validate(raw) {
@@ -90,6 +103,7 @@ export function validate(raw) {
         if (!mediaRefOk(m.url, m.type === "video")) err.push("media url must be a " + (m.type === "video" ? ".mp4 / .webm" : "png / jpg / gif / webp") + " file next to widget.json or an https address on GitHub");
         if ("poster" in m && !mediaRefOk(m.poster, false)) err.push("media poster must be an image");
         if ("caption" in m && !(typeof m.caption === "string" && m.caption.length <= 120)) err.push("media caption is longer than 120");
+        if ("caption_i18n" in m) i18n(m.caption_i18n, m.caption, 120, "media caption_i18n", err);
       }
     }
   }
@@ -102,6 +116,7 @@ export function validate(raw) {
       if (!TYPES.includes(e.type)) { err.push("unknown layout type: " + e.type); continue; }
       for (const [k, v] of Object.entries(e)) {
         if (!FIELDS.includes(k)) err.push(e.type + ": unknown field " + k);
+        else if (k.endsWith("_i18n")) i18n(v, e[k.slice(0, -5)], MAX_TEXT, e.type + "." + k, err);
         else if (k !== "type" && !(typeof v === "string" || typeof v === "number") || String(v).length > MAX_TEXT) err.push(e.type + "." + k + " must be a short text");
       }
       if (e.type === "image" && (String(e.url || "").includes("{") || urlOk(e.url || "", hosts))) err.push("image url must be a fixed https address on a declared host");
@@ -141,7 +156,9 @@ function main() {
       author: pkg.author, author_github: pkg.author_github || null, avatar: pkg.author_github ? "https://github.com/" + pkg.author_github + ".png" : null,
       published: pkg.published || null, updated: pkg.updated || pkg.published || null,
       logo: pkg.logo ? (/^https:/i.test(pkg.logo) ? pkg.logo : "widgets/" + id + "/" + pkg.logo) : null,
-      media: (pkg.media || []).map(m => ({ type: m.type, url: /^https:/i.test(m.url) ? m.url : "widgets/" + id + "/" + m.url, ...(m.caption ? { caption: m.caption } : {}) })),
+      media: (pkg.media || []).map(m => ({ type: m.type, url: /^https:/i.test(m.url) ? m.url : "widgets/" + id + "/" + m.url, ...(m.caption ? { caption: m.caption } : {}), ...(m.caption_i18n ? { caption_i18n: m.caption_i18n } : {}) })),
+      ...(typeof pkg.name === "object" && Object.keys(pkg.name).length > 1 ? { name_i18n: Object.fromEntries(Object.entries(pkg.name).filter(([k]) => k !== "en")) } : {}),
+      ...(typeof pkg.description === "object" && Object.keys(pkg.description).length > 1 ? { description_i18n: Object.fromEntries(Object.entries(pkg.description).filter(([k]) => k !== "en")) } : {}),
       version: pkg.version, package: "widgets/" + id + "/widget.json", sha256: sha(bytes), bytes: bytes.length, network: hosts,
       repo: pkg.repo || null,
       // badges come only from curation.json, which only the maintainer can change (a submission may touch only widgets/<id>/ and index.json)

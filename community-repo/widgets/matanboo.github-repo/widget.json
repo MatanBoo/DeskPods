@@ -4,11 +4,25 @@
   "id": "matanboo.github-repo",
   "name": {
     "en": "GitHub repo stats",
-    "he": "סטטיסטיקות ריפו ב-GitHub"
+    "he": "סטטיסטיקות ריפו ב-GitHub",
+    "ru": "Статистика репозитория GitHub",
+    "ar": "إحصاءات مستودع GitHub",
+    "es": "Estadísticas del repo en GitHub",
+    "fr": "Stats du dépôt GitHub",
+    "de": "GitHub-Repo-Statistik",
+    "pt": "Estatísticas do repo no GitHub",
+    "zh": "GitHub 仓库统计"
   },
   "description": {
     "en": "Stars, forks and open issues of the DeskPods repository on GitHub.",
-    "he": "כוכבים, פורקים ובעיות פתוחות של הריפו של DeskPods ב-GitHub."
+    "he": "כוכבים, פורקים ובעיות פתוחות של הריפו של DeskPods ב-GitHub.",
+    "ru": "Звёзды, форки и открытые задачи репозитория DeskPods на GitHub.",
+    "ar": "النجوم والتفرعات والمشكلات المفتوحة لمستودع DeskPods على GitHub.",
+    "es": "Estrellas, forks e issues abiertos del repositorio de DeskPods en GitHub.",
+    "fr": "Étoiles, forks et tickets ouverts du dépôt DeskPods sur GitHub.",
+    "de": "Sterne, Forks und offene Issues des DeskPods-Repositorys auf GitHub.",
+    "pt": "Estrelas, forks e issues abertas do repositório do DeskPods no GitHub.",
+    "zh": "GitHub 上 DeskPods 仓库的星标、分叉和未解决问题。"
   },
   "author": "MatanBoo",
   "author_github": "MatanBoo",
@@ -20,10 +34,20 @@
     {
       "type": "image",
       "url": "screenshot.png",
-      "caption": "The widget on the desktop (dark style)"
+      "caption": "The widget on the desktop (dark style)",
+      "caption_i18n": {
+        "he": "הווידג'ט על שולחן העבודה (סגנון כהה)",
+        "ru": "Виджет на рабочем столе (тёмный стиль)",
+        "ar": "الأداة على سطح المكتب (النمط الداكن)",
+        "es": "El widget en el escritorio (estilo oscuro)",
+        "fr": "Le widget sur le bureau (style sombre)",
+        "de": "Das Widget auf dem Desktop (dunkler Stil)",
+        "pt": "O widget na área de trabalho (estilo escuro)",
+        "zh": "桌面上的小组件（深色样式）"
+      }
     }
   ],
-  "version": "1.0.0",
+  "version": "1.1.0",
   "width": 230,
   "network": [
     "api.github.com"
@@ -56,11 +80,31 @@
       "type": "bar",
       "label": "★ {repo.stargazers_count|int} stars",
       "value": "{repo.stargazers_count}",
-      "max": 100
+      "max": 100,
+      "label_i18n": {
+        "he": "★ {repo.stargazers_count|int} כוכבים",
+        "ru": "★ {repo.stargazers_count|int} звёзд",
+        "ar": "★ {repo.stargazers_count|int} نجمة",
+        "es": "★ {repo.stargazers_count|int} estrellas",
+        "fr": "★ {repo.stargazers_count|int} étoiles",
+        "de": "★ {repo.stargazers_count|int} Sterne",
+        "pt": "★ {repo.stargazers_count|int} estrelas",
+        "zh": "★ {repo.stargazers_count|int} 颗星"
+      }
     },
     {
       "type": "text",
-      "text": "Forks: {repo.forks_count|int} · Open issues: {repo.open_issues_count|int}"
+      "text": "Forks: {repo.forks_count|int} · Open issues: {repo.open_issues_count|int}",
+      "text_i18n": {
+        "he": "פורקים: {repo.forks_count|int} · בעיות פתוחות: {repo.open_issues_count|int}",
+        "ru": "Форки: {repo.forks_count|int} · Открытые задачи: {repo.open_issues_count|int}",
+        "ar": "التفرعات: {repo.forks_count|int} · المشكلات المفتوحة: {repo.open_issues_count|int}",
+        "es": "Forks: {repo.forks_count|int} · Issues abiertos: {repo.open_issues_count|int}",
+        "fr": "Forks : {repo.forks_count|int} · Tickets ouverts : {repo.open_issues_count|int}",
+        "de": "Forks: {repo.forks_count|int} · Offene Issues: {repo.open_issues_count|int}",
+        "pt": "Forks: {repo.forks_count|int} · Issues abertas: {repo.open_issues_count|int}",
+        "zh": "分叉：{repo.forks_count|int} · 未解决问题：{repo.open_issues_count|int}"
+      }
     }
   ]
 }

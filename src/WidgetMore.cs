@@ -36,7 +36,7 @@ static class PerfInfo
         totalGb = m.total / 1073741824.0; usedGb = (m.total - m.avail) / 1073741824.0; pct = m.load;
     }
     public static List<DriveInfo> Disks() { try { return DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady).ToList(); } catch { return new List<DriveInfo>(); } }
-    public static string Gb(double v) { return v.ToString(v >= 100 ? "0" : "0.0", CultureInfo.InvariantCulture) + " GB"; }
+    public static string Gb(double v) { return v.ToString(v >= 100 ? "0" : "0.0", WCulture.Get()) + " " + L.T("GB"); }   // v0.13.4 local number format + unit (ГБ, Go, ...)
 }
 
 class PerfWidget : DeskCard
@@ -70,10 +70,10 @@ class PerfWidget : DeskCard
         TextBlock v, tp; Border f;
         Action<string, string, double, string> bar = (l, val, pct, t) => { var b = Bar(l, out v, out f, out tp); v.Text = val; f.Width = 210 * pct / 100; tp.Text = t; add(b); };
         bar(L.T("מעבד"), "23%", 23, on.Contains("temp") ? "" : "");
-        bar(L.T("כרטיס מסך"), "41% · 3.2 GB / 8.0 GB", 41, "58°C");
-        bar(L.T("זיכרון"), "9.6 GB / 32.0 GB", 30, "");
-        bar(L.T("דיסק") + " C:", string.Format(L.T("{0} פנויים"), "312 GB"), 66, "");
-        bar(L.T("דיסק") + " D:", string.Format(L.T("{0} פנויים"), "1.2 TB"), 40, "");
+        bar(L.T("כרטיס מסך"), "41% · " + PerfInfo.Gb(3.2) + " / " + PerfInfo.Gb(8.0), 41, "58°C");
+        bar(L.T("זיכרון"), PerfInfo.Gb(9.6) + " / " + PerfInfo.Gb(32.0), 30, "");
+        bar(L.T("דיסק") + " C:", string.Format(L.T("{0} פנויים"), PerfInfo.Gb(312)), 66, "");
+        bar(L.T("דיסק") + " D:", string.Format(L.T("{0} פנויים"), 1.2.ToString("0.0", WCulture.Get()) + " " + L.T("TB")), 40, "");
     }
     public static string Deg(double c) { return double.IsNaN(c) ? "" : Math.Round(c) + "\u00B0C"; }
     protected override void Build()

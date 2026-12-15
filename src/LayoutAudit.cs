@@ -60,7 +60,7 @@ static class LayoutAudit
     {
         string outDir = a.Length > 1 ? a[1] : Path.Combine(Path.GetTempPath(), "dp-layoutaudit"); Directory.CreateDirectory(outDir);
         string work = Path.Combine(Path.GetTempPath(), "dp-layoutaudit-work"); Directory.CreateDirectory(work);
-        var log = new List<string>(); int problems = 0, shots = 0;
+        var log = new List<string>(); int problems = 0, shots = 0; var dump = new List<string>();
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Startup += (s, e) =>
         {
@@ -91,12 +91,14 @@ static class LayoutAudit
                         {
                             foreach (var k in WidgetStore.Kinds) { string kk = k; pages.Add(Tuple.Create<string, Action>("store:" + kk, () => mw.OpenWidget("store:" + kk))); pages.Add(Tuple.Create<string, Action>(kk, () => mw.OpenWidget(kk))); }
                             pages.Add(Tuple.Create<string, Action>("settings", () => mw.OpenSettingsForAudit()));
+                            foreach (var cid in new[] { "matanboo.world-clocks", "matanboo.github-repo", "matanboo.crypto-trending" }) { string cc = cid; pages.Add(Tuple.Create<string, Action>("store:cw:" + cc, () => { mw.SetStoreForAudit("all", "grid", null); mw.OpenWidget("store:cw:" + cc); Pump(2500); })); }
                         }
                         foreach (var pg in pages)
                         {
                             try { pg.Item2(); } catch (Exception ex) { log.Add("PAGE FAIL " + lang + " " + pg.Item1 + " " + ex.Message); problems++; continue; }
                             Pump(250); mw.UpdateLayout(); var root = (FrameworkElement)mw.Content; root.UpdateLayout();
                             var all = Walk(root).ToList();
+                            foreach (var d in all) { var fe0 = d as FrameworkElement; if (fe0 != null && !fe0.IsVisible && !(fe0.ToolTip is string)) continue; foreach (var t in Texts(d)) dump.Add(lang + "\t" + width + "\t" + pg.Item1 + "\t" + TagPath(d) + "\t" + t.Replace("\n", " ").Replace("\t", " ")); }
                             if (lang != "he")
                                 foreach (var d in all) foreach (var t in Texts(d))
                                     {
@@ -163,7 +165,7 @@ static class LayoutAudit
                 catch (Exception ex) { log.Add("recycle FAIL " + ex.Message); problems++; }
             }
             catch (Exception ex) { log.Add("FAIL " + ex); problems++; }
-            finally { log.Insert(0, "problems " + problems + " shots " + shots); File.WriteAllLines(Path.Combine(outDir, "audit.txt"), log); app.Shutdown(problems == 0 ? 0 : 1); }
+            finally { log.Insert(0, "problems " + problems + " shots " + shots); File.WriteAllLines(Path.Combine(outDir, "audit.txt"), log); File.WriteAllLines(Path.Combine(outDir, "texts.tsv"), dump, new System.Text.UTF8Encoding(false)); app.Shutdown(problems == 0 ? 0 : 1); }
         };
         return app.Run();
     }

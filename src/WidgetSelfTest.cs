@@ -420,6 +420,26 @@ static class WidgetSelfTest
                 chk("layout: every card in My widgets / the store is the same height, so names and buttons line up across rows", ug.Children.Cast<FrameworkElement>().All(x => Math.Abs(x.ActualHeight - 140) < 1 || (x.Height == 100 || x.Height == 90)) && Math.Abs(ug.DesiredSize.Height - (140 * 2 + 14)) < 1 && Math.Abs(((FrameworkElement)ug.Children[3]).ActualHeight - 140) < 1);
                 chk("layout: the 'new locked folder' button is translated in every language", L.Codes.Where(x => x != "he").All(x => L.In(x, "＋  תיקייה נעולה חדשה") != "＋  תיקייה נעולה חדשה"));
             }
+            // ---- v0.13.4 community widgets in every language (backward compatible)
+            {
+                string pj = "{\"format\":1,\"type\":\"declarative\",\"id\":\"tt.i18n\",\"name\":{\"en\":\"Clocks\",\"ru\":\"Часы\"},\"description\":\"d\",\"author\":\"a\",\"version\":\"1.0.0\",\"media\":[{\"type\":\"image\",\"url\":\"s.png\",\"caption\":\"Shot\",\"caption_i18n\":{\"es\":\"Captura\"}}],"
+                    + "\"layout\":[{\"type\":\"text\",\"text\":\"Forks: {r.f|int}\",\"text_i18n\":{\"he\":\"פורקים: {r.f|int}\",\"es\":\"Forks: {r.f|int}\"}},{\"type\":\"clock\",\"label\":{\"en\":\"Tokyo\",\"de\":\"Tokio\"}}]}";
+                List<string> ie1; var p1 = CwPackage.Parse(pj, out ie1); string cur = L.Code; string he = "", en = "", ru = "", es = "", de = "", nm = "";
+                if (p1 != null) { L.Apply("he"); he = p1.Layout[0].Here("text", p1.Layout[0].Text); L.Apply("ru"); ru = p1.Layout[0].Here("text", p1.Layout[0].Text); nm = p1.Name; L.Apply("es"); es = p1.Media[0].Here(); L.Apply("de"); de = p1.Layout[1].Here("label", p1.Layout[1].Label); L.Apply("en"); en = p1.Layout[0].Here("text", p1.Layout[0].Text); }
+                L.Apply(cur);
+                chk("community i18n: texts, labels and captions show in the app language, English when a language is missing" + (p1 == null ? " (" + string.Join("; ", ie1) + ")" : ""), p1 != null && he == "פורקים: {r.f|int}" && ru == "Forks: {r.f|int}" && en == "Forks: {r.f|int}" && es == "Captura" && de == "Tokio" && nm == "Часы");
+                List<string> ie2; var p2 = CwPackage.Parse(pj.Replace("\"he\":\"פורקים: {r.f|int}\"", "\"he\":\"פורקים: {r.x}\""), out ie2);
+                List<string> ie3; var p3 = CwPackage.Parse(pj.Replace("\"es\":\"Captura\"", "\"xx\":\"Captura\""), out ie3);
+                chk("community i18n: a translation with other {placeholders} or an unknown language is refused", p2 == null && ie2.Any(x => x.Contains("placeholders")) && p3 == null && ie3.Any(x => x.Contains("unknown language")));
+                List<string> ie4; var p4 = CwPackage.Parse(pj.Replace(",\"text_i18n\":{\"he\":\"פורקים: {r.f|int}\",\"es\":\"Forks: {r.f|int}\"}", ""), out ie4);
+                chk("community i18n: an old widget without translations still works (English everywhere)", p4 != null && p4.Layout[0].Here("text", p4.Layout[0].Text) == "Forks: {r.f|int}");
+                string idx = "{\"format\":1,\"widgets\":[{\"id\":\"tt.i18n\",\"name\":\"Clocks\",\"description\":\"Times\",\"name_i18n\":{\"fr\":\"Horloges\"},\"description_i18n\":{\"fr\":\"Heures\"},\"package\":\"widgets/tt.i18n/widget.json\",\"sha256\":\"00\",\"version\":\"1.0.0\",\"author\":\"a\"}]}";
+                string ierr; var il = CwCatalog.Parse(idx, out ierr); string fr = "", en2 = "";
+                if (il != null && il.Count == 1) { L.Apply("fr"); fr = il[0].NameHere() + "|" + il[0].DescHere(); L.Apply("en"); en2 = il[0].NameHere(); L.Apply(cur); }
+                chk("community i18n: the store name and description from the catalog are translated", fr == "Horloges|Heures" && en2 == "Clocks");
+                string cu4 = L.Code; L.Apply("de"); string gde = PerfInfo.Gb(3.2); L.Apply("ru"); string gru = PerfInfo.Gb(3.2); L.Apply(cu4);
+                chk("widgets: sizes use the language's number format and unit (3,2 GB / 3,2 ГБ)", gde == "3,2 GB" && gru == "3,2 ГБ");
+            }
             // ---- v0.13.2 the Recycle Bin goes into folders by dragging (read-only: nothing is emptied or deleted)
             {
                 chk("recycle bin: its shortcut is recognised in every language (also 'Recycle Bin (2)')", RecycleBin.IsShortcut(@"C:\x\Recycle Bin.lnk") && RecycleBin.IsShortcut(@"C:\x\סל מיחזור (2).lnk") && RecycleBin.IsShortcut(@"C:\x\" + L.In("ru", "סל מיחזור") + ".lnk") && !RecycleBin.IsShortcut(@"C:\x\Notes.lnk") && !RecycleBin.IsShortcut(@"C:\x\Recycle Bin.exe"));

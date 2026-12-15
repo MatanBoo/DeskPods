@@ -5,6 +5,8 @@ static class WidgetLang
 {
     public static readonly string[] KeysForTest = {
         "שעונים בעולם",
+        "GB",
+        "TB",
         "כולם",
         "השעה עכשיו בערים שאתה בוחר מכל העולם, בסדר שלך.",
         "לא נבחרו ערים. בחר ערים בהגדרות הווידג'ט.",
@@ -548,7 +550,9 @@ static class WidgetLang
         if (!tr.ContainsKey("כחול")) tr["כחול"] = new[] { "Blue", "Синий", "أزرق", "Azul", "Bleu", "Blau", "Azul", "蓝色" };
         if (!tr.ContainsKey("ירוק")) tr["ירוק"] = new[] { "Green", "Зелёный", "أخضر", "Verde", "Vert", "Grün", "Verde", "绿色" };
         if (!tr.ContainsKey("אפור")) tr["אפור"] = new[] { "Gray", "Серый", "رمادي", "Gris", "Gris", "Grau", "Cinza", "灰色" };
-            if (!tr.ContainsKey("כולם")) tr["כולם"] = new[] { "All", "Все", "الكل", "Todos", "Tous", "Alle", "Todos", "全部" };   // the store filter (not "all time")
+            if (!tr.ContainsKey("TB")) tr["TB"] = new[] { "TB", "ТБ", "تيرابايت", "TB", "To", "TB", "TB", "TB" };
+        if (!tr.ContainsKey("GB")) tr["GB"] = new[] { "GB", "ГБ", "غيغابايت", "GB", "Go", "GB", "GB", "GB" };
+        if (!tr.ContainsKey("כולם")) tr["כולם"] = new[] { "All", "Все", "الكل", "Todos", "Tous", "Alle", "Todos", "全部" };   // the store filter (not "all time")
         if (!tr.ContainsKey("שעונים בעולם")) tr["שעונים בעולם"] = new[] { "World clocks", "Мировое время", "ساعات العالم", "Relojes mundiales", "Horloges mondiales", "Weltuhren", "Relógios mundiais", "世界时钟" };
         if (!tr.ContainsKey("השעה עכשיו בערים שאתה בוחר מכל העולם, בסדר שלך.")) tr["השעה עכשיו בערים שאתה בוחר מכל העולם, בסדר שלך."] = new[] { "The current time in cities you pick from around the world, in your order.", "Текущее время в выбранных вами городах мира, в вашем порядке.", "الوقت الحالي في المدن التي تختارها حول العالم، بالترتيب الذي تريده.", "La hora actual en las ciudades del mundo que elijas, en tu orden.", "L'heure actuelle dans les villes du monde de votre choix, dans votre ordre.", "Die aktuelle Uhrzeit in Städten deiner Wahl weltweit, in deiner Reihenfolge.", "A hora atual nas cidades do mundo que você escolher, na sua ordem.", "按你的顺序显示你选择的世界各地城市的当前时间。" };
         if (!tr.ContainsKey("לא נבחרו ערים. בחר ערים בהגדרות הווידג'ט.")) tr["לא נבחרו ערים. בחר ערים בהגדרות הווידג'ט."] = new[] { "No cities chosen. Pick cities in the widget settings.", "Города не выбраны. Выберите их в настройках виджета.", "لم يتم اختيار مدن. اختر المدن من إعدادات الأداة.", "No hay ciudades elegidas. Elígelas en los ajustes del widget.", "Aucune ville choisie. Choisissez-en dans les réglages du widget.", "Keine Städte gewählt. Wähle Städte in den Widget-Einstellungen.", "Nenhuma cidade escolhida. Escolha nas configurações do widget.", "尚未选择城市。请在小组件设置中选择城市。" };

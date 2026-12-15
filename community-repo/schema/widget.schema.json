@@ -136,6 +136,28 @@
           "caption": {
             "type": "string",
             "maxLength": 120
+          },
+          "caption_i18n": {
+            "type": "object",
+            "propertyNames": {
+              "enum": [
+                "he",
+                "en",
+                "ru",
+                "ar",
+                "es",
+                "fr",
+                "de",
+                "pt",
+                "zh"
+              ]
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "description": "Translations keyed by app language (he, en, ru, ar, es, fr, de, pt, zh); English / the plain text is the fallback"
           }
         }
       },
@@ -261,6 +283,72 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 200
+        },
+        "text_i18n": {
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "he",
+              "en",
+              "ru",
+              "ar",
+              "es",
+              "fr",
+              "de",
+              "pt",
+              "zh"
+            ]
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "description": "Translations keyed by app language (he, en, ru, ar, es, fr, de, pt, zh); English / the plain text is the fallback"
+        },
+        "sub_i18n": {
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "he",
+              "en",
+              "ru",
+              "ar",
+              "es",
+              "fr",
+              "de",
+              "pt",
+              "zh"
+            ]
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "description": "Translations keyed by app language (he, en, ru, ar, es, fr, de, pt, zh); English / the plain text is the fallback"
+        },
+        "label_i18n": {
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "he",
+              "en",
+              "ru",
+              "ar",
+              "es",
+              "fr",
+              "de",
+              "pt",
+              "zh"
+            ]
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "description": "Translations keyed by app language (he, en, ru, ar, es, fr, de, pt, zh); English / the plain text is the fallback"
         }
       }
     },

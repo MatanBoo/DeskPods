@@ -16,13 +16,43 @@
         {
           "type": "image",
           "url": "widgets/matanboo.crypto-trending/screenshot.png",
-          "caption": "The widget on the desktop (dark style)"
+          "caption": "The widget on the desktop (dark style)",
+          "caption_i18n": {
+            "he": "הווידג'ט על שולחן העבודה (סגנון כהה)",
+            "ru": "Виджет на рабочем столе (тёмный стиль)",
+            "ar": "الأداة على سطح المكتب (النمط الداكن)",
+            "es": "El widget en el escritorio (estilo oscuro)",
+            "fr": "Le widget sur le bureau (style sombre)",
+            "de": "Das Widget auf dem Desktop (dunkler Stil)",
+            "pt": "O widget na área de trabalho (estilo escuro)",
+            "zh": "桌面上的小组件（深色样式）"
+          }
         }
       ],
-      "version": "1.0.0",
+      "name_i18n": {
+        "he": "קריפטו ומה חם",
+        "ru": "Крипто и тренды",
+        "ar": "العملات المشفرة والرائج",
+        "es": "Cripto y tendencias",
+        "fr": "Crypto et tendances",
+        "de": "Krypto und Trends",
+        "pt": "Cripto e tendências",
+        "zh": "加密货币与热门"
+      },
+      "description_i18n": {
+        "he": "מחירי ביטקוין ואת'ריום, והמטבעות החמים ב-CoinGecko.",
+        "ru": "Цены биткоина и эфира и монеты в тренде на CoinGecko.",
+        "ar": "أسعار بيتكوين وإيثريوم والعملات الرائجة على CoinGecko.",
+        "es": "Precios de Bitcoin y Ethereum y las monedas en tendencia en CoinGecko.",
+        "fr": "Prix du Bitcoin et de l'Ethereum et les cryptos tendance sur CoinGecko.",
+        "de": "Bitcoin- und Ethereum-Kurse und die angesagten Coins auf CoinGecko.",
+        "pt": "Preços de Bitcoin e Ethereum e as moedas em alta no CoinGecko.",
+        "zh": "比特币和以太坊价格，以及 CoinGecko 上的热门币种。"
+      },
+      "version": "1.1.0",
       "package": "widgets/matanboo.crypto-trending/widget.json",
-      "sha256": "b103ff726b267ef1884b37882bb67fc62525bcd3405e815499b935d1cdca7768",
-      "bytes": 2224,
+      "sha256": "fc3de79adaf6ed7f2df3807e2e82d8f423b5d8e5d1d8252dbcc9b7f501897309",
+      "bytes": 4965,
       "network": [
         "api.coingecko.com"
       ],
@@ -45,13 +75,43 @@
         {
           "type": "image",
           "url": "widgets/matanboo.github-repo/screenshot.png",
-          "caption": "The widget on the desktop (dark style)"
+          "caption": "The widget on the desktop (dark style)",
+          "caption_i18n": {
+            "he": "הווידג'ט על שולחן העבודה (סגנון כהה)",
+            "ru": "Виджет на рабочем столе (тёмный стиль)",
+            "ar": "الأداة على سطح المكتب (النمط الداكن)",
+            "es": "El widget en el escritorio (estilo oscuro)",
+            "fr": "Le widget sur le bureau (style sombre)",
+            "de": "Das Widget auf dem Desktop (dunkler Stil)",
+            "pt": "O widget na área de trabalho (estilo escuro)",
+            "zh": "桌面上的小组件（深色样式）"
+          }
         }
       ],
-      "version": "1.0.0",
+      "name_i18n": {
+        "he": "סטטיסטיקות ריפו ב-GitHub",
+        "ru": "Статистика репозитория GitHub",
+        "ar": "إحصاءات مستودع GitHub",
+        "es": "Estadísticas del repo en GitHub",
+        "fr": "Stats du dépôt GitHub",
+        "de": "GitHub-Repo-Statistik",
+        "pt": "Estatísticas do repo no GitHub",
+        "zh": "GitHub 仓库统计"
+      },
+      "description_i18n": {
+        "he": "כוכבים, פורקים ובעיות פתוחות של הריפו של DeskPods ב-GitHub.",
+        "ru": "Звёзды, форки и открытые задачи репозитория DeskPods на GitHub.",
+        "ar": "النجوم والتفرعات والمشكلات المفتوحة لمستودع DeskPods على GitHub.",
+        "es": "Estrellas, forks e issues abiertos del repositorio de DeskPods en GitHub.",
+        "fr": "Étoiles, forks et tickets ouverts du dépôt DeskPods sur GitHub.",
+        "de": "Sterne, Forks und offene Issues des DeskPods-Repositorys auf GitHub.",
+        "pt": "Estrelas, forks e issues abertas do repositório do DeskPods no GitHub.",
+        "zh": "GitHub 上 DeskPods 仓库的星标、分叉和未解决问题。"
+      },
+      "version": "1.1.0",
       "package": "widgets/matanboo.github-repo/widget.json",
-      "sha256": "219518f423530509af53c6d42124fd523e896ca98f7d587107ca3ef0d4ac93b6",
-      "bytes": 1569,
+      "sha256": "b01017133f277a052363ffa4eb7f80e69336d93f04337bc5a6ecdadac1e236a5",
+      "bytes": 4464,
       "network": [
         "api.github.com"
       ],
@@ -74,13 +134,43 @@
         {
           "type": "image",
           "url": "widgets/matanboo.world-clocks/screenshot.png",
-          "caption": "The widget on the desktop (dark style)"
+          "caption": "The widget on the desktop (dark style)",
+          "caption_i18n": {
+            "he": "הווידג'ט על שולחן העבודה (סגנון כהה)",
+            "ru": "Виджет на рабочем столе (тёмный стиль)",
+            "ar": "الأداة على سطح المكتب (النمط الداكن)",
+            "es": "El widget en el escritorio (estilo oscuro)",
+            "fr": "Le widget sur le bureau (style sombre)",
+            "de": "Das Widget auf dem Desktop (dunkler Stil)",
+            "pt": "O widget na área de trabalho (estilo escuro)",
+            "zh": "桌面上的小组件（深色样式）"
+          }
         }
       ],
-      "version": "1.0.0",
+      "name_i18n": {
+        "he": "שעונים בעולם",
+        "ru": "Мировое время",
+        "ar": "ساعات العالم",
+        "es": "Relojes mundiales",
+        "fr": "Horloges mondiales",
+        "de": "Weltuhren",
+        "pt": "Relógios mundiais",
+        "zh": "世界时钟"
+      },
+      "description_i18n": {
+        "he": "השעה בתל אביב, ניו יורק וטוקיו, וספירה לאחור לשנה החדשה. עובד בלי אינטרנט.",
+        "ru": "Время в Тель-Авиве, Нью-Йорке и Токио и обратный отсчёт до Нового года. Работает без интернета.",
+        "ar": "الوقت في تل أبيب ونيويورك وطوكيو، وعدّ تنازلي للعام الجديد. يعمل دون إنترنت.",
+        "es": "La hora en Tel Aviv, Nueva York y Tokio, y una cuenta atrás para el año nuevo. Funciona sin conexión.",
+        "fr": "L'heure à Tel Aviv, New York et Tokyo, et un compte à rebours jusqu'au nouvel an. Fonctionne hors ligne.",
+        "de": "Die Uhrzeit in Tel Aviv, New York und Tokio und ein Countdown bis Neujahr. Funktioniert offline.",
+        "pt": "A hora em Tel Aviv, Nova York e Tóquio, e uma contagem regressiva para o ano novo. Funciona offline.",
+        "zh": "特拉维夫、纽约和东京的时间，以及新年倒计时。无需联网。"
+      },
+      "version": "1.1.0",
       "package": "widgets/matanboo.world-clocks/widget.json",
-      "sha256": "9e982a13ccf0c8d4e80299c66c35adc280a1c18b6905c10f906061f70fa2f58c",
-      "bytes": 1296,
+      "sha256": "1c3c66afa5ffbf2a8c05a2aef850631bb9696717b65fc3c65388de57dc2f993f",
+      "bytes": 4373,
       "network": [],
       "repo": "MatanBoo/DeskPods-Widgets",
       "recommended": true,
