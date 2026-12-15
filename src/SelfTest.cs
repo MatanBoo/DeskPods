@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -37,7 +37,8 @@ static class SelfTest
         }
     }    static ScrollViewer FindScroll(DependencyObject d)
     {
-        if (d == null) return null; var s = d as ScrollViewer; if (s != null && s.ScrollableHeight > 0) return s;
+        if (d == null) return null; var s = d as ScrollViewer; if (s != null && (s.Tag as string) == "side-scroll") return null;   // the sidebar (folders + widgets) is not the page
+        if (s != null && s.ScrollableHeight > 0) return s;
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) { var r = FindScroll(VisualTreeHelper.GetChild(d, i)); if (r != null) return r; }
         return null;
     }
@@ -97,7 +98,7 @@ static class SelfTest
             {   // ---- v0.9.2-beta: version metadata, marker migration (.deskpods.json + legacy .matanfolder.json), data-folder fallback
                 var fvi = System.Diagnostics.FileVersionInfo.GetVersionInfo(Store.Exe);
                 var asm = System.Reflection.Assembly.GetExecutingAssembly();
-                chk("version metadata: AssemblyVersion 0.10.0.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.10.0.0" && fvi.FileVersion == "0.10.0.0" && fvi.ProductVersion == "0.10.0-beta" && Updater.Current == fvi.ProductVersion);
+                chk("version metadata: AssemblyVersion 0.13.7.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.13.7.0" && fvi.FileVersion == "0.13.7.0" && fvi.ProductVersion == "0.13.7-beta" && Updater.Current == fvi.ProductVersion);
                 chk("version metadata: product / description / copyright (" + fvi.ProductName + " | " + fvi.Comments + " | " + fvi.LegalCopyright + ")", fvi.ProductName == "DeskPods" && !string.IsNullOrEmpty(fvi.Comments) && fvi.Comments.Contains("frosted glass") && !string.IsNullOrEmpty(fvi.LegalCopyright) && fvi.LegalCopyright.Contains("2026"));
                 {   // Unicode shortcuts (IShellLinkW / IPersistFile): non-ASCII folder + file names must round-trip on any Windows locale
                     string uni = System.IO.Path.Combine(tmp, "uni_\u05D1\u05D3\u05D9\u05E7\u05D4_\u0627\u062E\u062A\u0628\u0627\u0631_\u0442\u0435\u0441\u0442_\u6D4B\u8BD5");
@@ -419,7 +420,7 @@ static class SelfTest
                     var lyr = (UIElement)typeof(FolderWindow).GetField("layers", bf2).GetValue(hw); lyr.Opacity = 1;
                     hw.Show(); hw.UpdateLayout();
                     var cells = (System.Collections.Generic.List<FrameworkElement>)typeof(FolderWindow).GetField("cellEls", bf2).GetValue(hw);
-                    int hitOk = 0, animOk = 0; string miss = "";
+                    int hitOk = 0; string miss = "";
                     for (int ci = 0; ci < cells.Count; ci++)
                     {
                         var cell = cells[ci];
@@ -949,13 +950,12 @@ static class SelfTest
                 var srMw = new ManagerWindow(true); srMw.ShowActivated = false; srMw.Left = -20000; srMw.Top = 0;
                 chk("settings layout: ManagerWindow has a sensible minimum size (MinWidth " + srMw.MinWidth + " >= 960, MinHeight " + srMw.MinHeight + " >= 620) and a default width >= 1040", srMw.MinWidth >= 960 && srMw.MinHeight >= 620 && srMw.Width >= 1040);
                 srMw.Width = srMw.MinWidth; srMw.Height = srMw.MinHeight; srMw.Show(); srMw.UpdateLayout(); Pump(80);
-                Func<DependencyObject, List<FrameworkElement>> rowsOf = null; var srRows = new List<FrameworkElement>();
+                var srRows = new List<FrameworkElement>();
                 Action<DependencyObject> walk = null;
                 walk = d => { if (d == null) return; var fe = d as FrameworkElement; if (fe != null && fe.Tag is string && ((string)fe.Tag).StartsWith("srow:")) srRows.Add(fe); int n = VisualTreeHelper.GetChildrenCount(d); for (int i = 0; i < n; i++) walk(VisualTreeHelper.GetChild(d, i)); };
                 walk(srMw.Content as DependencyObject);
                 int side = srRows.Count(x => (string)x.Tag == "srow:side"), stacked = srRows.Count(x => (string)x.Tag == "srow:stacked");
                 chk("settings layout: rows found in Settings at minimum size (side-by-side switches " + side + ", stacked wide controls " + stacked + ")", side >= 5 && stacked >= 5);
-                Func<DependencyObject, List<TextBlock>> texts = null; 
                 double minText = 9999; int crushed = 0, tall = 0; double maxH = 0;
                 foreach (var r in srRows)
                 {
@@ -1214,7 +1214,7 @@ static class SelfTest
                     bw.Show(); bw.UpdateLayout(); Pump(30); scanFx(bw);
                     chk("folder popup: no live BlurEffect in the visual tree (backdrop blur is pre-rendered once on the CPU), found " + liveBlur, liveBlur == 0);
                     try { bw.Hide(); } catch { }
-                    var withPre = new List<double>(); var noPre = new List<double>(); int hitsBefore = FolderWindow.PrefetchHits; double bestFirst = 1e9; int framesBest = 0; double gapBest = 1e9; double closeFramesBest = 0;
+                    var withPre = new List<double>(); var noPre = new List<double>(); int hitsBefore = FolderWindow.PrefetchHits; int framesBest = 0; double gapBest = 1e9; double closeFramesBest = 0;
                     for (int round = 0; round < 4; round++)
                     {
                         foreach (bool pre in new[] { false, true })
@@ -1288,6 +1288,7 @@ static class SelfTest
             try
             {   // ---- Games folder (opt-in): parsers on fixtures, fallback tracker, no-launcher behaviour, on / off / on lifecycle, integration guards, details window
                 GamesSelfTest.Run(chk, tmp);
+                LockedSelfTest.Run(chk, tmp); WidgetSelfTest.Run(chk, tmp);
                 var gc = GamesHost.BuildCfg(new List<GameInfo> { new GameInfo { Key = "steam:1", Launcher = "Steam", Id = "1", Name = "Alpha" } });
                 chk("games folder: a virtual folder (no Desktop directory, no shortcut) with a translated name and game launch entries", GamesHost.IsGames(gc) && string.IsNullOrEmpty(gc.dir) && gc.name == L.T("משחקים") && gc.apps.Count == 1 && GamesHost.IsGamePath(gc.apps[0].path) && GamesHost.KeyOf(gc.apps[0].path) == "steam:1");
                 string gfile = System.IO.Path.Combine(tmp, "g_drop.txt"); File.WriteAllText(gfile, "x");

@@ -74,23 +74,6 @@ static class Motion
         if (!Sync) return Manual;
         return MaxRate();
     }
-    // the refresh rate of the monitor an element lives on (display only; animations use RateFor)
-    public static int MonitorRateFor(IAnimatable t)
-    {
-        System.Windows.Forms.Screen scr = null;
-        try
-        {
-            var ue = t as UIElement;
-            if (ue != null)
-            {
-                var w = Window.GetWindow(ue);
-                if (w != null) { var h = new System.Windows.Interop.WindowInteropHelper(w).Handle; if (h != IntPtr.Zero) scr = System.Windows.Forms.Screen.FromHandle(h); }
-            }
-            if (scr == null) { System.Drawing.Point p; GetCursorPos(out p); scr = System.Windows.Forms.Screen.FromPoint(p); }
-        }
-        catch { }
-        return Math.Max(30, Math.Min(1000, RateOf(scr)));
-    }
     // frame-driven code (CompositionTarget.Rendering): never throttle below the composition clock in auto sync (no 144/75 beat on the slower monitor)
     public static double FrameGap() { try { return 1.0 / (Sync ? MaxRate() : Manual); } catch { return 1.0 / Math.Max(30, Hz); } }
     static IEasingFunction outEase, springEase;
@@ -319,7 +302,6 @@ static class Ipc
     }
     // "פתח את DeskPods": the main window, opened or brought to the front
     public static MItem CreatorItem(Action pre) { return new MItem(L.T("פתח את DeskPods"), "\uE8F4", () => { if (pre != null) pre(); OpenCreator(); }); }
-    public static bool InHost { get { return host != null; } }
     public static void OpenCreator()
     {
         try
@@ -330,6 +312,7 @@ static class Ipc
         catch (Exception ex) { Crash.Log("OpenCreator", ex); }
     }
     static bool DisposeTrue(Mutex m) { try { m.Dispose(); } catch { } return true; }
+    public static void ShowWidget(string kind) { ShowSettings(false); if (man != null) man.OpenWidget(kind); }
     public static void ShowSettings(bool newFolder)
     {
         if (Environment.GetEnvironmentVariable("MF_TEST_NOSETTINGS") == "1") { Crash.Note("[test] settings window suppressed"); return; }

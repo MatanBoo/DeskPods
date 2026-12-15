@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -23,9 +23,9 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("DeskPods")]
 [assembly: AssemblyProduct("DeskPods")]
-[assembly: AssemblyVersion("0.10.0.0")]
-[assembly: AssemblyFileVersion("0.10.0.0")]
-[assembly: AssemblyInformationalVersion("0.10.0-beta")]
+[assembly: AssemblyVersion("0.13.7.0")]
+[assembly: AssemblyFileVersion("0.13.7.0")]
+[assembly: AssemblyInformationalVersion("0.13.7-beta")]
 [assembly: AssemblyDescription("Modern frosted glass desktop folders for Windows 11")]
 [assembly: AssemblyCopyright("Copyright \u00A9 2026 Matan Agai")]
 
@@ -43,7 +43,8 @@ public class FolderCfg
     public List<AppCfg> apps { get; set; }
     public string dir { get; set; }           // the real directory in the Desktop (see RealFolders)
     public string tint { get; set; }          // v0.9.5: "#RRGGBB" color tint of the folder tile, "" = default glass
-    public string badge { get; set; }         // v0.9.5: one Segoe Fluent / MDL2 glyph shown as a small badge, "" = none
+    public string badge { get; set; }
+    public bool locked { get; set; }          // v0.11: locked folder: items + files live encrypted in LockedVault, never in this json         // v0.9.5: one Segoe Fluent / MDL2 glyph shown as a small badge, "" = none
     public FolderCfg() { apps = new List<AppCfg>(); tint = ""; badge = ""; }
 }
 public class Settings
@@ -97,6 +98,7 @@ public class Settings
     public bool gameHideIcons { get; set; }       // optional: hide desktop icons and folders while a full-screen window (a game) is in front (old behaviour; off = they stay)
     public bool recycleTile { get; set; }         // show the Recycle Bin as a tile on DeskPods' desktop (takeover), without changing Windows' own setting
     public string folderOrder { get; set; }       // "My folders" list order: "name" (default) | "color" | "custom"
+    public bool lockWarnSkip { get; set; }        // v0.11: "Don't show this again" on the locked-folder warning
     public List<string> folderCustom { get; set; } // custom order (folder ids)         // Game Mode is ON by default (false = on): DeskPods goes quiet while a game runs      // Games folder: download missing Steam art once (off = the Games folder never goes online)
     public Settings()
     {
@@ -132,6 +134,7 @@ static class Fx
         var d = new Settings();
         d.hostMode = cur.hostMode; d.takeover = cur.takeover; d.origDoubleClick = cur.origDoubleClick; d.autostart = cur.autostart; d.language = string.IsNullOrEmpty(cur.language) ? "auto" : cur.language;
         d.autoUpdate = cur.autoUpdate; d.firstRunDone = cur.firstRunDone; d.lastUpdateCheckUtc = cur.lastUpdateCheckUtc ?? ""; d.lastSeenVersion = cur.lastSeenVersion ?? ""; d.pendingUpdateNotice = cur.pendingUpdateNotice ?? "";
+        d.lockWarnSkip = cur.lockWarnSkip;
         d.gamesFolder = cur.gamesFolder; d.gamesOnlineArt = cur.gamesOnlineArt; d.gamesNoDetails = cur.gamesNoDetails;
         return d;
     }
@@ -183,7 +186,6 @@ static class Native
     [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventDelegate cb, uint pid, uint tid, uint flags);
     [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr h);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-    [DllImport("user32.dll")] public static extern IntPtr SetParent(IntPtr child, IntPtr parent);
     [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
     [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO mi);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder sb, int n);
@@ -278,6 +280,12 @@ static class IconCache
         lock (d)
         {
             BitmapSource b; string key = size + "|" + path;
+            if (RecycleBin.IsShortcut(path))   // v0.13.2 the bin inside a folder shows its live empty / full icon (read-only check)
+            {
+                key = size + "|rb|" + (RecycleBin.Count() > 0 ? "full" : "empty");
+                if (!d.TryGetValue(key, out b)) { b = Shrink(Native.GetIcon(RecycleBin.Parse, size)); if (b != null) d[key] = b; }
+                if (b != null) return b; key = size + "|" + path;
+            }
             if (d.TryGetValue(key, out b)) return b;
             string cf = CacheFile(path, size);
             if (File.Exists(cf))
@@ -296,6 +304,7 @@ static class IconCache
     {
         if (a == null) return null;
         if (!string.IsNullOrEmpty(a.icon) && File.Exists(a.icon)) { var c = Custom(a.icon); if (c != null) return c; }
+        if (LockedVault.IsVaultPath(a.path)) return LockedVault.IconFor(a);
         return Get(a.path);
     }
     public static BitmapSource Custom(string f)
@@ -457,7 +466,7 @@ static class Store
         var l = new List<FolderCfg>();
         foreach (var f in Directory.GetFiles(FDir, "*.json"))
         {
-            try { var c = js.Deserialize<FolderCfg>(File.ReadAllText(f, Encoding.UTF8)); if (c != null && !string.IsNullOrEmpty(c.id) && c.id != GamesHost.Id) l.Add(c); } catch { }   // the virtual Games folder is not an app folder
+            try { var c = js.Deserialize<FolderCfg>(File.ReadAllText(f, Encoding.UTF8)); if (c != null && !string.IsNullOrEmpty(c.id) && c.id != GamesHost.Id) { LockedVault.Attach(c); l.Add(c); } } catch { }   // the virtual Games folder is not an app folder
         }
         return l.OrderBy(x => x.name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
@@ -465,11 +474,19 @@ static class Store
     {
         var f = System.IO.Path.Combine(FDir, id + ".json");
         if (!File.Exists(f)) return null;
-        try { return js.Deserialize<FolderCfg>(File.ReadAllText(f, Encoding.UTF8)); } catch { return null; }
+        try { var c = js.Deserialize<FolderCfg>(File.ReadAllText(f, Encoding.UTF8)); LockedVault.Attach(c); return c; } catch { return null; }
     }
     public static void SaveJson(FolderCfg c)
     {
-        File.WriteAllText(System.IO.Path.Combine(FDir, c.id + ".json"), js.Serialize(c), U8); lastSelf = Environment.TickCount;
+        if (c.locked) LockedVault.SaveIfOwned(c);   // v0.11: the decrypted list goes only into the encrypted index
+        lastSelf = Environment.TickCount; WriteAtomic(System.IO.Path.Combine(FDir, c.id + ".json"), JsonFor(c)); lastSelf = Environment.TickCount;
+    }
+    // a locked folder's json never holds its items (names, paths, icons)
+    public static string JsonFor(FolderCfg c)
+    {
+        if (c == null || !c.locked) return js.Serialize(c);
+        var keep = c.apps; c.apps = new List<AppCfg>();
+        try { return js.Serialize(c); } finally { c.apps = keep; }
     }
     public static Settings LoadSettings()
     {
@@ -490,7 +507,26 @@ static class Store
     public static string SeenVersion;
     // v0.9.5: the in-app update notice is shared by the host and the settings window; a Settings object loaded before it was set / dismissed must not undo it
     public static string PendingNotice;
-    public static void SaveSettings(Settings s) { if (SeenVersion != null && s != null) s.lastSeenVersion = SeenVersion; if (PendingNotice != null && s != null) s.pendingUpdateNotice = PendingNotice; File.WriteAllText(System.IO.Path.Combine(Dir, "settings.json"), js.Serialize(s), U8); }
+    public static void SaveSettings(Settings s) { if (SeenVersion != null && s != null) s.lastSeenVersion = SeenVersion; if (PendingNotice != null && s != null) s.pendingUpdateNotice = PendingNotice; WriteAtomic(System.IO.Path.Combine(Dir, "settings.json"), js.Serialize(s)); }
+    // v0.13.5 a save never leaves a half-written file (a crash / power cut mid-write used to make a folder or the settings vanish):
+    // the full text goes to a temp file first, then replaces the old one in one step; if that fails it falls back to the old direct write
+    public static void WriteAtomic(string path, string text)
+    {
+        string tmp = path.Substring(0, path.Length - 5) + ".tmp~";   // not *.json, so the folder watcher ignores it
+        for (int i = 0; i < 4; i++)
+        {
+            try
+            {
+                File.WriteAllText(tmp, text, U8);
+                if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+                return;
+            }
+            catch (IOException) { System.Threading.Thread.Sleep(25); }
+            catch (UnauthorizedAccessException) { System.Threading.Thread.Sleep(25); }
+        }
+        try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+        File.WriteAllText(path, text, U8);
+    }
     // the x on the in-app update banner: the notice is gone for good
     public static void ClearPendingNotice() { PendingNotice = ""; try { SaveSettings(LoadSettings()); } catch { } }
 
@@ -525,8 +561,9 @@ static class Store
     public static void Regenerate(FolderCfg f, bool normalized)
     {
         if (GamesHost.IsGames(f)) { SaveJson(f); return; }   // the Games folder has no Desktop directory and no shortcut: only its look is saved
-        if (!normalized) { try { RealFolders.Normalize(f, false); } catch (Exception ex) { Crash.Log("RealFolders.Normalize", ex); } }
-        var icons = f.apps.Take(9).Select(a => IconCache.ForApp(a)).ToList();
+        if (f.locked) { try { LockedDesk.Ensure(f, false); } catch (Exception ex) { Crash.Log("LockedDesk.Ensure", ex); } }
+        if (!normalized && !f.locked) { try { RealFolders.Normalize(f, false); } catch (Exception ex) { Crash.Log("RealFolders.Normalize", ex); } }
+        var icons = f.locked ? new List<BitmapSource>() : f.apps.Take(9).Select(a => IconCache.ForApp(a)).ToList();   // a locked tile never shows what is inside
         string ico = System.IO.Path.Combine(FDir, f.id + "_" + DateTime.UtcNow.Ticks + ".ico");
         string lookAcc = "#0A84FF"; try { lookAcc = LoadSettings().accent; } catch { }
         Gfx.WriteIco(ico, s => FolderLook.Render(s, icons, f, lookAcc));
@@ -550,6 +587,7 @@ static class Store
     public static void Delete(FolderCfg f, bool release)
     {
         if (GamesHost.IsGames(f)) { GamesHost.Apply(false); return; }
+        if (f.locked) { release = false; LockedVault.DeleteVault(f.id); LockedDesk.RemoveDir(f.id); }   // keeps the vault if it still holds encrypted files (the UI asks to remove the lock first)
         if (release)
         {   // whatever is still inside goes the safe way: shortcuts to the Recycle Bin, real files back to the desktop as one tidy block at the folder's spot
             var back = RealFolders.Release(f, false);
@@ -570,8 +608,13 @@ static class Store
         for (int i = 0; i < 30 && HostRunning(); i++) System.Threading.Thread.Sleep(100);
         if (HostRunning())
         {
-            try { int pid = int.Parse(File.ReadAllText(System.IO.Path.Combine(Dir, "host.pid"))); Process.GetProcessById(pid).Kill(); } catch { }
+            try { int pid = int.Parse(File.ReadAllText(System.IO.Path.Combine(Dir, "host.pid")).Trim()); var hp = Process.GetProcessById(pid); if (IsDeskPods(hp)) hp.Kill(); } catch { }   /* v0.13.6 never another app that reused an old id */
         }
+    }
+    // v0.13.6 the forced stop only ever ends a DeskPods process (a stale host.pid can point at another app that got the same id)
+    public static bool IsDeskPods(Process p)
+    {
+        try { return p != null && string.Equals(p.ProcessName, Process.GetCurrentProcess().ProcessName, StringComparison.OrdinalIgnoreCase); } catch { return false; }
     }
     public static void SetHostMode(bool on)
     {
@@ -626,6 +669,13 @@ static class Items
     {
         var added = new List<AppCfg>();
         if (GamesHost.IsGames(f)) return added;   // the Games folder only lists installed games
+        if (f.locked)
+        {   // v0.12.3: from a window (UI thread) the files are encrypted in the background, never on the UI thread
+            var pl = paths.ToArray();
+            if (System.Windows.Threading.Dispatcher.FromThread(System.Threading.Thread.CurrentThread) != null && !LockedVault.SyncForTest)
+            { string fid = f.id; System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => LockedDesk.EncryptInto(null, fid, pl, null, null))); return new List<AppCfg>(); }
+            int sk, kp; return LockedVault.AddPaths(f, pl, out sk, out kp);
+        }
         foreach (var p in paths)
         {
             if (!(File.Exists(p) || Directory.Exists(p))) continue;
@@ -663,6 +713,8 @@ static class Items
     public static bool Adopt(FolderCfg f, AppCfg it)
     {
         if (GamesHost.IsGames(f) || (it != null && GamesHost.IsGamePath(it.path))) return false;
+        if (it == null || LockedVault.IsVaultPath(it.path)) return false;   // an encrypted item never leaves its vault this way
+        if (f.locked) return LockedVault.Adopt(f, it);
         if (f.apps.Any(x => SamePath(x.path, it.path))) return false;
         f.apps.Add(it);
         if (!string.IsNullOrEmpty(f.dir) || RealFolders.InAppDir(it.path)) { try { RealFolders.EnsureDir(f); RealFolders.Place(f, it, false); } catch { } }
@@ -962,7 +1014,6 @@ class FolderWindow : Window
     readonly List<Action> pressAnim = new List<Action>();
     readonly List<FrameworkElement> cellEls = new List<FrameworkElement>();
     public ScrollViewer AppsScroll; public SmoothScroll Scroller;
-    public IList<FrameworkElement> Cells { get { return cellEls; } }
     public static FolderWindow Visible;
     public bool IsOpen { get { return visibleNow; } }   // the folder that is open right now (typing that lands on the desktop / a folder icon is passed to it)
     public bool ForwardText(string t) { if (!visibleNow || closing || string.IsNullOrEmpty(t)) return false; bool ok = TypeSearch(t); if (!TestOffscreen) Grab(); return ok; }   // smooth wheel scrolling when a folder holds more than fits
@@ -979,10 +1030,12 @@ class FolderWindow : Window
     public const int OpenZoomMs = 170, OpenFadeMs = 150, CloseMs = 120;
     // selftest / benchmark hooks: place the popup far off-screen (it is still composed by the GPU at full size) and never grab the mouse
     public static bool TestOffscreen;
-    public static double TCaptureMs, TBuildMs, TShowMs, TCopyMs, TSrcMs, TBlurMs;   // last Present(): screen capture + blur, content build, Show()
+    public static double TCaptureMs, TBuildMs, TShowMs, TCopyMs, TBlurMs;   // last Present(): screen capture + blur, content build, Show()
     public FolderWindow(FolderCfg cfg, bool hosted)
     {
         Cfg = cfg; this.hosted = hosted;
+        PreviewMouseMove += (s0, e0) => { if (Cfg != null && Cfg.locked) LockedVault.Touch(Cfg.id); };
+        PreviewKeyDown += (s0, e0) => { if (Cfg != null && Cfg.locked) LockedVault.Touch(Cfg.id); };
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; Topmost = true;
         WindowStartupLocation = WindowStartupLocation.Manual; Background = Brushes.Black; Title = cfg.name;
         UseLayoutRounding = true; AllowDrop = true;
@@ -1352,7 +1405,6 @@ class FolderWindow : Window
     [DllImport("user32.dll", EntryPoint = "WindowFromPoint")] static extern IntPtr HwndWinFromPoint(Native.POINT p);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
-    void HoverUnderCursor() { HoverTick(true); }
     void StartHoverTrack()
     {
         if (hoverT == null) { hoverT = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(15) }; hoverT.Tick += (s, e) => HoverTick(false); }
@@ -1576,6 +1628,24 @@ class FolderWindow : Window
             if (gi != null && Directory.Exists(gi.InstallDir ?? "")) list.Add(new MItem(L.T("פתח את תיקיית המשחק"), "\uE838", () => { GamesHost.OpenFolder(gi.InstallDir); Quit(); }));
             OpenMenu(list); return;
         }
+        if (Cfg.locked)
+        {   // v0.11 locked folder: no file location / moving out; a file leaves the vault only decrypted, on purpose
+            bool vf = LockedVault.IsVaultPath(app.path);
+            list.Add(new MItem(L.T("פתח"), "\uE8A7", () => Launch(app)));
+            if (!vf) list.Add(new MItem(L.T("הפעל כמנהל"), "\uE7EF", () => Launch(app, true)));
+            list.Add(MItem.Separator());
+            list.Add(new MItem(L.T("שנה שם"), "\uE8AC", () => RenameApp(app)));
+            list.Add(new MItem(L.T("שנה סמל"), "\uE91B", () => ChangeIcon(app)));
+            if (!string.IsNullOrEmpty(app.icon)) list.Add(new MItem(L.T("אפס סמל"), "\uE777", () => { app.icon = null; Commit(-1); }));
+            list.Add(MItem.Separator());
+            if (vf)
+            {
+                list.Add(new MItem(L.T("הוצא לשולחן העבודה (מפוענח)"), "\uE785", () => LockedExtract(app)));
+                list.Add(new MItem(L.T("מחק לצמיתות"), "\uE74D", () => LockedDelete(app)) { Danger = true });
+            }
+            else list.Add(new MItem(L.T("הסר מהתיקייה"), "\uE74D", () => RemoveItem(app, null, false)) { Danger = true });
+            OpenMenu(list); return;
+        }
         list.Add(new MItem(L.T("פתח"), "\uE8A7", () => Launch(app)));
         list.Add(new MItem(L.T("הפעל כמנהל"), "\uE7EF", () => Launch(app, true)));
         list.Add(MItem.Separator());
@@ -1606,6 +1676,19 @@ class FolderWindow : Window
             list.Add(new MItem(L.T("כבה את תיקיית המשחקים"), "\uE7E8", () => { Quit(); Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => GamesHost.TurnOff(null))); }) { Danger = true });
             OpenMenu(list); return;
         }
+        if (Cfg.locked)
+        {
+            list.Add(new MItem(L.T("נעל עכשיו"), LockedVault.LockGlyph, () => Quit()));
+            list.Add(new MItem(L.T("שנה שם לתיקייה"), "\uE8AC", () => RenameTitle()));
+            list.Add(new MItem(L.T("הוסף קבצים"), "\uE710", () => AddApps()));
+            if (Cfg.apps.Count > 1) { list.Add(new MItem(L.T("מיין לפי א'-ב'"), "\uE8CB", () => SortBy(false))); list.Add(new MItem(L.T("מיין לפי שימוש"), "\uE81C", () => SortBy(true))); }
+            list.Add(MItem.Separator());
+            LockedUi.AddSettingsItems(list, Cfg, this, () => busy++, removed => { busy--; if (removed) { if (Deleted != null) Deleted(Cfg.id); Quit(); } else if (visibleNow && !closing) Grab(); });
+            list.Add(Ipc.CreatorItem(() => Quit()));
+            list.Add(MItem.Separator());
+            list.Add(new MItem(L.T("מחק תיקייה"), "\uE74D", () => DeleteFolder()) { Danger = true });
+            OpenMenu(list); return;
+        }
         list.Add(new MItem(L.T("שנה שם לתיקייה"), "\uE8AC", () => RenameTitle()));
         list.Add(new MItem(L.T("הוסף אפליקציה"), "\uE710", () => AddApps()));
         if (Cfg.apps.Count > 1)
@@ -1617,6 +1700,8 @@ class FolderWindow : Window
             list.Add(new MItem(L.T("פתח בסייר הקבצים"), "\uE838", () => { try { Process.Start("explorer.exe", "\"" + Cfg.dir + "\""); } catch { } Quit(); }));
         list.Add(Ipc.CreatorItem(() => Quit()));
         list.Add(MItem.Separator());
+        if (!string.IsNullOrEmpty(Cfg.dir) && Directory.Exists(Cfg.dir))
+            list.Add(new MItem(L.T("נעל את התיקייה"), LockedVault.LockGlyph, () => { busy++; bool lk = false; try { lk = LockedUi.LockExisting(this, Cfg); } catch (Exception ex) { Crash.Log("lock existing", ex); } busy--; if (lk) Quit(); }));   // v0.11.2
         if (!string.IsNullOrEmpty(Cfg.dir) && Directory.Exists(Cfg.dir))
             list.Add(new MItem(L.T("הפוך לתיקיית Windows רגילה"), "\uE8B7", () => ToWindowsFolder()));
         list.Add(new MItem(L.T("מחק תיקייה"), "\uE74D", () => DeleteFolder()) { Danger = true });
@@ -1781,8 +1866,43 @@ class FolderWindow : Window
         if (Deleted != null) Deleted(Cfg.id);
         Quit();
     }
+    void LockedExtract(AppCfg app)
+    {
+        busy++;
+        try { var p = LockedVault.Extract(Cfg.id, app, Store.Desktop); if (p != null) { Commit(-1); Flash(L.T("הוצא לשולחן העבודה")); } }
+        catch (Exception ex) { Dlg.Info(this, L.T("לא ניתן להוציא"), ex.Message); }
+        finally { busy--; }
+        if (visibleNow && !closing) Grab();
+    }
+    void LockedDelete(AppCfg app)
+    {
+        busy++; int r;
+        try { r = Dlg.Show(this, L.T("מחק לצמיתות"), string.Format(L.T("למחוק לצמיתות את \"{0}\"?\nהקובץ המוצפן יימחק מהמחשב ואי אפשר יהיה לשחזר אותו."), app.name), new[] { L.T("מחק"), L.T("ביטול") }, -1, 0); }
+        finally { busy--; }
+        if (r == 0) { LockedVault.DeleteItem(Cfg.id, app); Commit(-1); }
+        if (visibleNow && !closing) Grab();
+    }
+    // v0.11: files dropped into an open locked folder are encrypted on a background thread (the folder stays smooth), then committed here
+    void LockedDrop(string[] paths)
+    {
+        Crash.Note("[locked] drop into the open folder: " + paths.Length + " path(s), unlocked=" + LockedVault.IsUnlocked(Cfg.id));
+        if (!LockedVault.IsUnlocked(Cfg.id)) { LockedDesk.EncryptInto(this, Cfg.id, paths, L.T("גררת קבצים לתיקייה נעולה. הקלד את הסיסמה כדי להצפין אותם."), null); return; }
+        busy++; string fid = Cfg.id;
+        Flash(L.T("מצפין…"));
+        System.Threading.Tasks.Task.Factory.StartNew(() => LockedVault.Prepare(fid, paths, (i, n) => Dispatcher.BeginInvoke(new Action(() => { if (n > 1) Flash(string.Format(L.T("מצפין {0} מתוך {1}…"), i, n)); }))))
+            .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                busy--;
+                var preps = t.Exception == null ? t.Result : new List<VaultPrep>();
+                if (t.Exception != null) Crash.Log("locked drop", t.Exception);
+                int sk; var added = LockedVault.Commit(Cfg, preps, out sk);
+                if (added.Count > 0) { Commit(Cfg.apps.IndexOf(added[0])); Flash(L.T("＋ הוצפנו ") + added.Count); }
+                if (sk > 0) Flash(L.T("חלק מהפריטים לא נוספו (תיקיות לא נתמכות)"));
+            })));
+    }
     void DeleteFolder()
     {
+        if (Cfg.locked) { busy++; bool can; try { can = LockedUi.CanDelete(this, Cfg); } finally { busy--; } if (!can) return; }
         busy++; int r;
         try { r = Dlg.Show(this, L.T("מחיקת תיקייה"), DeleteText(Cfg), new[] { L.T("מחק"), L.T("ביטול") }, -1, 0); }
         finally { busy--; }
@@ -1823,6 +1943,7 @@ class FolderWindow : Window
     void StartDrag(AppCfg app, FrameworkElement cell)
     {
         if (GamesHost.IsGames(Cfg) || (app != null && GamesHost.IsGamePath(app.path))) return;   // games are launch entries, not files
+        if (Cfg.locked) return;   // v0.11: nothing is dragged out of a locked folder (use "take out to the desktop")
         dragging = true;
         var oldT = cell.RenderTransform; var oldO = cell.RenderTransformOrigin;
         var phs = new ScaleTransform(1, 1); cell.RenderTransformOrigin = new Point(0.5, 0.5); cell.RenderTransform = phs;
@@ -1851,7 +1972,7 @@ class FolderWindow : Window
         bool inPanel = IsInside(e.OriginalSource as DependencyObject, panelHost);
         bool item = Items.HasItem(e.Data), files = Items.HasFiles(e.Data);
         if (item) e.Effects = DragDropEffects.Move;
-        else if (files && inPanel) e.Effects = DragDropEffects.Copy;
+        else if (files && (inPanel || Cfg.locked)) e.Effects = DragDropEffects.Copy;   // v0.11.1: a locked folder takes files dropped anywhere on it
         else e.Effects = DragDropEffects.None;
         SetGlow(inPanel && e.Effects != DragDropEffects.None && !(item && IsSelfItem(e.Data)));
         e.Handled = true;
@@ -1888,14 +2009,16 @@ class FolderWindow : Window
                 if (from >= 0 && from != to) { var a = Cfg.apps[from]; Cfg.apps.RemoveAt(from); Cfg.apps.Insert(to, a); }
                 Items.Mark("keep"); return;
             }
+            if (Cfg.locked) { bool okL = Items.Adopt(Cfg, item); Items.Mark(okL ? "move" : "keep"); if (okL) Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => { Commit(Cfg.apps.Count - 1); Flash(L.T("＋ נוסף")); })); return; }
             Items.Adopt(Cfg, item);
             Items.Mark("move");
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => { Commit(Cfg.apps.Count - 1); Flash(L.T("＋ נוסף")); }));
         }
-        else if (inPanel && Items.HasFiles(e.Data))
+        else if ((inPanel || Cfg.locked) && Items.HasFiles(e.Data))
         {
             e.Effects = DragDropEffects.Copy;
             var paths = Items.Paths(e.Data);
+            if (Cfg.locked) { Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => LockedDrop(paths))); return; }
             Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
                 var added = Items.AddPaths(Cfg, paths);
@@ -1934,6 +2057,18 @@ class FolderWindow : Window
     }
     void DoLaunch(AppCfg app, bool admin = false)
     {
+        if (Cfg.locked && LockedVault.IsVaultPath(app.path))
+        {   // v0.11: decrypt to a temporary copy on a background thread, then open it
+            busy++; string fid = Cfg.id;
+            System.Threading.Tasks.Task.Factory.StartNew(() => LockedVault.Materialize(fid, app)).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                busy--;
+                try { if (t.Exception != null || t.Result == null) throw (Exception)t.Exception ?? new FileNotFoundException(app.name); Process.Start(new ProcessStartInfo(t.Result) { UseShellExecute = true }); FolderSort.CountLaunch(Cfg, app); }
+                catch (Exception ex) { busy++; Dlg.Info(this, L.T("לא ניתן לפתוח"), app.name + "\n" + (ex.InnerException ?? ex).Message); busy--; }
+                Quit();
+            })));
+            return;
+        }
         try
         {
             ProcessStartInfo psi;
@@ -1984,8 +2119,13 @@ class FolderWindow : Window
 // ---------------------------------------------------------------- toast (non-host drops onto the .lnk)
 class ToastWindow : Window
 {
-    public ToastWindow(string text)
+    public static int ShutdownRequests;   // selftest
+    public static bool TestOffscreen;
+    readonly bool hostedToast;
+    public ToastWindow(string text) : this(text, false) { }
+    public ToastWindow(string text, bool hosted)
     {
+        hostedToast = hosted;
         WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false; Topmost = true;
         ResizeMode = ResizeMode.NoResize; ShowActivated = false; SizeToContent = SizeToContent.WidthAndHeight; FlowDirection = L.Flow;
         var acc = Gfx.Parse(Store.LoadSettings().accent);
@@ -2007,6 +2147,7 @@ class ToastWindow : Window
         {
             var wa = SystemParameters.WorkArea;
             Left = wa.Left + (wa.Width - ActualWidth) / 2; Top = wa.Bottom - ActualHeight - 30;
+            if (TestOffscreen) Left = -20000;
             var sp2 = new ElasticEase { Oscillations = 1, Springiness = 4, EasingMode = EasingMode.EaseOut };
             sc.BeginAnimation(ScaleTransform.ScaleXProperty, Motion.P(new DoubleAnimation(0.6, 1, TimeSpan.FromMilliseconds(450)) { EasingFunction = sp2 }));
             sc.BeginAnimation(ScaleTransform.ScaleYProperty, Motion.P(new DoubleAnimation(0.6, 1, TimeSpan.FromMilliseconds(450)) { EasingFunction = sp2 }));
@@ -2015,7 +2156,7 @@ class ToastWindow : Window
             t.Tick += (a, b) =>
             {
                 t.Stop();
-                var f = Motion.P(new DoubleAnimation(0, TimeSpan.FromMilliseconds(260))); f.Completed += (x, y) => Application.Current.Shutdown();
+                var f = Motion.P(new DoubleAnimation(0, TimeSpan.FromMilliseconds(260))); f.Completed += (x, y) => { if (hostedToast) { try { Close(); } catch { } return; } ShutdownRequests++; Application.Current.Shutdown(); };
                 BeginAnimation(OpacityProperty, f);
             };
             t.Start();
@@ -2252,24 +2393,6 @@ class Widget : Window
         hover.CornerRadius = new CornerRadius(6); hover.Margin = new Thickness(1);
         Apply();
     }
-    // sit directly above the desktop layer, below every app (re-run after Show Desktop raises the desktop)
-    public void PlaceBehind()
-    {
-        try
-        {
-            var h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-            IntPtr dl = Native.DesktopLayer(); IntPtr after = new IntPtr(-2);   // HWND_NOTOPMOST
-            if (dl != IntPtr.Zero)
-            {
-                IntPtr prev = Native.GetWindow(dl, 3);   // GW_HWNDPREV
-                while (prev != IntPtr.Zero && prev != h && (Native.GetWindowLong(prev, -20) & 0x8) != 0) prev = Native.GetWindow(prev, 3);
-                if (prev == h) return;
-                if (prev != IntPtr.Zero) after = prev;
-            }
-            Native.SetWindowPos(h, after, 0, 0, 0, 0, 0x1 | 0x2 | 0x10);
-        }
-        catch { }
-    }
         public void Flash()
     {
         var acc = Gfx.Parse(host.Settings.accent);
@@ -2499,7 +2622,6 @@ class HostApp
         try { deb.Stop(); deb.Start(); rdeb.Stop(); rdeb.Start(); } catch { }        // folder files / Desktop changes made during the game
     }
     public void ScheduleTrim() { if (trimT != null) { trimT.Stop(); trimT.Start(); } }
-    public int PopupCount { get { return popups.Count; } }
     // the popup window of a folder, created on first use (idempotent). null when the folder has no widget (anymore)
     public FolderWindow EnsurePopup(string id) { return popups.Ensure(id); }
     FolderWindow MakePopup(string id)
@@ -2507,7 +2629,7 @@ class HostApp
         Widget w; if (!widgets.TryGetValue(id, out w)) return null;
         var c = w.Cfg;
         var p = new FolderWindow(c, true); p.Changed += cc => { Widget ww; if (widgets.TryGetValue(cc.id, out ww)) ww.Refresh(cc); };
-        p.Hidden += () => { trimT.Stop(); trimT.Start(); };
+        p.Hidden += () => { trimT.Stop(); trimT.Start(); if (p.Cfg != null && p.Cfg.locked) LockedVault.Lock(p.Cfg.id); };   // v0.11: closing a locked folder locks it
         p.OtherChanged += c2 => { Widget w2; if (widgets.TryGetValue(c2.id, out w2)) w2.Refresh(c2); FolderWindow p2; if (popups.TryGetValue(c2.id, out p2)) p2.Cfg = c2; };
         p.Deleted += id2 => App.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => Reload()));
         return p;
@@ -2558,6 +2680,7 @@ class HostApp
     }
     public bool DeleteFolderQuiet(FolderCfg f)
     {   // same safe removal as the single "delete folder" action: everything inside goes back to the desktop, only the emptied folder is removed
+        if (f != null && f.locked && LockedVault.HasFiles(f.id)) return false;   // v0.11: never destroys encrypted files
         try { DeleteFolderItems(f); Store.Delete(f); return true; } catch { return false; }
     }
     static FolderDelete.Act ActOf(AppCfg a)
@@ -2568,7 +2691,7 @@ class HostApp
     }
     public static void CountDeletable(FolderCfg f, out int shortcuts, out int files)
     {
-        shortcuts = 0; files = 0; if (f == null || f.apps == null || GamesHost.IsGames(f)) return;
+        shortcuts = 0; files = 0; if (f == null || f.apps == null || GamesHost.IsGames(f) || f.locked) return;
         foreach (var a in f.apps) { var k = ActOf(a); if (k == FolderDelete.Act.Recycle) shortcuts++; else if (k == FolderDelete.Act.Restore) files++; }
     }
     // every way of deleting a folder: its shortcuts go to the Recycle Bin in ONE undoable operation (FOF_ALLOWUNDO, never a permanent delete);
@@ -2576,7 +2699,7 @@ class HostApp
     // Anything the Recycle Bin did not take stays and goes back to the desktop too (nothing is ever lost).
     public static void DeleteFolderItems(FolderCfg f)
     {
-        if (f == null || GamesHost.IsGames(f)) return;
+        if (f == null || GamesHost.IsGames(f) || f.locked) return;   // a locked folder's items are never recycled or moved this way
         var apps = f.apps.ToList();
         var rec = apps.Where(a => ActOf(a) == FolderDelete.Act.Recycle && File.Exists(a.path)).Select(a => a.path).ToList();
         if (rec.Count > 0) { try { var err = ShellOps.RecycleMany(rec); if (!string.IsNullOrEmpty(err)) Crash.Note("[delete folder] recycle: " + err); } catch (Exception ex) { Crash.Log("delete folder recycle", ex); } }
@@ -2607,6 +2730,14 @@ class HostApp
             list.Add(new MItem(L.T("כבה את תיקיית המשחקים"), "\uE7E8", () => GamesHost.TurnOff(null)) { Danger = true });
             MenuWindow.Open(list, null); return;
         }
+        if (f.locked)
+        {
+            LockedUi.AddSettingsItems(list, f, null, null, removed => { if (removed) Reload(); });
+            list.Add(Ipc.CreatorItem(null));
+            list.Add(MItem.Separator());
+            list.Add(new MItem(L.T("מחק תיקייה"), "\uE74D", () => DeleteFolder(w)) { Danger = true });
+            MenuWindow.Open(list, null); return;
+        }
         list.Add(new MItem(L.T("שנה שם לתיקייה"), "\uE8AC", () => Open(f.id, true)));
         list.Add(new MItem(L.T("הוסף אפליקציה"), "\uE710", () => AddApps(w)));
         if (f.apps.Count > 1)
@@ -2618,6 +2749,8 @@ class HostApp
             list.Add(new MItem(L.T("פתח בסייר הקבצים"), "\uE838", () => { try { Process.Start("explorer.exe", "\"" + f.dir + "\""); } catch { } }));
         list.Add(Ipc.CreatorItem(null));
         list.Add(MItem.Separator());
+        if (!string.IsNullOrEmpty(f.dir) && Directory.Exists(f.dir))
+            list.Add(new MItem(L.T("נעל את התיקייה"), LockedVault.LockGlyph, () => { bool lk = false; try { lk = LockedUi.LockExisting(null, f); } catch (Exception ex) { Crash.Log("lock existing", ex); } if (lk) Reload(); }));   // v0.11.2
         list.Add(new MItem(L.T("מחק תיקייה"), "\uE74D", () => DeleteFolder(w)) { Danger = true });
         MenuWindow.Open(list, null);
     }
@@ -2640,6 +2773,7 @@ class HostApp
     void DeleteFolder(Widget w)
     {
         var f = w.Cfg;
+        if (!LockedUi.CanDelete(null, f)) return;
         int r = Dlg.Show(null, L.T("מחיקת תיקייה"), FolderWindow.DeleteText(f), new[] { L.T("מחק"), L.T("ביטול") }, -1, 0);
         if (r != 0) return;
         DeleteFolderQuiet(f); Reload();
@@ -2647,8 +2781,11 @@ class HostApp
     public void Open(string id, bool rename = false)
     {
         if (id == GamesHost.Id) GamesHost.OnFolderOpened();   // a quick rescan when the list is older than 20 s
+        Widget lw;
+        if (widgets.TryGetValue(id, out lw) && lw.Cfg != null && lw.Cfg.locked && !LockedVault.IsUnlocked(id) && !LockedUi.Unlock(null, lw.Cfg)) return;   // v0.11
         var p = EnsurePopup(id);
         if (p == null) return;
+        if (p.Cfg != null && p.Cfg.locked) { var fresh = Store.Load(id); if (fresh != null) p.Cfg = fresh; LockedVault.Touch(id); }
         p.RenameOnShow = rename;
         if (trimT != null) trimT.Stop();
         var sw = Stopwatch.StartNew();
@@ -2679,6 +2816,16 @@ class HostApp
     {
         var f = w.Cfg; int added = 0;
         if (GamesHost.IsGames(f)) { e.Effects = DragDropEffects.None; return; }
+        if (f.locked)
+        {   // v0.11.1: files dropped on a locked folder's icon are encrypted (password / Windows Hello first when it is locked), in the background
+            if (Items.HasItem(e.Data)) Items.Mark("keep");
+            var lp = Items.Paths(e.Data);
+            Crash.Note("[locked] drop on icon: " + lp.Length + " path(s), unlocked=" + LockedVault.IsUnlocked(f.id));
+            if (lp.Length == 0) { e.Effects = DragDropEffects.None; return; }
+            e.Effects = DragDropEffects.Copy; string lid = f.id;
+            App.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => LockedDesk.EncryptInto(null, lid, lp, L.T("גררת קבצים לתיקייה נעולה. הקלד את הסיסמה כדי להצפין אותם."), null)));
+            return;
+        }
         var grp = DeskSel.GroupOf(e.Data);
         if (grp.Count > 1 && e.Data.GetDataPresent("DeskPodsDeskItem"))
         {   // a desktop multi-selection dropped on an app folder: the regular items move in; app folders in the selection are never nested and stay put
@@ -2940,7 +3087,7 @@ class PickerWindow : Window
 }
 
 // ---------------------------------------------------------------- manager
-class ManagerWindow : Window
+partial class ManagerWindow : Window
 {
     readonly List<FolderCfg> folders = Store.LoadAll();
     readonly HashSet<string> newIds = new HashSet<string>();
@@ -2976,13 +3123,14 @@ class ManagerWindow : Window
         sg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         sg.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         sg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var hd = UI.Lbl(L.T("התיקיות שלי"), 22, true, 1); hd.Margin = new Thickness(6, 0, 0, 16); sg.Children.Add(hd); sideHd = hd;
-        var ssv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = sideList };
+        var hd = UI.Lbl(L.T("התיקיות שלי"), 22, true, 1); hd.Margin = new Thickness(6, 0, 0, 16); sg.Children.Add(FoldersHeader(hd)); sideHd = hd;
+        var ssv = new ScrollViewer { Tag = "side-scroll", VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = sideList };
         Grid.SetRow(ssv, 1); sg.Children.Add(ssv);
         var bot = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
         newBtn = UI.Btn(rd, L.T("＋  תיקייה חדשה"), Accent, Colors.White); newBtn.Margin = new Thickness(0, 0, 0, 8); newBtn.Click += (s, e) => NewFolder();
         settingsBtn = UI.Btn(rd, L.T("הגדרות"), W(0x24), Colors.White); settingsBtn.Click += (s, e) => OpenSettings();
-        bot.Children.Add(newBtn); bot.Children.Add(settingsBtn);
+        lockBtn = UI.Btn(rd, L.T("＋  תיקייה נעולה חדשה"), W(0x24), Colors.White); lockBtn.Margin = new Thickness(0, 0, 0, 8); lockBtn.Click += (s, e) => NewLockedFolder();
+        bot.Children.Add(newBtn); bot.Children.Add(lockBtn); bot.Children.Add(settingsBtn);
         Grid.SetRow(bot, 2); sg.Children.Add(bot);
         side.Child = sg; root.Children.Add(side);
         mainHost.Background = Brushes.Transparent; MakeDrop(mainHost, () => showSettings ? null : cur, on => { });
@@ -3048,7 +3196,7 @@ class ManagerWindow : Window
     public void RefreshFromStore(bool applyLang)
     {
         try { st = Store.LoadSettings(); } catch { return; }
-        if (applyLang) { L.Apply(st.language); FlowDirection = L.Flow; Title = L.T("DeskPods"); if (sideHd != null) sideHd.Text = L.T("התיקיות שלי"); if (newBtn != null) newBtn.Content = L.T("＋  תיקייה חדשה"); if (settingsBtn != null) settingsBtn.Content = L.T("הגדרות"); }
+        if (applyLang) { L.Apply(st.language); FlowDirection = L.Flow; Title = L.T("DeskPods"); if (sideHd != null) sideHd.Text = L.T("התיקיות שלי"); if (lockBtn != null) lockBtn.Content = L.T("＋  תיקייה נעולה חדשה"); if (newBtn != null) newBtn.Content = L.T("＋  תיקייה חדשה"); if (settingsBtn != null) settingsBtn.Content = L.T("הגדרות"); }
         if (newBtn != null) newBtn.Background = new SolidColorBrush(Accent);
         BuildSide(); BuildMain(); RefreshUpdateBanner();
     }
@@ -3059,8 +3207,11 @@ class ManagerWindow : Window
         if (sideHd != null) sideHd.Text = L.T("התיקיות שלי");
         if (newBtn != null) newBtn.Content = L.T("＋  תיקייה חדשה");
         if (settingsBtn != null) settingsBtn.Content = L.T("הגדרות");
+        if (lockBtn != null) lockBtn.Content = L.T("＋  תיקייה נעולה חדשה");   // v0.13.2 was left in the first language
         BuildSide(); BuildMain(); RefreshUpdateBanner();
     }
+    Button lockBtn;
+    public void OpenSettingsForAudit() { OpenSettings(); }
     // ---- updates: version, opt-in automatic updates, manual check + install (all network work on a background thread)
     TextBlock updStatus; Button updCheck, updInstall; bool updBusy;
     FrameworkElement UpdatesCard()
@@ -3193,6 +3344,15 @@ class ManagerWindow : Window
         showSettings = true; showAll = false; cur = null; BuildSide(); BuildMain();
     }
     public void RequestNewFolder() { NewFolder(); }
+    void NewLockedFolder()
+    {
+        if (!ConfirmLeave()) return;
+        var c = LockedUi.Create(this, false, 0, 0); if (c == null) return;
+        LockedVault.Lock(c.id);
+        HostApp.NotifyFolderChanged(c.id);
+        var fresh = Store.Load(c.id) ?? c; folders.Add(fresh); cur = fresh; showSettings = false; showAll = false; dirty = false;
+        BuildSide(); BuildMain();
+    }
     void NewFolder()
     {
         if (!ConfirmLeave()) return;
@@ -3220,6 +3380,7 @@ class ManagerWindow : Window
     void DeleteCur()
     {
         if (cur == null) return;
+        if (!LockedUi.CanDelete(this, cur)) return;
         var r = Dlg.Show(this, L.T("מחיקת תיקייה"), FolderWindow.DeleteText(cur), new[] { L.T("מחק"), L.T("ביטול") }, -1, 0);
         if (r != 0) return;
         HostApp.DeleteFolderItems(cur);
@@ -3232,8 +3393,8 @@ class ManagerWindow : Window
     void BuildSide()
     {
         sideList.Children.Clear();
-        sideList.Children.Add(AllRow());
-        foreach (var f in Ordered())
+        if (foldersOpen) sideList.Children.Add(AllRow());
+        if (foldersOpen) foreach (var f in Ordered())
         {
             var fc = f; bool sel = f == cur && !showSettings;
             var row = new Border { CornerRadius = new CornerRadius(16), Padding = new Thickness(10), Margin = new Thickness(0, 0, 0, 6), Cursor = Cursors.Hand,
@@ -3262,7 +3423,8 @@ class ManagerWindow : Window
             MakeDrop(row, () => fc, on => row.Background = on ? new SolidColorBrush(Color.FromArgb(0x66, Accent.R, Accent.G, Accent.B)) : ((fc == cur && !showSettings) ? new SolidColorBrush(W(0x2A)) : Brushes.Transparent));
             sideList.Children.Add(row);
         }
-        if (folders.Count == 0) { var t = UI.Lbl(L.T("עדיין אין תיקיות"), 13.5, false, 0.5); t.Margin = new Thickness(8, 10, 8, 0); sideList.Children.Add(t); }
+        if (foldersOpen && folders.Count == 0) { var t = UI.Lbl(L.T("עדיין אין תיקיות"), 13.5, false, 0.5); t.Margin = new Thickness(8, 10, 8, 0); sideList.Children.Add(t); }
+        AddWidgetsSide();   // widgets: a collapsible section under the folders
         if (settingsBtn != null) settingsBtn.Background = new SolidColorBrush(showSettings ? Color.FromArgb(0x55, 255, 255, 255) : W(0x24));
         if (newBtn != null) newBtn.Background = new SolidColorBrush(Accent);
     }
@@ -3272,6 +3434,7 @@ class ManagerWindow : Window
     {
         nameBox = null; statusTxt = null; appsPanel = null; previewImg = null; appsCount = null;
         if (showSettings) { BuildSettings(); return; }
+        if (OnWidgetPage) { BuildWidgetPage(); return; }
         if (showAll && cur == null) { BuildAllFolders(); return; }
         if (cur == null)
         {
@@ -3320,7 +3483,19 @@ class ManagerWindow : Window
         appsPanel = new StackPanel();
         var appsBody = new StackPanel(); appsBody.Children.Add(tools); appsBody.Children.Add(appsPanel);
         var appsSec = Collapsible(appsCount, appsBody, "apps"); appsSec.Margin = new Thickness(0, 14, 0, 0);
-        Grid.SetRow(appsSec, 2); g.Children.Add(appsSec);
+        FrameworkElement appsEl = appsSec;
+        if (cur.locked)
+        {   // v0.11: a locked folder shows only its lock settings here (its items are encrypted)
+            string lid = cur.id;
+            appsEl = LockedUi.ManagerCard(this, cur, rd, Accent, removed =>
+            {
+                var fresh = Store.Load(lid); int ix = folders.FindIndex(x => x.id == lid);
+                if (fresh != null && ix >= 0) { folders[ix] = fresh; cur = fresh; }
+                if (removed) HostApp.NotifyFolderChanged(lid);
+                BuildSide(); BuildMain();
+            });
+        }
+        Grid.SetRow(appsEl, 2); g.Children.Add(appsEl);
 
         var foot = new Grid { Margin = new Thickness(0, 16, 0, 0) };
         foot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -3329,7 +3504,21 @@ class ManagerWindow : Window
         var del = UI.Btn(rd, L.T("מחק תיקייה"), Color.FromArgb(0x30, 0xFF, 0x45, 0x3A), Color.FromRgb(0xFF, 0x7A, 0x70)); del.Click += (s, e) => DeleteCur();
         statusTxt = UI.Lbl("", 13.5, false, 0.7); statusTxt.VerticalAlignment = VerticalAlignment.Center; statusTxt.Margin = new Thickness(18, 0, 18, 0);
         var save = UI.Btn(rd, L.T("שמור"), Accent, Colors.White); save.Padding = new Thickness(40, 11, 40, 11); save.FontWeight = FontWeights.SemiBold; save.Click += (s, e) => Save();
-        foot.Children.Add(del); Grid.SetColumn(statusTxt, 1); foot.Children.Add(statusTxt); Grid.SetColumn(save, 2); foot.Children.Add(save);
+        FrameworkElement delEl = del;
+        if (!cur.locked && !GamesHost.IsGames(cur) && !string.IsNullOrEmpty(cur.dir) && Directory.Exists(cur.dir))
+        {   // v0.11.2: lock this folder (its files are encrypted into a vault)
+            var lkb = UI.Btn(rd, L.T("נעל את התיקייה"), Color.FromArgb(0x2E, 255, 255, 255), Colors.White); lkb.Margin = new Thickness(8, 0, 0, 0); lkb.Tag = "lock-existing";
+            string lid2 = cur.id; var lf = cur;
+            lkb.Click += (s, e) =>
+            {
+                if (!LockedUi.LockExisting(this, lf)) return;
+                var fresh = Store.Load(lid2); int ix = folders.FindIndex(x => x.id == lid2);
+                if (fresh != null && ix >= 0) { folders[ix] = fresh; cur = fresh; }
+                HostApp.NotifyFolderChanged(lid2); BuildSide(); BuildMain();
+            };
+            var dp = new StackPanel { Orientation = Orientation.Horizontal }; dp.Children.Add(del); dp.Children.Add(lkb); delEl = dp;
+        }
+        foot.Children.Add(delEl); Grid.SetColumn(statusTxt, 1); foot.Children.Add(statusTxt); Grid.SetColumn(save, 2); foot.Children.Add(save);
         Grid.SetRow(foot, 4); g.Children.Add(foot);
 
         // v0.9.5 scroll fix: the appearance card (24 symbols + custom color picker) made the fixed rows taller than the window,
@@ -3577,7 +3766,6 @@ class ManagerWindow : Window
 
     // ---- v0.9.5: folder appearance + smart sort in the folder view
     Border lookHost;
-    public FolderCfg CurrentFolder { get { return cur; } }
     FrameworkElement LookCard()
     {
         var card = new Border { Background = new SolidColorBrush(W(0x12)), CornerRadius = new CornerRadius(18), Padding = new Thickness(20, 14, 20, 16), Tag = "folder-look" };
@@ -3626,7 +3814,6 @@ class ManagerWindow : Window
     Border cpPreview; TextBox cpHex; TextBlock cpHexErr;
     Border cpHueFill, cpSatFill, cpValFill; Border cpHueKnob, cpSatKnob, cpValKnob; Grid cpHue, cpSat, cpVal;
     public string CustomPickerHex { get { return ColorMath.Hex(ColorMath.FromHsv(cpH, cpS, cpV)); } }
-    public void SetCustomHsv(double h, double sat, double v) { cpH = h; cpS = sat; cpV = v; PaintPicker(); }
     public bool ApplyCustomHex(string text)
     {
         string hx = ColorMath.ParseHex(text);
@@ -3823,9 +4010,15 @@ class ManagerWindow : Window
         if (Items.HasItem(e.Data))
         {
             string sid; var it = Items.ParseItem(e.Data, out sid); if (it == null) return;
-            if (sid == f.id) { Items.Mark("keep"); return; }
+            if (sid == f.id || (f.locked && !LockedVault.IsUnlocked(f.id))) { Items.Mark("keep"); return; }
             if (Items.Adopt(f, it)) added = 1;
             Items.Mark("move"); e.Effects = DragDropEffects.Move;
+        }
+        else if (Items.HasFiles(e.Data) && f.locked)
+        {   // v0.11.1: encrypted in the background (password first when it is locked)
+            var lp = Items.Paths(e.Data); string lid = f.id; e.Effects = DragDropEffects.Copy;
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() => LockedDesk.EncryptInto(this, lid, lp, L.T("גררת קבצים לתיקייה נעולה. הקלד את הסיסמה כדי להצפין אותם."), null)));
+            return;
         }
         else if (Items.HasFiles(e.Data)) { added = Items.AddPaths(f, Items.Paths(e.Data)).Count; e.Effects = DragDropEffects.Copy; }
         if (added == 0) return;
@@ -3923,22 +4116,6 @@ class ManagerWindow : Window
         }
         paint(); outer.Child = sp; return outer;
     }
-    FrameworkElement MiniSlider(int min, int max, int val, Action<int> cb)
-    {
-        double W0 = 200; var host = new Grid { Width = W0 + 30, Height = 30, Background = Brushes.Transparent, Cursor = Cursors.Hand, FlowDirection = FlowDirection.LeftToRight, VerticalAlignment = VerticalAlignment.Center };
-        var track = new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(W(0x30)), Margin = new Thickness(15, 0, 15, 0), VerticalAlignment = VerticalAlignment.Center };
-        var fill = new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(Accent), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(15, 0, 0, 0) };
-        var knob = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Effect = new DropShadowEffect { BlurRadius = 4, ShadowDepth = 1, Opacity = 0.4 } };
-        host.Children.Add(track); host.Children.Add(fill); host.Children.Add(knob);
-        Action<int> set = v => { double x = (v - min) / (double)(max - min) * W0; fill.Width = x; knob.Margin = new Thickness(x + 3, 0, 0, 0); };
-        set(val);
-        bool drag = false; int last = val;
-        Action<Point> move = p => { double x = Math.Max(0, Math.Min(W0, p.X - 15)); last = (int)Math.Round(min + x / W0 * (max - min)); set(last); };
-        host.MouseLeftButtonDown += (s, e) => { drag = true; host.CaptureMouse(); move(e.GetPosition(host)); };
-        host.MouseMove += (s, e) => { if (drag) move(e.GetPosition(host)); };
-        host.MouseLeftButtonUp += (s, e) => { if (!drag) return; drag = false; host.ReleaseMouseCapture(); cb(last); };
-        return host;
-    }
     FrameworkElement Swatches()
     {
         string[] cols = WelcomeWindow.Accents;
@@ -3994,39 +4171,6 @@ class ManagerWindow : Window
     string backupNote = ""; bool backupErr; TextBlock backupStatus;
     public Button exportBtn, importBtn;
     public TextBlock BackupStatus { get { return backupStatus; } }
-    // ---- v0.10: the Recycle Bin, which is hidden with the desktop icons: a tile on DeskPods' desktop, or a shortcut inside a folder
-    string recycleNote = "";
-    List<FrameworkElement> RecycleRows()
-    {
-        var rows = new List<FrameworkElement>();
-        var t = Toggle(st.recycleTile, v => { st.recycleTile = v; SaveSt(); var hc = HostApp.Current; if (hc != null) { hc.Settings.recycleTile = v; try { hc.Desk.ApplyRecycle(v); } catch { } } }); t.Tag = "toggle";
-        rows.Add(SRow(L.T("סל מיחזור על שולחן העבודה"), L.T("מציג את סל המיחזור כאריח על שולחן העבודה של DeskPods, עם הסמל החי (ריק או מלא). גוררים אליו קבצים כדי להעביר אותם לסל. ההגדרות של Windows לא משתנות."), t, false));
-        var wp = new WrapPanel { Orientation = Orientation.Horizontal, Tag = "recycle-add" };
-        foreach (var f in folders.Where(x => !GamesHost.IsGames(x) && !string.IsNullOrEmpty(x.dir) && Directory.Exists(x.dir)).OrderBy(x => x.name, StringComparer.CurrentCultureIgnoreCase))
-        {
-            var ff = f; var b = UI.Btn(rd, "＋ " + f.name, W(0x2E), Colors.White); b.Margin = new Thickness(0, 6, 8, 0); b.Padding = new Thickness(14, 7, 14, 7);
-            b.Click += (s0, e0) => { recycleNote = AddRecycleTo(ff) ? string.Format(L.T("סל המיחזור נוסף לתיקייה \"{0}\" ✓"), ff.name) : L.T("לא הצלחתי להוסיף את סל המיחזור"); BuildMain(); };
-            wp.Children.Add(b);
-        }
-        string d2 = L.T("מוסיף לתיקייה קיצור דרך אמיתי לסל המיחזור. אפשר להסיר אותו כמו כל פריט אחר.") + (recycleNote.Length > 0 ? "\n" + recycleNote : "");
-        rows.Add(SRow(L.T("הוסף את סל המיחזור לתיקייה"), d2, wp, true));
-        return rows;
-    }
-    public bool AddRecycleTo(FolderCfg f)
-    {
-        try
-        {
-            if (f == null || string.IsNullOrEmpty(f.dir) || !Directory.Exists(f.dir)) return false;
-            foreach (var a in f.apps) if (a.path != null && a.path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && File.Exists(a.path) && string.Equals(System.IO.Path.GetFileNameWithoutExtension(a.path), L.T("סל מיחזור"), StringComparison.OrdinalIgnoreCase)) return true;
-            var lnk = Store.UniquePath(f.dir, L.T("סל מיחזור") + ".lnk");
-            if (!ShellLinkW.CreateForItem(lnk, RecycleBin.Parse, "DeskPods: Recycle Bin")) return false;
-            try { RealFolders.SyncAll(); } catch { }
-            var hc = HostApp.Current; if (hc != null) hc.ReloadNow();
-            RefreshFromStore(false);
-            return true;
-        }
-        catch (Exception ex) { Crash.Log("AddRecycleTo", ex); return false; }
-    }
     FrameworkElement BackupRow()
     {
         var col = new StackPanel();
@@ -4418,8 +4562,6 @@ class ManagerWindow : Window
 
         // ===== v0.9.5: backup (export / import settings.json)
         sp.Children.Add(Sec(L.T("גיבוי")));
-        sp.Children.Add(Sec(L.T("סל מיחזור")));
-        sp.Children.Add(Card(RecycleRows().ToArray()));
         sp.Children.Add(Card(BackupRow()));
 
         // ===== updates (opt-in, GitHub Releases only)
@@ -4518,13 +4660,21 @@ static class Program
     {
         Perf.Init(a); Perf.Mark("main");
         // v0.9.4: multi-core JIT for the long-running modes (never in the one-shot / test modes; never throws)
-        if (!(a.Length >= 1 && (a[0] == "--selftest" || a[0] == "--uninstall" || a[0] == "--restore-desktop" || a[0] == "--guard" || a[0] == "--regen" || a[0] == "--migrate" || a[0] == "--make-manager-icon" || a[0] == "--sethost")))
+        if (!(a.Length >= 1 && (a[0] == "--selftest" || a[0] == "--locktest" || a[0] == "--uninstall" || a[0] == "--restore-desktop" || a[0] == "--guard" || a[0] == "--regen" || a[0] == "--migrate" || a[0] == "--make-manager-icon" || a[0] == "--sethost")))
             StartupBoost.EnableJit(Store.Dir, (a.Length >= 1 && a[0] == "--host") ? StartupBoost.HostProfile : StartupBoost.UiProfile);
         if (a.Length >= 2 && a[0] == "--regen") { var f = Store.Load(a[1]); if (f == null) return 1; Store.Regenerate(f); return 0; }
         if (a.Length >= 1 && a[0] == "--migrate") { bool ch = RealFolders.SyncAll(); RealFolders.WriteLog(); return ch ? 0 : 2; }
         if (a.Length >= 2 && a[0] == "--make-manager-icon") { Gfx.WriteIco(a[1], s => Gfx.RenderManagerIcon(s)); return 0; }
 
         if (a.Length >= 1 && a[0] == "--selftest") return SelfTest.Run(a);
+        if (a.Length >= 1 && a[0] == "--locktest") return LockedSelfTest.Cli(a);
+        if (a.Length >= 1 && a[0] == "--exittest") return HardExit.Cli(a);
+        if (a.Length >= 1 && a[0] == "--bigtest") return BigTest.Cli(a);
+        if (a.Length >= 1 && a[0] == "--storetest") return StoreTest.Cli(a);
+        if (a.Length >= 1 && a[0] == "--officialshots") return OfficialShots.Cli(a);
+        if (a.Length >= 1 && a[0] == "--storeshots") return OfficialShots.StoreCli(a);
+        if (a.Length >= 1 && a[0] == "--layoutaudit") return LayoutAudit.Cli(a);
+        if (a.Length >= 2 && a[0] == "--netcheck") return WidgetSelfTest.NetCheck(a[1]);   // live check of the free data sources (read only)
         if (a.Length >= 1 && a[0] == "--restore-desktop") { Take.Force(); return 0; }
         if (a.Length >= 1 && a[0] == "--uninstall") return Uninstall.Run(a.Contains("--quiet"));
         if (a.Length >= 2 && a[0] == "--guard") { Take.Guard(a[1]); return 0; }
@@ -4546,11 +4696,16 @@ static class Program
             var quit = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\DeskPodsHostQuit");
             ThreadPool.RegisterWaitForSingleObject(quit, (o, to) => app.Dispatcher.BeginInvoke(new Action(() => app.Shutdown())), null, -1, true);
             host.Start();
+            try { LockedDesk.MigrateAll(); LockedDesk.Watch(app.Dispatcher); app.Exit += (s0, e0) => LockedDesk.StopWatch(); } catch (Exception ex) { Crash.Log("locked desk", ex); }   // v0.11.1
+            LockedVault.Install(app.Dispatcher);   // v0.11: idle timeout + Windows lock
+            LockedVault.AutoLock += lid => { try { var hp = HostApp.Current; if (hp != null && hp.HasPopup(lid)) { var pw = hp.EnsurePopup(lid); if (pw != null && pw.IsOpen) pw.Quit(); } } catch { } };
+            app.Exit += (s0, e0) => LockedVault.Shutdown();
+            try { WidgetHost.Start(app.Dispatcher); app.Exit += (s0, e0) => WidgetHost.Stop(); } catch (Exception ex) { Crash.Log("widgets", ex); }   // desktop widgets (all off until turned on in settings)
             Updater.OnAutoFound = u => { if (!GameMode.Active) Ipc.UpdateBalloon(u); };   // never a popup while a game runs
             Updater.StartAuto(app.Dispatcher);   // does nothing (no network) unless Settings.autoUpdate is on
             // v0.9.5: no floating corner popup any more; Decide stored the notice and the DeskPods window shows it as an in-app banner
             app.Run();
-            Environment.Exit(0); return 0;
+            HardExit.Exit(0); return 0;   // v0.12.3: hooks off first, then end without a second runtime shutdown (that was the 0xc0020001 exit crash)
         }
         if (a.Length >= 1 && a[0].StartsWith("--ui"))
         {
@@ -4583,6 +4738,12 @@ static class Program
             var cfg = Store.Load(a[1]); if (cfg == null) return 1;
             var extra = a.Skip(2).Where(x => x != "--bench").ToList();
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            if (cfg.locked && extra.Count > 0) { new ToastWindow(L.T("התיקייה נעולה. פתח אותה כדי להוסיף קבצים.")).Show(); var tq = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) }; tq.Tick += (s0, e0) => Environment.Exit(0); tq.Start(); app.Run(); return 0; }
+            if (cfg.locked)
+            {   // v0.11 (no resident host): ask for the password first
+                if (!LockedUi.Unlock(null, cfg)) { Environment.Exit(0); return 0; }
+                cfg = Store.Load(a[1]) ?? cfg; app.Exit += (s0, e0) => LockedVault.Shutdown();
+            }
             if (extra.Count > 0)
             {   // files dropped onto the desktop shortcut
                 var added = Items.AddPaths(cfg, extra);

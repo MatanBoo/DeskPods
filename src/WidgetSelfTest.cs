@@ -1,0 +1,512 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+// Desktop widgets: offline tests (no network, nothing shown on screen). Part of --selftest.
+static class WidgetSelfTest
+{
+    static void PumpW(int ms)
+    {
+        var end = DateTime.Now.AddMilliseconds(ms);
+        while (DateTime.Now < end)
+        {
+            var f = new System.Windows.Threading.DispatcherFrame();
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() => f.Continue = false));
+            System.Windows.Threading.Dispatcher.PushFrame(f); System.Threading.Thread.Sleep(5);
+        }
+    }
+    public static int NetCheck(string outDir)
+    {
+        var log = new List<string>();
+        foreach (var q in new[] { "ילין לפידות S&P 500", "Yelin S&P 500", "טבע", "לאומי", "הראל סל נאסדק", "TEVA.TA", "NVDA", "bitcoin" })
+        {
+            try { var h = Market.SearchNow(q); log.Add(q + " => " + string.Join(" ; ", h.Take(4).Select(x => x.Sym + " | " + x.Name))); }
+            catch (Exception ex) { log.Add(q + " => ERROR " + ex.Message); }
+        }
+        try { Market.FetchNow(new List<string> { "YELN-F1.TA", "TEVA.TA", "LUMI.TA", "AAPL", "BTC-USD" }); foreach (var s in new[] { "YELN-F1.TA", "TEVA.TA", "LUMI.TA", "AAPL", "BTC-USD" }) { var q = Market.Get(s); log.Add("quote " + s + ": " + (q == null ? "none " + Market.LastError : Market.Price(q.Price, q.Cur) + " " + Market.Pct(q.Pct) + " " + q.State + " | " + q.Name)); } }
+        catch (Exception ex) { log.Add("quotes ERROR " + ex.Message); }
+        try { var w = Weather.Load(new WCfg { autoLoc = true }); log.Add("weather auto: " + w.City + " " + w.Temp + " code " + w.Code + " days " + w.Days.Count); } catch (Exception ex) { log.Add("weather auto ERROR " + ex.Message); }
+        try { var g = Weather.Geocode("Paris"); log.Add("geocode Paris: " + string.Join(" ; ", g.Take(3).Select(x => x.ToString()))); } catch (Exception ex) { log.Add("geocode ERROR " + ex.Message); }
+        File.WriteAllLines(Path.Combine(outDir, "netcheck.txt"), log, System.Text.Encoding.UTF8);
+        return 0;
+    }
+    public static void Run(Action<string, bool> chk, string tmp)
+    {
+        string old = WidgetStore.PathOverride;
+        try
+        {
+            string f = Path.Combine(tmp, "wt_widgets.json"); WidgetStore.PathOverride = f;
+            var d = WidgetStore.Load();
+            chk("widgets: everything is OFF by default (nothing runs, nothing goes online)", !d.stocks.on && !d.music.on && !d.clock.on && !d.weather.on && d.pins.Count == 0);
+            chk("widgets: a broken settings file falls back to defaults", WidgetStore.Parse("{not json").watch.Count > 0 && WidgetStore.Parse("").clock != null);
+            WidgetStore.Update(c => { c.clock.on = true; c.clock.design = "analog"; c.watch.Add("NVDA"); c.pins.Add(new WCfg { id = "p1", sym = "BTC-USD", on = true }); });
+            var r = WidgetStore.Load();
+            chk("widgets: settings are saved and read back (on/off, design, watchlist, pins)", r.clock.on && r.clock.design == "analog" && r.watch.Contains("NVDA") && r.Get("pin:p1") != null && r.Get("pin:p1").sym == "BTC-USD");
+            var big = new WidgetsCfg(); for (int i = 0; i < 500; i++) big.watch.Add("S" + i); WidgetStore.Save(big);
+            chk("widgets: the watchlist has no limit (500+ symbols)", WidgetStore.Load().watch.Count >= 500);
+
+            string spark = "{\"spark\":{\"result\":[{\"symbol\":\"TEVA.TA\",\"response\":[{\"meta\":{\"symbol\":\"TEVA.TA\",\"currency\":\"ILA\",\"instrumentType\":\"EQUITY\",\"shortName\":\"TEVA\",\"regularMarketPrice\":6500,\"previousClose\":6400,\"regularMarketTime\":1700000000},\"indicators\":{\"quote\":[{\"close\":[6400,null,6450,6500]}]}}]},"
+                + "{\"symbol\":\"BTC-USD\",\"response\":[{\"meta\":{\"symbol\":\"BTC-USD\",\"currency\":\"USD\",\"instrumentType\":\"CRYPTOCURRENCY\",\"regularMarketPrice\":100000,\"chartPreviousClose\":95000,\"regularMarketChangePercent\":2.5,\"regularMarketTime\":1700000000},\"indicators\":{\"quote\":[{\"close\":[95000,100000]}]}}]}]}}";
+            var qs = Market.ParseSpark(spark);
+            var teva = qs.FirstOrDefault(q => q.Sym == "TEVA.TA"); var btc = qs.FirstOrDefault(q => q.Sym == "BTC-USD");
+            chk("stocks: prices are read (Tel Aviv agorot shown as shekels, change % worked out)", teva != null && Math.Abs(teva.Price - 65) < 1e-9 && teva.Cur == "ILS" && Math.Abs(teva.Pct - 1.5625) < 1e-6 && teva.Spark.Length == 3);
+            chk("stocks: crypto keeps Yahoo's own change %", btc != null && Math.Abs(btc.Pct - 2.5) < 1e-9 && btc.Price == 100000);
+            int dm;
+            chk("stocks: crypto is live / stale", Market.StateOf("CRYPTOCURRENCY", 1000, 0, 0, 1100, out dm) == "live" && Market.StateOf("CRYPTOCURRENCY", 1000, 0, 0, 3000, out dm) == "stale");
+            chk("stocks: market closed is shown as closed", Market.StateOf("EQUITY", 1000, 2000, 3000, 5000, out dm) == "closed");
+            chk("stocks: a delayed price says how many minutes", Market.StateOf("EQUITY", 1000, 0, 9000, 1000 + 900, out dm) == "delayed" && dm == 15);
+            string chart = "{\"chart\":{\"result\":[{\"meta\":{\"symbol\":\"AAPL\",\"currency\":\"USD\",\"regularMarketPrice\":200,\"chartPreviousClose\":190},\"timestamp\":[1,2,3,4],\"indicators\":{\"quote\":[{\"close\":[190,null,195,200]}]}}]}}";
+            var s = Market.ParseChart(chart, "5y");
+            chk("stocks: chart points are read and gaps skipped", s != null && s.Sym == "AAPL" && s.T.Length == 3 && s.V[2] == 200 && s.Range == "5y");
+            chk("stocks: every chart range has a matching interval", new[] { "1d", "5d", "1mo", "6mo", "ytd", "1y", "5y", "10y", "max" }.All(x => !string.IsNullOrEmpty(Market.Interval(x))));
+            string search = "{\"quotes\":[{\"symbol\":\"tsla\",\"quoteType\":\"EQUITY\",\"longname\":\"Tesla, Inc.\",\"exchDisp\":\"NASDAQ\"},{\"symbol\":\"X\",\"quoteType\":\"OPTION\"},{\"symbol\":\"SPY\",\"quoteType\":\"ETF\",\"shortname\":\"SPDR\"},{\"symbol\":\"ETH-USD\",\"quoteType\":\"CRYPTOCURRENCY\"}]}";
+            var hits = Market.ParseSearch(search);
+            chk("stocks: search finds stocks, ETFs and crypto (and skips options)", hits.Count == 3 && hits[0].Sym == "TSLA" && hits[0].Name == "Tesla, Inc." && hits.Any(h => h.Sym == "SPY") && hits.Any(h => h.Sym == "ETH-USD"));
+            chk("stocks: Hebrew names are translated for the search (Israeli funds and companies)", Market.Translate("ילין לפידות S&P 500") == "Yelin Lapidot S&P 500" && Market.Translate("טבע") == "Teva" && Market.Translate("קרן סל הראל נאסדק") == "ETF Harel Nasdaq");
+            var rk = Market.Rank(new List<SearchHit> { new SearchHit { Sym = "YELN-F4.TA", Name = "Yelin Lapidot - Nasdaq100 Etf" }, new SearchHit { Sym = "YELN-F1.TA", Name = "Yelin Lapidot - S&P 500 Etf" } }, Market.Terms("Yelin Lapidot S&P 500"));
+            chk("stocks: results that match more of the typed words come first", rk[0].Sym == "YELN-F1.TA");
+            chk("stocks: change % text", Market.Pct(1.234) == "+1.23%" && Market.Pct(-2) == "\u22122.00%");
+
+            string wx = "{\"current\":{\"temperature_2m\":21.4,\"apparent_temperature\":20,\"relative_humidity_2m\":55,\"weather_code\":3,\"is_day\":0,\"wind_speed_10m\":12},\"daily\":{\"time\":[\"2026-12-15\",\"2026-12-16\"],\"weather_code\":[3,61],\"temperature_2m_max\":[22,19],\"temperature_2m_min\":[12,11]}}";
+            var w = Weather.Parse(wx);
+            chk("weather: current weather and the next days are read", Math.Abs(w.Temp - 21.4) < 1e-9 && w.Code == 3 && !w.Day && w.Days.Count == 2 && w.Days[1].Code == 61 && w.Days[1].Max == 19);
+            bool threw = false; try { Weather.Parse("{}"); } catch { threw = true; }
+            chk("weather: an empty answer is an error, never a fake 0°", threw);
+            var geo = Weather.ParseGeo("{\"results\":[{\"name\":\"Tel Aviv\",\"admin1\":\"Tel Aviv\",\"country\":\"Israel\",\"latitude\":32.08,\"longitude\":34.78}]}");
+            chk("weather: city search results are read", geo.Count == 1 && geo[0].Name == "Tel Aviv" && Math.Abs(geo[0].Lat - 32.08) < 1e-9);
+            string cty, ctr; Weather.SplitPlace("Paris, United States", out cty, out ctr);
+            var many = new List<GeoHit> { new GeoHit { Name = "Paris", Country = "France" }, new GeoHit { Name = "Paris", Admin = "Texas", Country = "United States" } };
+            chk("weather: 'city, country' picks the right country among same-named cities", cty == "Paris" && ctr == "United States" && Weather.FilterCountry(many, ctr).Count == 1 && Weather.FilterCountry(many, ctr)[0].Admin == "Texas" && Weather.FilterCountry(many, "").Count == 2);
+            string metJ = "{\"properties\":{\"timeseries\":[{\"time\":\"2026-12-15T10:00:00Z\",\"data\":{\"instant\":{\"details\":{\"air_temperature\":20.0,\"relative_humidity\":50,\"wind_speed\":5}},\"next_1_hours\":{\"summary\":{\"symbol_code\":\"partlycloudy_day\"}},\"next_6_hours\":{\"summary\":{\"symbol_code\":\"rain\"}}}},{\"time\":\"2026-12-16T10:00:00Z\",\"data\":{\"instant\":{\"details\":{\"air_temperature\":12.0}},\"next_6_hours\":{\"summary\":{\"symbol_code\":\"heavyrainandthunder\"}}}}]}}";
+            var mwx = Weather.ParseMet(metJ, 34.8, false, new DateTime(2026, 12, 15, 10, 30, 0, DateTimeKind.Utc));
+            chk("weather: the second free source (MET Norway) is read when Open-Meteo refuses", mwx.Temp == 20 && mwx.Code == 2 && mwx.Day && Math.Abs(mwx.Wind - 18) < 1e-9 && mwx.Days.Count == 2 && mwx.Days[1].Code == 95 && Weather.ParseMet(metJ, 34.8, true, new DateTime(2026, 12, 15, 10, 30, 0, DateTimeKind.Utc)).Temp == 68);
+            chk("weather: every weather code has a text", new[] { 0, 1, 2, 3, 45, 51, 61, 71, 80, 95 }.All(c => !string.IsNullOrEmpty(Weather.Text(c))));
+
+            var tr = (Dictionary<string, string[]>)typeof(L).GetField("Tr", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
+            var miss = WidgetLang.KeysForTest.Where(k => { string[] v; return !(tr.TryGetValue(k, out v) && v.Length == 8 && v.All(x => !string.IsNullOrEmpty(x))); }).ToList();
+            chk("widgets: all widget texts exist in all 9 languages" + (miss.Count > 0 ? " (missing: " + string.Join(" | ", miss.Take(3)) + ")" : ""), miss.Count == 0 && WidgetLang.KeysForTest.Length > 50);
+            chk("more widgets: PC performance, note, timer and calendar exist and are OFF by default", WidgetStore.Kinds.Length == 10 && !d.perf.on && !d.worldclock.on && !d.note.on && !d.timer.on && !d.calendar.on && d.timer.minutes == 25 && d.calendar.hebrew);
+            var oldJson = WidgetStore.Parse("{\"clock\":{\"on\":true}}");
+            chk("more widgets: an older settings file gets the new widgets (off) with sane values", oldJson.clock.on && oldJson.perf != null && !oldJson.perf.on && oldJson.timer.minutes == 25 && oldJson.note.text == "");
+            PerfInfo.Cpu(); System.Threading.Thread.Sleep(150); double cpu = PerfInfo.Cpu(); double mu, mt, mp; PerfInfo.Mem(out mu, out mt, out mp);
+            chk("PC performance: CPU, memory and disks are read (read only)", cpu >= 0 && cpu <= 100 && mt > 0.5 && mu > 0 && mu <= mt && mp > 0 && mp <= 100 && PerfInfo.Disks().Count > 0);
+            var ts = new TimerState(2, false, 5); var t0 = new DateTime(2026, 1, 1, 10, 0, 0);
+            ts.Start(t0); bool e1 = ts.Tick(t0.AddSeconds(30)); ts.Pause(t0.AddSeconds(30)); var leftP = ts.Left; ts.Start(t0.AddMinutes(5)); bool e2 = ts.Tick(t0.AddMinutes(5).AddSeconds(91));
+            chk("timer: start, pause, resume and finish keep the right time", !e1 && leftP == TimeSpan.FromSeconds(90) && e2 && !ts.Running && TimerState.Fmt(TimeSpan.FromSeconds(90)) == "1:30");
+            var pm = new TimerState(1, true, 2); pm.Start(t0); bool ph = pm.Tick(t0.AddSeconds(61));
+            chk("pomodoro: focus turns into a break and keeps running", ph && pm.OnBreak && pm.Running && pm.Left == TimeSpan.FromMinutes(2));
+            var cells = CalInfo.MonthCells(2026, 12, DayOfWeek.Sunday);
+            chk("calendar: 6 weeks, starting on the right weekday, with the whole month inside", cells.Count == 42 && cells[0] == new DateTime(2026, 11, 29) && cells.Contains(new DateTime(2026, 12, 31)) && cells[0].DayOfWeek == DayOfWeek.Sunday);
+            string hd = CalInfo.Hebrew(new DateTime(2024, 10, 3));
+            chk("calendar: Hebrew date (" + hd + ")", hd.Contains("תשפ") && hd.Contains("תשרי"));
+            var wk = CalInfo.WeekCells(new DateTime(2026, 12, 15), DayOfWeek.Sunday);
+            chk("calendar: week view shows the 7 days of this week (Sunday to Saturday)", wk.Count == 7 && wk[0] == new DateTime(2026, 12, 13) && wk[6] == new DateTime(2026, 12, 19) && CalInfo.WeekCells(new DateTime(2026, 12, 13), DayOfWeek.Monday)[0] == new DateTime(2026, 12, 7));
+            var dm2 = new WCfg();
+            chk("PC performance: GPU (and CPU, memory, disks, temperatures) are on by default; old settings get them too", PerfWidget.On(dm2).SetEquals(PerfWidget.All) && PerfWidget.On(dm2).Contains("gpu") && WidgetStore.Parse("{\"perf\":{\"on\":true}}").perf.metrics.Contains("gpu"));
+            chk("PC performance: unknown metric names are ignored", PerfWidget.On(new WCfg { metrics = "cpu, bogus ,gpu" }).SetEquals(new[] { "cpu", "gpu" }));
+            string gn; double gu, gm, gt, gtp;
+            chk("GPU: the nvidia-smi answer is read (usage, memory, temperature)", GpuInfo.ParseSmi("NVIDIA GeForce RTX 5060, 2, 1336, 8151, 52.22", out gn, out gu, out gm, out gt, out gtp) && gn == "NVIDIA GeForce RTX 5060" && gu == 2 && gm == 1336 && gt == 8151 && Math.Abs(gtp - 52.22) < 1e-9
+                && !GpuInfo.ParseSmi("", out gn, out gu, out gm, out gt, out gtp) && PerfWidget.Deg(52.6) == "53\u00B0C" && PerfWidget.Deg(double.NaN) == "");
+            GpuInfo.Poll(); GpuInfo.Poll();
+            chk("GPU: live reading without admin rights (" + GpuInfo.Source + ": " + (GpuInfo.Has ? Math.Round(GpuInfo.Usage) + "%, " + Math.Round(GpuInfo.MemUsedMb) + " MB, " + PerfWidget.Deg(GpuInfo.Temp) : "none") + ")", GpuInfo.Has && GpuInfo.Usage >= 0 && GpuInfo.Usage <= 100);
+            bool lowOk = false; var lt = new System.Threading.Thread(() => { if (LowPrio.Begin()) { lowOk = true; LowPrio.End(); } }); lt.Start(); lt.Join();
+            chk("locked: big files are encrypted at background priority on a worker thread (never on the UI thread)", lowOk && (System.Windows.Threading.Dispatcher.FromThread(System.Threading.Thread.CurrentThread) == null || !LowPrio.Begin()));
+            // ---- listening summary (throwaway history file, fake media snapshots; nothing real is read or written)
+            ListenLog.PathOverride = System.IO.Path.Combine(tmp, "listening-test.tsv"); ListenLog.Clear();
+            var lt0 = new DateTime(2026, 12, 15, 12, 0, 0);
+            Func<string, string, bool, MediaSnap> snapF = (song, art, playing) => new MediaSnap { Has = song != null, Playing = playing, Title = song ?? "", Artist = art ?? "", Album = "Alb", App = "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify" };
+            int sec = 0; Action<string, string, bool, int> play = (song, art, playing, secs) => { for (int q = 0; q <= secs; q += 2) ListenLog.Feed(snapF(song, art, playing), lt0.AddSeconds(sec += 2)); };
+            play("Song A", "Artist X", true, 26);
+            bool notYet = ListenLog.All().Count == 0;
+            play("Song A", "Artist X", true, 8);
+            bool counted = ListenLog.All().Count == 1;
+            play("Song A", "Artist X", false, 40);   // paused: does not count
+            play("Song B", "Artist Y", true, 12);     // too short
+            play(null, null, false, 4);
+            var lp = ListenLog.All();
+            chk("listening: a song counts only after 30 s of real playing (pauses and short plays don't)", notYet && counted && lp.Count == 1 && lp[0].Song == "Song A" && lp[0].Sec >= 30 && lp[0].Sec <= 38 && lp[0].App == "Spotify");
+            ListenLog.PathOverride = System.IO.Path.Combine(tmp, "listening-test2.tsv"); ListenLog.PathOverride = System.IO.Path.Combine(tmp, "listening-test.tsv");
+            var reread = ListenLog.ParseLine(ListenLog.Line(new ListenPlay { At = lt0, Sec = 95, Song = "a	b", Artist = "שיר", Album = "", App = "Chrome" }));
+            chk("listening: history lines are saved and read back (tabs cleaned, Hebrew kept)", reread != null && reread.At == lt0 && reread.Sec == 95 && reread.Song == "a b" && reread.Artist == "שיר" && File.ReadAllText(ListenLog.FilePath).Contains("Song A"));
+            chk("listening: player names are made readable", ListenLog.AppName("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify") == "Spotify" && ListenLog.AppName("chrome.exe") == "Chrome" && ListenLog.AppName("") == "");
+            var fake = new List<ListenPlay>();
+            Action<string, string, int, int> fp = (s2, a2, n2, d2) => { for (int q = 0; q < n2; q++) fake.Add(new ListenPlay { At = lt0.AddDays(-d2), Song = s2, Artist = a2, Sec = 200 }); };
+            fp("One", "Alpha", 5, 1); fp("Two", "Beta", 3, 2); fp("Three", "Alpha", 1, 3); fp("Old", "Gamma", 9, 60);
+            var wkP = fake.Where(p => p.At >= ListenLog.From("week", lt0)).ToList();
+            var ts2 = ListenLog.TopSongs(wkP, 5); var ta2 = ListenLog.TopArtists(wkP, 3);
+            chk("listening: top songs and artists for the week, month and all time", ts2.Count == 3 && ts2[0].Name == "One" && ts2[0].Plays == 5 && ta2[0].Name == "Alpha" && ta2[0].Sec == 1200
+                && ListenLog.TopSongs(fake, 1)[0].Name == "Old" && fake.Count(p => p.At >= ListenLog.From("month", lt0)) == 9 && ListenLog.From("all", lt0) == DateTime.MinValue);
+            chk("listening: total time text", ListenLog.Dur(3 * 3600 + 20 * 60) == string.Format(L.T("{0} שע' {1} דק'"), 3, 20) && ListenLog.Dur(125) == string.Format(L.T("{0} דק'"), 2));
+            ListenLog.Clear();
+            chk("listening: 'clear history' deletes it from the PC", !File.Exists(ListenLog.FilePath) && ListenLog.All().Count == 0);
+            chk("listening: the widget is OFF by default and starts on 'this week'", !d.listen.on && d.listen.period == "week" && WidgetStore.Parse("{\"listen\":{\"on\":true,\"period\":\"bogus\"}}").listen.period == "week");
+            sec = 0; play("Song A", "Artist X", true, 40); play(null, null, false, 2);   // data for the widget render below
+            // ---- widget store: community packages (no code, sandboxed), catalog checks, install / remove in a throwaway folder
+            string goodPkg = "{\"format\":1,\"type\":\"declarative\",\"id\":\"test.hello\",\"name\":{\"en\":\"Hello\",\"he\":\"שלום\"},\"description\":\"d\",\"author\":\"t\",\"version\":\"1.0.0\",\"network\":[\"api.example.org\"],\"data\":{\"q\":{\"url\":\"https://api.example.org/x\",\"refresh\":10}},\"sample\":{\"q\":{\"v\":42.5,\"name\":\"A\",\"items\":[{\"n\":\"one\"},{\"n\":\"two\"}]}},\"layout\":[{\"type\":\"title\",\"text\":\"Value {q.v|n1}\"},{\"type\":\"bar\",\"label\":\"b\",\"value\":\"{q.v}\",\"max\":100},{\"type\":\"list\",\"items\":\"{q.items}\",\"text\":\"{n} {q.name}\"},{\"type\":\"clock\",\"format\":\"HH:mm\"},{\"type\":\"countdown\",\"to\":\"2030-01-01T00:00:00\"}]}";
+            List<string> pe; var gp = CwPackage.Parse(goodPkg, out pe);
+            chk("store: a valid community package is read (" + string.Join("; ", pe) + ")", gp != null && gp.Id == "test.hello" && gp.Layout.Count == 5 && gp.Sources[0].Refresh == 300 && gp.Names["he"] == "שלום");
+            Func<string, string, bool> refused = (from, to) => { List<string> pe2; return CwPackage.Parse(goodPkg.Replace(from, to), out pe2) == null && pe2.Count > 0; };
+            chk("store: packages with code, http, undeclared or private hosts, file images or unknown parts are refused",
+                refused("\"declarative\"", "\"web\"") && refused("https://api.example.org/x", "http://api.example.org/x") && refused("https://api.example.org/x", "https://evil.example.com/x")
+                && refused("[\"api.example.org\"]", "[\"api.example.org\",\"localhost\"]") && refused("[\"api.example.org\"]", "[\"api.example.org\",\"127.0.0.1\"]")
+                && refused("{\"type\":\"title\"", "{\"type\":\"script\"") && refused("{\"type\":\"clock\",\"format\":\"HH:mm\"}", "{\"type\":\"image\",\"url\":\"file:///C:/Windows/win.ini\"}")
+                && refused("\"test.hello\"", "\"../evil\"") && refused("\"format\":1", "\"format\":2") && CwPackage.Parse(goodPkg.Replace("\"d\"", "\"" + new string('x', 70000) + "\""), out pe) == null);
+            Uri cu; string cwhy;
+            chk("store: the network door allows only https GET to declared hosts on public addresses",
+                CwNet.Allowed("https://api.example.org/a?b=1", new[] { "api.example.org" }, out cu, out cwhy) && !CwNet.Allowed("https://api.example.org:8080/", new[] { "api.example.org" }, out cu, out cwhy)
+                && !CwNet.Allowed("https://user@api.example.org/", new[] { "api.example.org" }, out cu, out cwhy) && !CwNet.Allowed("https://example.org/", new[] { "api.example.org" }, out cu, out cwhy)
+                && !CwNet.IsPublic(System.Net.IPAddress.Parse("127.0.0.1")) && !CwNet.IsPublic(System.Net.IPAddress.Parse("192.168.1.1")) && !CwNet.IsPublic(System.Net.IPAddress.Parse("10.0.0.5"))
+                && !CwNet.IsPublic(System.Net.IPAddress.Parse("169.254.1.1")) && !CwNet.IsPublic(System.Net.IPAddress.Parse("::1")) && !CwNet.IsPublic(System.Net.IPAddress.Parse("fd00::1")) && CwNet.IsPublic(System.Net.IPAddress.Parse("8.8.8.8")));
+            var sdat = gp == null ? null : gp.Sample.ToDictionary(x => x.Key, x => x.Value);
+            chk("store: placeholders show data as plain text (numbers, lists, missing values)", sdat != null && CwTemplate.Fill("V={q.v|int} {q.missing} <b>{q.name}</b>", sdat, sdat) == "V=" + 43.ToString("#,0") + " \u2014 <b>A</b>" && CwTemplate.Fill("{n}", ((object[])CwTemplate.Get(sdat, "q.items"))[1], sdat) == "two");
+            string cdir = System.IO.Path.Combine(tmp, "cat"); Directory.CreateDirectory(System.IO.Path.Combine(cdir, "widgets"));
+            File.WriteAllText(System.IO.Path.Combine(cdir, "widgets", "hello.json"), goodPkg); string gsha = CwCatalog.Sha(File.ReadAllBytes(System.IO.Path.Combine(cdir, "widgets", "hello.json")));
+            Func<string, string, string> catJ = (pkgPath, shaV) => "{\"format\":1,\"widgets\":[{\"id\":\"test.hello\",\"name\":\"Hello\",\"description\":\"d\",\"author\":\"t\",\"version\":\"1.0.0\",\"package\":\"" + pkgPath + "\",\"sha256\":\"" + shaV + "\"}]}";
+            string cfile = System.IO.Path.Combine(cdir, "index.json"); string cerr;
+            File.WriteAllText(cfile, catJ("widgets/hello.json", gsha)); var cl = CwCatalog.Load(cfile, out cerr);
+            File.WriteAllText(cfile, catJ("widgets/hello.json", new string('0', 64))); var cl2 = CwCatalog.Load(cfile, out cerr);
+            File.WriteAllText(cfile, catJ("../hello.json", gsha)); var cl3 = CwCatalog.Load(cfile, out cerr);
+            chk("store: the catalog is read; a changed package or a path outside the catalog is refused", cl.Count == 1 && cl[0].Pkg != null && cl2[0].Pkg == null && cl2[0].Problem.Contains("checksum") && cl3[0].Pkg == null
+                && CwCatalog.Resolve("https://raw.githubusercontent.com/a/b/main/index.json", "widgets/x/widget.json") == "https://raw.githubusercontent.com/a/b/main/widgets/x/widget.json" && CwCatalog.Resolve("https://raw.githubusercontent.com/a/b/main/index.json", "//evil.com/x.json") == null);
+            string wpo = WidgetStore.PathOverride; WidgetStore.PathOverride = System.IO.Path.Combine(tmp, "widgets-store-test.json"); CommunityStore.DirOverride = System.IO.Path.Combine(tmp, "community");
+            try
+            {
+                string ie; bool inst = CommunityStore.Install(cl[0], out ie); var wc2 = WidgetStore.Load();
+                chk("store: a community widget is installed on, with the same position / style / on-off settings, and shown in the widget list", inst && CommunityStore.Installed("test.hello") && wc2.Get("cw:test.hello") != null && wc2.Get("cw:test.hello").on && WidgetStore.NameOf("cw:test.hello") != "" && WidgetStore.GlyphOf("cw:test.hello") != "");
+                File.WriteAllText(System.IO.Path.Combine(CommunityStore.DirOverride, "test.hello.json"), goodPkg.Replace("\"declarative\"", "\"web\""));
+                File.SetLastWriteTimeUtc(System.IO.Path.Combine(CommunityStore.DirOverride, "test.hello.json"), DateTime.UtcNow.AddSeconds(3));
+                chk("store: a widget file changed on disk is refused when loaded", CommunityStore.Load("test.hello") == null);
+                CommunityStore.Remove("test.hello");
+                chk("store: remove deletes the widget file and its settings", !CommunityStore.Installed("test.hello") && WidgetStore.Load().Get("cw:test.hello") == null);
+                chk("store: the community warning is shown until 'don't show again' is ticked; the catalog address is configurable", !new WidgetsCfg().communityWarnSkip && new WidgetsCfg().storeUrl == CwCatalog.DefaultUrl && WidgetStore.Parse("{\"storeUrl\":\"\"}").storeUrl == CwCatalog.DefaultUrl);
+            }
+            finally { WidgetStore.PathOverride = wpo; CommunityStore.DirOverride = null; }
+            // ---- store details: creator (GitHub), dates, logo, screenshots / videos (only from the catalog or GitHub, size-limited, cached)
+            string detPkg = goodPkg.Replace("\"author\":\"t\",", "\"author\":\"t\",\"author_github\":\"MatanBoo\",\"published\":\"2026-12-01\",\"updated\":\"2026-12-15\",\"logo\":\"logo.png\",\"media\":[{\"type\":\"image\",\"url\":\"shots/one.png\",\"caption\":\"c\"},{\"type\":\"video\",\"url\":\"demo.mp4\",\"poster\":\"poster.jpg\"},{\"type\":\"image\",\"url\":\"https://raw.githubusercontent.com/a/b/main/x.png\"}],");
+            List<string> dpe; var dp = CwPackage.Parse(detPkg, out dpe);
+            chk("store details: creator, GitHub user, dates, logo and media are read from the package (" + string.Join("; ", dpe) + ")", dp != null && dp.AuthorGithub == "MatanBoo" && dp.Published == new DateTime(2026, 12, 1) && dp.Updated == new DateTime(2026, 12, 15) && dp.Logo == "logo.png" && dp.Media.Count == 3 && dp.Media[1].Type == "video" && dp.Media[1].Poster == "poster.jpg");
+            Func<string, string, bool> dref = (from, to) => { List<string> e3; return CwPackage.Parse(detPkg.Replace(from, to), out e3) == null; };
+            string nineMedia = "[" + string.Join(",", Enumerable.Range(0, 9).Select(q => "{\"type\":\"image\",\"url\":\"s" + q + ".png\"}")) + "]";
+            chk("store details: bad GitHub names, media from other sites, wrong file types, too many items, dates out of order and paths outside the widget are refused",
+                dref("\"MatanBoo\"", "\"bad user!\"") && dref("\"shots/one.png\"", "\"https://evil.com/one.png\"") && dref("\"shots/one.png\"", "\"tool.exe\"") && dref("\"demo.mp4\"", "\"demo.png\"")
+                && dref("\"logo.png\"", "\"../logo.png\"") && dref("\"2026-12-01\"", "\"2026-12-31\"") && dref("\"published\":\"2026-12-01\"", "\"published\":\"yesterday\"")
+                && CwPackage.Parse(goodPkg.Replace("\"author\":\"t\",", "\"author\":\"t\",\"media\":" + nineMedia + ","), out dpe) == null && dref("\"shots/one.png\"", "\"http://raw.githubusercontent.com/a.png\""));
+            chk("store details: the creator's avatar comes from github.com/<user>.png and the name opens their GitHub profile", StoreMedia.Avatar("MatanBoo") == "https://github.com/MatanBoo.png?size=96" && StoreMedia.Profile("MatanBoo") == "https://github.com/MatanBoo" && StoreMedia.Avatar("a b") == null && StoreMedia.CanOpen(StoreMedia.Profile("MatanBoo"), null) && OfficialInfo.Author == "MatanBoo");
+            Func<string, Uri> U = x => new Uri(x);
+            chk("store details: images and videos are allowed only from GitHub or the catalog's own site, over https",
+                StoreMedia.HostOk(U("https://avatars.githubusercontent.com/u/1"), null) && StoreMedia.HostOk(U("https://github.com/MatanBoo.png"), null) && StoreMedia.HostOk(U("https://cdn.example.net/a.png"), "cdn.example.net")
+                && !StoreMedia.HostOk(U("https://evil.com/a.png"), "cdn.example.net") && !StoreMedia.HostOk(U("http://github.com/a.png"), null) && !StoreMedia.HostOk(U("https://github.com:444/a.png"), null)
+                && !StoreMedia.CanOpen("https://evil.com/v.mp4", null) && StoreMedia.CanOpen("https://raw.githubusercontent.com/a/b/v.mp4", null));
+            string mdir = System.IO.Path.Combine(tmp, "media-cat"); Directory.CreateDirectory(System.IO.Path.Combine(mdir, "w"));
+            string pkgLoc = System.IO.Path.Combine(mdir, "w", "widget.json");
+            chk("store details: media paths are resolved next to the widget and can't leave its folder", StoreMedia.Resolve(pkgLoc, "shots/one.png") == System.IO.Path.Combine(mdir, "w", "shots", "one.png") && StoreMedia.Resolve(pkgLoc, "../x.png") == null
+                && StoreMedia.Resolve("https://raw.githubusercontent.com/a/b/main/widgets/x/widget.json", "logo.png") == "https://raw.githubusercontent.com/a/b/main/widgets/x/logo.png");
+            var bs = System.Windows.Media.Imaging.BitmapSource.Create(4, 4, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, new byte[64], 16);
+            var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bs));
+            string realPng = System.IO.Path.Combine(mdir, "w", "logo.png"); using (var fs2 = File.Create(realPng)) enc.Save(fs2);
+            string fakePng = System.IO.Path.Combine(mdir, "w", "fake.png"); File.WriteAllBytes(fakePng, new byte[] { 0x4D, 0x5A, 0x90, 0, 3, 0, 0, 0, 4, 0, 0, 0, 0xFF, 0xFF });
+            string bigPng = System.IO.Path.Combine(mdir, "w", "big.png"); var bigB = new byte[StoreMedia.MaxImage + 10]; Array.Copy(File.ReadAllBytes(realPng), bigB, 8); File.WriteAllBytes(bigPng, bigB);
+            string vid = System.IO.Path.Combine(mdir, "w", "demo.mp4"); File.WriteAllBytes(vid, new byte[16]);
+            StoreMedia.DirOverride = System.IO.Path.Combine(tmp, "media-cache");
+            try
+            {
+                string cached = StoreMedia.Image(realPng, null);
+                chk("store details: images are checked (real image, size limit) and cached locally", cached != null && cached.StartsWith(StoreMedia.DirOverride) && File.Exists(cached) && StoreMedia.Load(cached, 0) != null
+                    && StoreMedia.Image(fakePng, null) == null && StoreMedia.Image(bigPng, null) == null && StoreMedia.Image(vid, null) == null && StoreMedia.LooksLikeImage(File.ReadAllBytes(realPng)));
+                chk("store details: a video opens in the default player only when it's a real video from the catalog", StoreMedia.CanOpen(vid, null) && !StoreMedia.CanOpen(realPng, null) && !StoreMedia.CanOpen(System.IO.Path.Combine(mdir, "w", "x.exe"), null));
+            }
+            finally { StoreMedia.DirOverride = null; }
+            chk("store build flag: this copy is not the Microsoft Store package, so the Community column is shown", !Pkg.IsPackaged && Pkg.CommunityAllowed);
+            Pkg.ForceForTest = true;
+            try { chk("store build flag: in the Microsoft Store (MSIX) build the Community column and community widgets are hidden", !Pkg.CommunityAllowed && WidgetHost.MakeForTest("cw:test.hello", new WCfg { id = "test.hello" }) == null); }
+            finally { Pkg.ForceForTest = null; }
+            var fresh = new WidgetsCfg(); WidgetStore.Fix(fresh);
+            chk("store: a new install starts with no widgets added (everything comes from the store)", WidgetStore.Kinds.All(k => !fresh.Get(k).added && !fresh.Get(k).on) && fresh.community.Count == 0 && fresh.version == 2);
+            var mig = WidgetStore.Parse("{\"version\":1,\"stocks\":{\"on\":true},\"music\":{\"on\":true},\"clock\":{\"on\":true},\"weather\":{\"on\":true},\"perf\":{\"on\":true},\"timer\":{\"on\":true},\"note\":{\"on\":false}}");
+            chk("store: an existing setup keeps every widget that was on (added and still running)", new[] { "stocks", "music", "clock", "weather", "perf", "timer" }.All(k => mig.Get(k).added && mig.Get(k).on) && !mig.Get("note").added && !mig.Get("calendar").added && mig.version == 2);
+            var v2 = WidgetStore.Parse("{\"version\":2,\"clock\":{\"on\":false,\"added\":true},\"note\":{\"on\":false,\"added\":false}}");
+            chk("store: added / removed is remembered (a hidden widget stays in the list)", v2.clock.added && !v2.clock.on && !v2.note.added);
+            chk("store: 'Recommended by the developer' = the widgets Matan uses (stocks, music, clock, weather, PC performance, timer, calendar, listening summary); the rest are regular official widgets", WidgetStore.Recommended.SequenceEqual(new[] { "stocks", "music", "clock", "weather", "perf", "timer", "calendar", "listen" }) && WidgetStore.Recommended.All(k => WidgetStore.Kinds.Contains(k)) && WidgetStore.Kinds.Where(k => !WidgetStore.Recommended.Contains(k)).SequenceEqual(new[] { "note", "worldclock" }));
+            bool more = true; string whyM = ""; bool npM = DeskCard.NoPlace; DeskCard.NoPlace = true;
+            try
+            {
+                foreach (var k in new[] { "perf", "note", "timer", "calendar", "listen", "community" })
+                {
+                    var wc = new WCfg { on = true }; DeskCard dw = k == "perf" ? (DeskCard)new PerfWidget(wc) : k == "note" ? (DeskCard)new NoteWidget(wc) : k == "timer" ? (DeskCard)new TimerWidget(wc) : k == "listen" ? (DeskCard)new ListenWidget(wc) : k == "community" ? (DeskCard)new CommunityWidget("test.hello", gp, wc) : new CalendarWidget(wc);
+                    dw.Apply(wc); wc.orient = "h"; dw.Apply(wc);
+                    if (k == "perf") { wc.metrics = ""; dw.Apply(wc); wc.metrics = "gpu,temp"; dw.Apply(wc); wc.metrics = "cpu,gpu,ram,disk,temp"; dw.Apply(wc); }
+                    if (k == "calendar") { wc.week = true; dw.Apply(wc); wc.orient = "v"; dw.Apply(wc); }
+                    if (k == "listen") { wc.period = "all"; dw.Apply(wc); wc.period = "month"; dw.Apply(wc); }
+                    dw.Stop(); dw.Close();
+                }
+            }
+            catch (Exception ex) { more = false; whyM = ex.GetType().Name + ": " + ex.Message; }
+            finally { DeskCard.NoPlace = npM; }
+            chk("more widgets: all 4 build in both directions" + (more ? "" : " (" + whyM + ")"), more);
+            chk("widgets: every widget has a name and an icon", WidgetStore.Kinds.All(k => !string.IsNullOrEmpty(WidgetStore.NameOf(k)) && !string.IsNullOrEmpty(WidgetStore.GlyphOf(k))));
+
+            bool built = true; string why = "";
+            bool np = DeskCard.NoPlace; DeskCard.NoPlace = true;
+            try
+            {
+                foreach (var ds in new[] { "digital", "analog", "minimal", "ring" })
+                {
+                    var cw = new ClockWidget(new WCfg { on = true, design = ds, seconds = true });
+                    try { cw.Stop(); cw.Close(); } catch { }
+                }
+            }
+            catch (Exception ex) { built = false; why = ex.GetType().Name + ": " + ex.Message; }
+            finally { DeskCard.NoPlace = np; }
+            chk("clock: all 4 designs build" + (built ? "" : " (" + why + ")"), built);
+            bool volOk = true; try { double v = MasterVolume.Get(); volOk = double.IsNaN(v) || (v >= 0 && v <= 1); } catch { volOk = false; }
+            chk("music: reading the Windows volume works (read only)", volOk);
+            bool mediaOk = true; try { MediaCtl.Poll(null); } catch { mediaOk = false; }
+            chk("music: reading what Windows is playing works (read only)", mediaOk);
+            // ---- v0.13.1 app-store pages, badges, sort / filter, GitHub stars, multiple notes
+            {
+                var cfgS = new WidgetsCfg(); WidgetStore.Fix(cfgS); cfgS.clock.added = true; cfgS.note.added = true;
+                chk("store app: the store opens on official widgets, sorted by GitHub stars, as large cards (list view remembered); bad values are fixed", cfgS.storeFilter == "official" && cfgS.storeSort == "stars" && cfgS.storeView == "grid" && cfgS.storeChips.Count == 0 && WidgetStore.Parse("{\"version\":2,\"storeView\":\"list\"}").storeView == "list" && WidgetStore.Parse("{\"version\":2,\"storeView\":\"x\"}").storeView == "grid"
+                    && WidgetStore.Parse("{\"version\":2,\"storeFilter\":\"x\",\"storeSort\":\"y\",\"storeChips\":[\"verified\",\"bad\",\"verified\"]}").storeFilter == "official"
+                    && WidgetStore.Parse("{\"version\":2,\"storeSort\":\"y\",\"storeChips\":[\"verified\",\"bad\",\"verified\"]}").storeChips.SequenceEqual(new[] { "verified" })
+                    && WidgetStore.Parse("{\"version\":2,\"storeSort\":\"name\"}").storeSort == "name");
+                var off = StoreQuery.Official(cfgS);
+                var com = new List<StoreItem> {
+                    new StoreItem { Key = "cw:a.one", Name = "Alpha", Repo = "someone/alpha", Updated = new DateTime(2026, 12, 1), Verified = true },
+                    new StoreItem { Key = "cw:b.two", Name = "Zulu", Repo = "", Updated = new DateTime(2026, 12, 10), Recommended = true, ByDeveloper = true, Verified = true },
+                    new StoreItem { Key = "cw:c.three", Name = "Mike", Repo = "other/mike", Updated = new DateTime(2026, 11, 1) } };
+                var all = off.Concat(com).ToList();
+                chk("store app: official widgets are ours (made by the developer + verified), the recommended ones are marked", off.Count == WidgetStore.Kinds.Length && off.All(x => x.Official && x.ByDeveloper && x.Verified && x.Author == "MatanBoo")
+                    && off.Where(x => x.Recommended).Select(x => x.Key).SequenceEqual(WidgetStore.Recommended) && off.First(x => x.Key == "clock").Added && !off.First(x => x.Key == "timer").Added);
+                chk("store app: filter shows all / only official / only community", StoreQuery.Filter(all, "all", null).Count == all.Count && StoreQuery.Filter(all, "official", null).All(x => x.Official)
+                    && StoreQuery.Filter(all, "community", null).Count == 3);
+                chk("store app: chips filter by recommended / created by the developer / verified (together = all of them)", StoreQuery.Filter(all, "community", new[] { "verified" }).Count == 2
+                    && StoreQuery.Filter(all, "community", new[] { "recommended", "developer" }).Single().Key == "cw:b.two" && StoreQuery.Filter(all, "all", new[] { "recommended" }).Count == WidgetStore.Recommended.Length + 1);
+                Func<string, int> fakeStars = rq => rq == "someone/alpha" ? 5 : rq == "other/mike" ? 40 : -1;
+                var byStars = StoreQuery.Sort(com, "stars", fakeStars, 1).Select(x => x.Name).ToList();
+                var byName = StoreQuery.Sort(com, "name", null, 1).Select(x => x.Name).ToList();
+                var byUpd = StoreQuery.Sort(com, "updated", null, 1).Select(x => x.Name).ToList();
+                var r1 = StoreQuery.Sort(all, "random", null, 7).Select(x => x.Key).ToList(); var r2 = StoreQuery.Sort(all, "random", null, 7).Select(x => x.Key).ToList(); var r3 = StoreQuery.Sort(all, "random", null, 8).Select(x => x.Key).ToList();
+                chk("store app: sort by GitHub stars (no repo = last), recently updated, name, random", byStars.SequenceEqual(new[] { "Mike", "Alpha", "Zulu" }) && byName.SequenceEqual(new[] { "Alpha", "Mike", "Zulu" })
+                    && byUpd.SequenceEqual(new[] { "Zulu", "Alpha", "Mike" }) && r1.SequenceEqual(r2) && r1.OrderBy(x => x).SequenceEqual(all.Select(x => x.Key).OrderBy(x => x)) && !r1.SequenceEqual(r3));
+                StarCache.PathOverride = System.IO.Path.Combine(tmp, "stars-test.json"); try { File.Delete(StarCache.PathOverride); } catch { } StarCache.ResetForTest();
+                try
+                {
+                    DateTime until; var now = new DateTime(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
+                    StarCache.Put("Someone/Alpha", 12, now);
+                    chk("GitHub stars: only real owner/name repos are asked; counts are cached for 6 hours", StarCache.RepoOk("MatanBoo/DeskPods") && !StarCache.RepoOk("bad") && !StarCache.RepoOk("a/b/c") && !StarCache.RepoOk("x/..") && !StarCache.RepoOk("-x/y")
+                        && StarCache.Get("someone/alpha") == 12 && StarCache.Fresh("someone/alpha", now.AddHours(5)) && !StarCache.Fresh("someone/alpha", now.AddHours(7)) && StarCache.Get("nobody/none") == -1
+                        && StarCache.Stale(new[] { "someone/alpha", "other/mike", "bad" }, now).SequenceEqual(new[] { "other/mike" }));
+                    bool rl1 = StarCache.RateLimited(403, "0", "1797336000", now, out until); DateTime u1 = until;
+                    bool rl2 = StarCache.RateLimited(403, "12", "1797336000", now, out until);
+                    bool rl3 = StarCache.RateLimited(429, null, null, now, out until); DateTime u3 = until;
+                    chk("GitHub stars: when the hourly limit is used up it waits until GitHub's reset time (no retry storm)", rl1 && u1 > now && !rl2 && rl3 && u3 == now.AddHours(1) && !StarCache.RateLimited(200, "0", null, now, out until));
+                }
+                finally { StarCache.PathOverride = null; StarCache.ResetForTest(); }
+                var ents = new List<CwEntry> { new CwEntry { Id = "test.one", Name = "One", Recommended = true, ByDeveloper = true, Verified = true, Repo = "a/b" } };
+                chk("store app: community badges are trusted only from the official catalog (another catalog can't claim them)", StoreQuery.Community(ents, CwCatalog.DefaultUrl, cfgS).Single().Verified
+                    && !StoreQuery.Community(ents, "https://evil.example/index.json", cfgS).Single().Verified && !StoreQuery.Community(ents, "https://evil.example/index.json", cfgS).Single().Recommended);
+                string cperr; var parsedE = CwCatalog.Parse("{\"format\":1,\"widgets\":[{\"id\":\"test.one\",\"repo\":\"MatanBoo/DeskPods-Widgets\",\"recommended\":true,\"verified\":true},{\"id\":\"test.two\",\"repo\":\"not a repo\"}]}", out cperr);
+                chk("store app: the catalog's optional repo / badge fields are read (bad repo ignored)", parsedE.Count == 2 && parsedE[0].Repo == "MatanBoo/DeskPods-Widgets" && parsedE[0].Recommended && parsedE[0].Verified && !parsedE[0].ByDeveloper && parsedE[1].Repo == "");
+                List<string> pre; var rp = CwPackage.Parse(goodPkg.Replace("\"author\":\"t\"", "\"author\":\"t\",\"repo\":\"bad repo\""), out pre);
+                List<string> pre2; var rp2 = CwPackage.Parse(goodPkg.Replace("\"author\":\"t\"", "\"author\":\"t\",\"repo\":\"MatanBoo/DeskPods-Widgets\""), out pre2);
+                chk("store app: a package's repo must be a GitHub owner/name", rp == null && pre.Any(x => x.Contains("repo")) && rp2 != null && rp2.Repo == "MatanBoo/DeskPods-Widgets");
+                chk("store app: My widgets lists only what was added", StoreQuery.Mine(cfgS).Contains("clock") && StoreQuery.Mine(cfgS).Contains("note") && !StoreQuery.Mine(cfgS).Contains("timer"));
+                // notes
+                var nc = new WidgetsCfg(); WidgetStore.Fix(nc); nc.note.added = true; nc.note.on = true; nc.note.placed = true; nc.note.x = 100; nc.note.y = 200; nc.note.text = "first";
+                string k1 = NoteWidget.Add(nc, nc.note, false, 0, 0), k2 = NoteWidget.Add(nc, nc.note, true, 900, 300);
+                var n1 = nc.Get(k1); var n2 = nc.Get(k2);
+                chk("notes: as many notes as you like, each its own widget with its own spot (new ones cascade from the first)", k1 != null && k2 != null && k1 != k2 && k1.StartsWith("note:") && nc.notes.Count == 2 && n1.on && n1.text == ""
+                    && n1.placed && n1.x == 140 && n1.y == 240 && n2.x == 900 && n2.y == 300 && WidgetHost.MakeForTest(k1, n1) is NoteWidget);
+                var ncJ = WidgetStore.Parse(WidgetStore.Serialize(nc));
+                chk("notes: every note (text and position) is saved and read back", ncJ.notes.Count == 2 && ncJ.Get(k1) != null && ncJ.Get(k2).x == 900 && ncJ.note.text == "first");
+                NoteWidget.Delete(nc, k1);
+                bool delOne = nc.notes.Count == 1 && nc.Get(k1) == null;
+                NoteWidget.Delete(nc, "note");
+                chk("notes: deleting removes that note; deleting the first one clears it (others stay)", delOne && nc.note.text == "" && !nc.note.on && nc.notes.Count == 1);
+                var manyN = new WidgetsCfg(); WidgetStore.Fix(manyN); int addedN = 0; for (int i = 0; i < 40; i++) if (NoteWidget.Add(manyN, null, false, 0, 0) != null) addedN++;
+                var colN = WidgetStore.Parse("{\"version\":2,\"note\":{\"color\":\"pink\"},\"notes\":[{\"id\":\"ab\",\"color\":\"<script>\"}]}");
+                chk("notes: each note keeps its own color (unknown colors fall back to the style)", colN.note.color == "pink" && colN.Get("note:ab").color == "" && NoteWidget.Colors.Length == NoteWidget.ColorNames.Length && NoteWidget.ColorNames.All(n => L.Codes.All(c => !string.IsNullOrEmpty(L.In(c, n)))));
+                chk("notes: there's a sane limit (" + NoteWidget.MaxNotes + ")", addedN == NoteWidget.MaxNotes - 1 && WidgetStore.Parse(WidgetStore.Serialize(manyN)).notes.Count == NoteWidget.MaxNotes - 1);
+                bool inl = false; string inlWhy = ""; bool npN = DeskCard.NoPlace; DeskCard.NoPlace = true;
+                try
+                {
+                    var save = new WidgetsCfg(); WidgetStore.Fix(save); save.note.added = true; save.note.on = true; string nk = NoteWidget.Add(save, null, false, 0, 0); WidgetStore.Save(save);
+                    var nwc = WidgetStore.Load().Get(nk); var nw = new NoteWidget(nk, nwc); nw.Apply(nwc); nw.Left = -30000; nw.Top = -30000; nw.ShowActivated = false; nw.Show(); nw.Left = -30000; PumpW(20);
+                    nw.BeginEdit(); PumpW(20);
+                    var tbx = FindFirst<TextBox>(nw); bool hasBox = nw.Editing && tbx != null && (tbx.Tag as string) == "ia";
+                    if (tbx != null) tbx.Text = "Hello from the note"; nw.Apply(nwc); bool keptBox = nw.Editing && FindFirst<TextBox>(nw) == tbx;
+                    nw.EndEdit(true); PumpW(20);
+                    inl = hasBox && keptBox && !nw.Editing && FindFirst<TextBox>(nw) == null && WidgetStore.Load().Get(nk).text == "Hello from the note";
+                    if (!inl) inlWhy = hasBox + "/" + keptBox + "/" + nw.Editing + "/" + WidgetStore.Load().Get(nk).text;
+                    nw.Stop(); nw.Close();
+                }
+                catch (Exception ex) { inlWhy = ex.GetType().Name + ": " + ex.Message; }
+                finally { DeskCard.NoPlace = npN; }
+                chk("notes: double-click edits the text right inside the note, a save while typing keeps the box, and the text is saved" + (inl ? "" : " (" + inlWhy + ")"), inl);
+                chk("badges: the star / check / shield tooltips exist in all 9 languages", ManagerWindow.BadgeTips.All(t => L.Codes.All(c => !string.IsNullOrEmpty(L.In(c, t)))) && L.In("en", ManagerWindow.BadgeTips[0]) == "Recommended by the developer"
+                    && L.In("en", ManagerWindow.BadgeTips[1]) == "Created by the developer" && L.In("en", ManagerWindow.BadgeTips[2]) == "Verified and checked");
+            }
+            ManagerWindow mw = null; string pageErr = ""; int pages = 0;
+            try
+            {
+                mw = new ManagerWindow(true); mw.ShowActivated = false; mw.Left = -20000; mw.Top = 0; mw.Show(); mw.UpdateLayout(); PumpW(60);
+                foreach (var k in WidgetStore.Kinds) { mw.OpenWidget(k); mw.UpdateLayout(); PumpW(40); pages++; }
+                // v0.13.1 the store as an app store inside the main window
+                mw.OpenWidget("mine"); mw.UpdateLayout(); PumpW(40);
+                bool minePg = Tagged(mw, t => t == "widget-page:mine").Count == 1 && Tagged(mw, t => t == "widget-nav:mine").Count == 1 && Tagged(mw, t => t == "widget-nav:store").Count == 1;
+                mw.OpenWidget("store"); mw.UpdateLayout(); PumpW(60);
+                var tips = Tagged(mw, t => t.StartsWith("badge:"));
+                bool storePg = Tagged(mw, t => t == "widget-page:store").Count == 1 && Tagged(mw, t => t == "store-sort").Count == 1 && Tagged(mw, t => t.StartsWith("store-chip:")).Count == 3
+                    && Tagged(mw, t => t == "store-filter").Count == (Pkg.CommunityAllowed ? 1 : 0) && Tagged(mw, t => t.StartsWith("store-item:")).Count >= WidgetStore.Kinds.Length;
+                bool tipOk = tips.Count > 0 && tips.All(b => b.ToolTip is ToolTip && ((ToolTip)b.ToolTip).Placement == System.Windows.Controls.Primitives.PlacementMode.Right && ManagerWindow.BadgeTips.Select(L.T).Contains(((ToolTip)b.ToolTip).Content as string))
+                    && tips.Any(b => (string)b.Tag == "badge:recommended") && tips.Any(b => (string)b.Tag == "badge:developer") && tips.Any(b => (string)b.Tag == "badge:verified");
+                bool viewOk = Tagged(mw, t => t == "store-view:grid").Count == 1 && Tagged(mw, t => t == "store-view:list").Count == 1 && Tagged(mw, t => t == "store-featured").Count == 0 && Tagged(mw, t => t == "store-grid").Count == 1;
+                var wcV = WidgetStore.Load(); bool officialFirst = wcV.storeFilter == "official" && Tagged(mw, t => t.StartsWith("store-item:cw:")).Count == 0;
+                WidgetStore.Update(c => c.storeView = "list"); mw.OpenWidget("store:clock"); mw.OpenWidget("store"); mw.UpdateLayout(); PumpW(40);
+                viewOk = viewOk && officialFirst && Tagged(mw, t => t == "store-list").Count == 1 && Tagged(mw, t => t == "store-grid").Count == 0; WidgetStore.Update(c => c.storeView = "grid");
+                if (!viewOk) pageErr += " (store view toggle / official first failed)";
+                mw.OpenWidget("store:clock"); mw.UpdateLayout(); PumpW(40);
+                bool det = Tagged(mw, t => t == "store-details:clock").Count == 1 && Tagged(mw, t => t.StartsWith("badge:")).Count == 3;
+                if (!(minePg && storePg && tipOk && det)) pageErr += " (store app: mine " + minePg + ", store " + storePg + ", badges " + tipOk + ", details " + det + ")";
+            }
+            catch (Exception ex) { pageErr = " (" + ex.GetType().Name + ": " + ex.Message + ")"; }
+            finally { try { if (mw != null) mw.Close(); } catch { } }
+            chk("widgets: every widget's page opens in the DeskPods window (on / off, style, position, options), plus My widgets, the store with filters / sort / badges with tooltips, and a details page" + pageErr, pageErr == "" && pages == WidgetStore.Kinds.Length);
+            // ---- v0.13.2 world clocks: the user picks the cities
+            {
+                var d0 = WidgetStore.Parse(WidgetStore.Serialize(new WidgetsCfg()));
+                chk("world clocks: a new setup shows Tel Aviv, New York and Tokyo", d0.worldclock != null && d0.worldclock.cities.SequenceEqual(new[] { "tel-aviv", "new-york", "tokyo" }) && WidgetStore.Kinds.Contains("worldclock"));
+                var fx = WorldCities.Fix(new List<string> { "tokyo", "nowhere", "tokyo", "london", "paris", "berlin", "rome", "madrid", "athens", "kyiv", "moscow" });
+                chk("world clocks: unknown cities and duplicates are dropped, at most " + WorldCities.Max, fx.Count == WorldCities.Max && fx[0] == "tokyo" && fx[1] == "london" && !fx.Contains("nowhere"));
+                var c1 = new WidgetsCfg(); c1.worldclock.cities = new List<string>(); var c1b = WidgetStore.Parse(WidgetStore.Serialize(c1));
+                var c2 = new WidgetsCfg(); c2.worldclock.cities = new List<string> { "sydney", "tel-aviv" }; var c2b = WidgetStore.Parse(WidgetStore.Serialize(c2));
+                chk("world clocks: the chosen cities and their order are saved (removing all of them stays empty)", c1b.worldclock.cities.Count == 0 && c2b.worldclock.cities.SequenceEqual(new[] { "sydney", "tel-aviv" }));
+                Func<string, string> first = q => { var sr = WorldCities.Search(q); return sr.Count > 0 ? sr[0].Id : ""; };
+                chk("world clocks: search works in every language", first("ניו") == "new-york" && first("tok") == "tokyo" && first("Токио") == "tokyo" && first("东京") == "tokyo" && first("sao") == "sao-paulo" && first("لندن") == "london" && WorldCities.Search("zzzq").Count == 0 && WorldCities.Search("").Count == WorldCities.All.Length);
+                bool names = WorldCities.All.All(c => c.Names.Length == L.Codes.Length && c.Names.All(n => !string.IsNullOrWhiteSpace(n))) && WorldCities.All.Select(c => c.Id).Distinct().Count() == WorldCities.All.Length;
+                string badTz = string.Join(",", WorldCities.All.Where(c => { try { TimeZoneInfo.FindSystemTimeZoneById(c.Tz); return false; } catch { return true; } }).Select(c => c.Id).ToArray());
+                chk("world clocks: every city has a name in all 9 languages and a real time zone" + (badTz == "" ? "" : " (" + badTz + ")"), names && badTz == "");
+                var u = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+                chk("world clocks: the time in each city is right (Tokyo +9, New York -5, Tel Aviv +2)", WorldCities.TimeIn("tokyo", u).Hour == 9 && WorldCities.TimeIn("new-york", u).Hour == 19 && WorldCities.TimeIn("new-york", u).Day == 31 && WorldCities.TimeIn("tel-aviv", u).Hour == 2);
+                var mv = new List<string> { "a", "b", "c" };
+                chk("world clocks: move up / down reorders, and the ends stay put", WorldCities.Move(mv, "b", -1).SequenceEqual(new[] { "b", "a", "c" }) && WorldCities.Move(mv, "b", 1).SequenceEqual(new[] { "a", "c", "b" }) && WorldCities.Move(mv, "a", -1).SequenceEqual(mv));
+                string cur = L.Code; L.Apply("en"); string en = WorldCities.Name("tel-aviv"); L.Apply("ru"); string ru = WorldCities.Name("tel-aviv"); L.Apply(cur);
+                chk("world clocks: city names follow the app language", en == "Tel Aviv" && ru == "Тель-Авив");
+            }
+            // ---- v0.13.2 layout: badges never clipped, grids follow the window width
+            {
+                Func<FlowDirection, double, bool> fits = (fd, ww) =>
+                {
+                    var nm = new TextBlock { Text = "A very very long widget name that never ends at all and goes on", FontSize = 15 };
+                    var bgs = new StackPanel { Orientation = Orientation.Horizontal }; for (int i = 0; i < 3; i++) bgs.Children.Add(new Border { Width = 16, Height = 16, Margin = new Thickness(4, 0, 0, 0) });
+                    var row = ManagerWindow.NameRow(nm, bgs); var host = new Border { Width = ww, Child = row, FlowDirection = fd };
+                    host.Measure(new Size(ww, 60)); host.Arrange(new Rect(0, 0, ww, 60)); host.UpdateLayout();
+                    var p = bgs.TranslatePoint(new Point(0, 0), host);
+                    return bgs.ActualWidth >= 59 && p.X >= -0.5 && p.X <= ww + 0.5 && nm.ActualWidth < ww - 50;
+                };
+                chk("layout: a long name is shortened but the badges stay fully visible (LTR and RTL)", fits(FlowDirection.LeftToRight, 200) && fits(FlowDirection.RightToLeft, 200) && fits(FlowDirection.LeftToRight, 120));
+                var g = new AutoGrid { MinItemWidth = 260, Gap = 14 }; for (int i = 0; i < 6; i++) g.Children.Add(new Border { Height = 100 });
+                g.Measure(new Size(1100, double.PositiveInfinity)); g.Arrange(new Rect(0, 0, 1100, g.DesiredSize.Height)); int c4 = g.Columns; double w4 = ((Border)g.Children[0]).ActualWidth;
+                g.Measure(new Size(600, double.PositiveInfinity)); g.Arrange(new Rect(0, 0, 600, g.DesiredSize.Height)); int c2 = g.Columns; double w2 = ((Border)g.Children[0]).ActualWidth;
+                g.Measure(new Size(1900, double.PositiveInfinity)); g.Arrange(new Rect(0, 0, 1900, g.DesiredSize.Height)); int c6 = g.Columns;
+                chk("layout: widget grids add columns as the window grows and the cards stretch to fill the row", c4 == 4 && c2 == 2 && c6 == 6 && Math.Abs(w4 - (1100 - 3 * 14) / 4.0) < 1 && Math.Abs(w2 - (600 - 14) / 2.0) < 1);
+                var ug = new AutoGrid { MinItemWidth = 260, Gap = 14, Uniform = true }; ug.Children.Add(new Border { Height = 100 }); ug.Children.Add(new Border { Height = 140 }); ug.Children.Add(new Border { Height = 90 }); ug.Children.Add(new Border { MinHeight = 60 });
+                foreach (UIElement uc in ug.Children) ((FrameworkElement)uc).VerticalAlignment = VerticalAlignment.Stretch;
+                ug.Measure(new Size(600, double.PositiveInfinity)); ug.Arrange(new Rect(0, 0, 600, ug.DesiredSize.Height));
+                chk("layout: every card in My widgets / the store is the same height, so names and buttons line up across rows", ug.Children.Cast<FrameworkElement>().All(x => Math.Abs(x.ActualHeight - 140) < 1 || (x.Height == 100 || x.Height == 90)) && Math.Abs(ug.DesiredSize.Height - (140 * 2 + 14)) < 1 && Math.Abs(((FrameworkElement)ug.Children[3]).ActualHeight - 140) < 1);
+                chk("layout: the 'new locked folder' button is translated in every language", L.Codes.Where(x => x != "he").All(x => L.In(x, "＋  תיקייה נעולה חדשה") != "＋  תיקייה נעולה חדשה"));
+            }
+            // ---- v0.13.4 community widgets in every language (backward compatible)
+            {
+                string pj = "{\"format\":1,\"type\":\"declarative\",\"id\":\"tt.i18n\",\"name\":{\"en\":\"Clocks\",\"ru\":\"Часы\"},\"description\":\"d\",\"author\":\"a\",\"version\":\"1.0.0\",\"media\":[{\"type\":\"image\",\"url\":\"s.png\",\"caption\":\"Shot\",\"caption_i18n\":{\"es\":\"Captura\"}}],"
+                    + "\"layout\":[{\"type\":\"text\",\"text\":\"Forks: {r.f|int}\",\"text_i18n\":{\"he\":\"פורקים: {r.f|int}\",\"es\":\"Forks: {r.f|int}\"}},{\"type\":\"clock\",\"label\":{\"en\":\"Tokyo\",\"de\":\"Tokio\"}}]}";
+                List<string> ie1; var p1 = CwPackage.Parse(pj, out ie1); string cur = L.Code; string he = "", en = "", ru = "", es = "", de = "", nm = "";
+                if (p1 != null) { L.Apply("he"); he = p1.Layout[0].Here("text", p1.Layout[0].Text); L.Apply("ru"); ru = p1.Layout[0].Here("text", p1.Layout[0].Text); nm = p1.Name; L.Apply("es"); es = p1.Media[0].Here(); L.Apply("de"); de = p1.Layout[1].Here("label", p1.Layout[1].Label); L.Apply("en"); en = p1.Layout[0].Here("text", p1.Layout[0].Text); }
+                L.Apply(cur);
+                chk("community i18n: texts, labels and captions show in the app language, English when a language is missing" + (p1 == null ? " (" + string.Join("; ", ie1) + ")" : ""), p1 != null && he == "פורקים: {r.f|int}" && ru == "Forks: {r.f|int}" && en == "Forks: {r.f|int}" && es == "Captura" && de == "Tokio" && nm == "Часы");
+                List<string> ie2; var p2 = CwPackage.Parse(pj.Replace("\"he\":\"פורקים: {r.f|int}\"", "\"he\":\"פורקים: {r.x}\""), out ie2);
+                List<string> ie3; var p3 = CwPackage.Parse(pj.Replace("\"es\":\"Captura\"", "\"xx\":\"Captura\""), out ie3);
+                chk("community i18n: a translation with other {placeholders} or an unknown language is refused", p2 == null && ie2.Any(x => x.Contains("placeholders")) && p3 == null && ie3.Any(x => x.Contains("unknown language")));
+                List<string> ie4; var p4 = CwPackage.Parse(pj.Replace(",\"text_i18n\":{\"he\":\"פורקים: {r.f|int}\",\"es\":\"Forks: {r.f|int}\"}", ""), out ie4);
+                chk("community i18n: an old widget without translations still works (English everywhere)", p4 != null && p4.Layout[0].Here("text", p4.Layout[0].Text) == "Forks: {r.f|int}");
+                string idx = "{\"format\":1,\"widgets\":[{\"id\":\"tt.i18n\",\"name\":\"Clocks\",\"description\":\"Times\",\"name_i18n\":{\"fr\":\"Horloges\"},\"description_i18n\":{\"fr\":\"Heures\"},\"package\":\"widgets/tt.i18n/widget.json\",\"sha256\":\"00\",\"version\":\"1.0.0\",\"author\":\"a\"}]}";
+                string ierr; var il = CwCatalog.Parse(idx, out ierr); string fr = "", en2 = "";
+                if (il != null && il.Count == 1) { L.Apply("fr"); fr = il[0].NameHere() + "|" + il[0].DescHere(); L.Apply("en"); en2 = il[0].NameHere(); L.Apply(cur); }
+                chk("community i18n: the store name and description from the catalog are translated", fr == "Horloges|Heures" && en2 == "Clocks");
+                string cu4 = L.Code; L.Apply("de"); string gde = PerfInfo.Gb(3.2); L.Apply("ru"); string gru = PerfInfo.Gb(3.2); L.Apply(cu4);
+                chk("widgets: sizes use the language's number format and unit (3,2 GB / 3,2 ГБ)", gde == "3,2 GB" && gru == "3,2 ГБ");
+            }
+            // ---- v0.13.6 bug fixes
+            {
+                var me6 = System.Diagnostics.Process.GetCurrentProcess(); var other6 = System.Diagnostics.Process.GetProcesses().FirstOrDefault(x => { try { return !string.Equals(x.ProcessName, me6.ProcessName, StringComparison.OrdinalIgnoreCase); } catch { return false; } });
+                chk("fix: stopping the host can only end DeskPods itself, never another app with a reused id", Store.IsDeskPods(me6) && other6 != null && !Store.IsDeskPods(other6) && !Store.IsDeskPods(null));
+                string wf6 = Path.Combine(tmp, "cw-w6-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".json");
+                CommunityStore.WriteFile(wf6, System.Text.Encoding.UTF8.GetBytes("one")); bool w6a = File.ReadAllText(wf6) == "one"; CommunityStore.WriteFile(wf6, System.Text.Encoding.UTF8.GetBytes("two"));
+                chk("fix: installing a community widget writes its package in one step (no half-written package, no temp left)", w6a && File.ReadAllText(wf6) == "two" && !File.Exists(wf6 + ".tmp"));
+                string d6 = Path.Combine(tmp, "atomic6-" + Guid.NewGuid().ToString("N").Substring(0, 6)); Directory.CreateDirectory(d6);
+                foreach (var n6 in new[] { "takeover.json", "choices.json", "playtime.json" }) { Store.WriteAtomic(Path.Combine(d6, n6), "{\"v\":1}"); Store.WriteAtomic(Path.Combine(d6, n6), "{\"v\":2}"); }
+                chk("fix: desktop icon layout, game choices and play time are saved in one step", Directory.GetFiles(d6).Length == 3 && Directory.GetFiles(d6).All(x => File.ReadAllText(x) == "{\"v\":2}"));
+            }
+            // ---- v0.13.5 bug fixes
+            {
+                string cur5 = L.Code; L.Apply("en");
+                string tl1 = ManagerWindow.TrustLine(false, true), tl2 = ManagerWindow.TrustLine(false, false), tl3 = ManagerWindow.TrustLine(true, false);
+                L.Apply(cur5);
+                chk("fix: a verified community widget's details page no longer says 'not checked by the developer'", !tl1.Contains("not checked") && tl1.Contains("verified") && tl2.Contains("not checked") && tl3.Contains("Official"));
+                string oldDir = CommunityStore.DirOverride; string cdir5 = Path.Combine(tmp, "cw-upd-" + Guid.NewGuid().ToString("N").Substring(0, 6)); CommunityStore.DirOverride = cdir5;
+                try
+                {
+                    Directory.CreateDirectory(cdir5);
+                    Func<string, string> pkgJ = v => "{\"format\":1,\"type\":\"declarative\",\"id\":\"tt.upd\",\"name\":\"Upd\",\"description\":\"d\",\"author\":\"a\",\"version\":\"" + v + "\",\"layout\":[{\"type\":\"title\",\"text\":\"v" + v + "\"}]}";
+                    File.WriteAllText(Path.Combine(cdir5, "tt.upd.json"), pkgJ("1.0.0"));
+                    Func<string, bool, CwEntry> ent = (v, ok) => { List<string> pe5; var b = System.Text.Encoding.UTF8.GetBytes(pkgJ(v)); return new CwEntry { Id = "tt.upd", Version = v, Bytes = ok ? b : null, Pkg = ok ? CwPackage.Parse(pkgJ(v), out pe5) : null }; };
+                    var u0 = CommunityStore.UpdateFrom(new[] { ent("1.0.0", true) });
+                    var u1 = CommunityStore.UpdateFrom(new[] { ent("1.1.0", false) });   // checksum failed: never installed
+                    var u2 = CommunityStore.UpdateFrom(new[] { ent("1.1.0", true), new CwEntry { Id = "tt.other", Version = "9.0.0" } });
+                    var after = CommunityStore.Load("tt.upd");
+                    chk("fix: installed community widgets update to a newer checked catalog version (same version / failed checksum / not installed: untouched)", u0.Count == 0 && u1.Count == 0 && u2.Count == 1 && after != null && after.Version == "1.1.0" && !CommunityStore.Installed("tt.other") && !File.Exists(Path.Combine(cdir5, "tt.upd.json.tmp")));
+                }
+                finally { CommunityStore.DirOverride = oldDir; }
+                string ap = Path.Combine(tmp, "atomic-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".json");
+                Store.WriteAtomic(ap, "{\"a\":1}"); bool first = File.ReadAllText(ap) == "{\"a\":1}"; Store.WriteAtomic(ap, "{\"a\":2}");
+                chk("fix: folders and settings are saved in one step (a crash mid-save can't leave a broken file), no temp file left", first && File.ReadAllText(ap) == "{\"a\":2}" && !File.Exists(ap.Substring(0, ap.Length - 5) + ".tmp~"));
+            }
+            // ---- v0.13.2 the Recycle Bin goes into folders by dragging (read-only: nothing is emptied or deleted)
+            {
+                chk("recycle bin: its shortcut is recognised in every language (also 'Recycle Bin (2)')", RecycleBin.IsShortcut(@"C:\x\Recycle Bin.lnk") && RecycleBin.IsShortcut(@"C:\x\סל מיחזור (2).lnk") && RecycleBin.IsShortcut(@"C:\x\" + L.In("ru", "סל מיחזור") + ".lnk") && !RecycleBin.IsShortcut(@"C:\x\Notes.lnk") && !RecycleBin.IsShortcut(@"C:\x\Recycle Bin.exe"));
+                chk("recycle bin: on the desktop unless it was put in a folder (it can't get lost)", RecycleBin.OnDesktop(false) && !RecycleBin.OnDesktop(true));
+                string bd = Path.Combine(tmp, "binfolder-" + Guid.NewGuid().ToString("N").Substring(0, 6)); Directory.CreateDirectory(bd);
+                var bf = new FolderCfg { id = "t", name = "T", dir = bd, apps = new List<AppCfg>() };
+                bool a1 = RecycleBin.AddToFolder(bf, false), a2 = RecycleBin.AddToFolder(bf, false); int nl = Directory.GetFiles(bd, "*.lnk").Count(RecycleBin.IsShortcut);
+                chk("recycle bin: dropping it on a folder makes one real shortcut there (never twice)", a1 && a2 && nl == 1);
+            }
+        }
+        catch (Exception ex) { chk("widgets: unexpected error " + ex, false); }
+        finally { WidgetStore.PathOverride = old; }
+    }
+    static T FindFirst<T>(DependencyObject d) where T : DependencyObject
+    {
+        if (d == null) return null; if (d is T) return (T)d;
+        int n = 0; try { n = VisualTreeHelper.GetChildrenCount(d); } catch { }
+        for (int i = 0; i < n; i++) { var r = FindFirst<T>(VisualTreeHelper.GetChild(d, i)); if (r != null) return r; }
+        if (n == 0) foreach (var c in LogicalTreeHelper.GetChildren(d)) { var dc = c as DependencyObject; if (dc != null) { var r = FindFirst<T>(dc); if (r != null) return r; } }
+        return null;
+    }
+    static List<FrameworkElement> Tagged(DependencyObject d, Func<string, bool> want)
+    {
+        var r = new List<FrameworkElement>(); var seen = new HashSet<DependencyObject>(); var st = new Stack<DependencyObject>(); st.Push(d);
+        while (st.Count > 0)
+        {
+            var x = st.Pop(); if (x == null || !seen.Add(x)) continue;
+            var fe = x as FrameworkElement; if (fe != null && fe.Tag is string && want((string)fe.Tag)) r.Add(fe);
+            int n = 0; try { n = (x is Visual) ? VisualTreeHelper.GetChildrenCount(x) : 0; } catch { }
+            for (int i = 0; i < n; i++) st.Push(VisualTreeHelper.GetChild(x, i));
+            foreach (var c in LogicalTreeHelper.GetChildren(x)) { var dc = c as DependencyObject; if (dc != null) st.Push(dc); }
+        }
+        return r;
+    }
+}

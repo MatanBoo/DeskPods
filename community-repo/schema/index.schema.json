@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MatanBoo/DeskPods-Widgets/schema/index.schema.json",
+  "title": "DeskPods community widget catalog",
+  "type": "object",
+  "required": [
+    "format",
+    "widgets"
+  ],
+  "properties": {
+    "format": {
+      "const": 1
+    },
+    "name": {
+      "type": "string"
+    },
+    "widgets": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "author",
+          "version",
+          "package",
+          "sha256"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "package": {
+            "type": "string",
+            "pattern": "^widgets/[a-z0-9.-]+/widget\\.json$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "bytes": {
+            "type": "integer",
+            "maximum": 65536
+          },
+          "network": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "author_github": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "avatar": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^https://github\\.com/"
+          },
+          "published": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "updated": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "logo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "media": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "required": [
+                "type",
+                "url"
+              ],
+              "properties": {
+                "type": {
+                  "enum": [
+                    "image",
+                    "video"
+                  ]
+                },
+                "url": {
+                  "type": "string"
+                },
+                "caption": {
+                  "type": "string"
+                },
+                "caption_i18n": {
+                  "type": "object",
+                  "propertyNames": {
+                    "enum": [
+                      "he",
+                      "en",
+                      "ru",
+                      "ar",
+                      "es",
+                      "fr",
+                      "de",
+                      "pt",
+                      "zh"
+                    ]
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  }
+                }
+              }
+            }
+          },
+          "repo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "GitHub repository (owner/name) used for the star count"
+          },
+          "recommended": {
+            "type": "boolean",
+            "description": "Recommended by the developer (set only in curation.json)"
+          },
+          "by_developer": {
+            "type": "boolean",
+            "description": "Created by the developer (set only in curation.json)"
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "Verified and checked by the developer (set only in curation.json)"
+          },
+          "name_i18n": {
+            "type": "object",
+            "propertyNames": {
+              "enum": [
+                "he",
+                "en",
+                "ru",
+                "ar",
+                "es",
+                "fr",
+                "de",
+                "pt",
+                "zh"
+              ]
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "description": "Translations keyed by app language (he, en, ru, ar, es, fr, de, pt, zh); English / the plain text is the fallback"
+          },
+          "description_i18n": {
+            "type": "object",
+            "propertyNames": {
+              "enum": [
+                "he",
+                "en",
+                "ru",
+                "ar",
+                "es",
+                "fr",
+                "de",
+                "pt",
+                "zh"
+              ]
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "description": "Translations keyed by app language (he, en, ru, ar, es, fr, de, pt, zh); English / the plain text is the fallback"
+          }
+        }
+      }
+    }
+  }
+}

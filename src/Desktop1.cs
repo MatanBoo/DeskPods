@@ -672,7 +672,9 @@ static class DeskItems
             }
         }
         catch { }
-        if (ForceRecycle && !res.Any(x => x.Special && string.Equals(x.Path, RecycleBin.Clsid, StringComparison.OrdinalIgnoreCase)))
+        // v0.13.2: the bin is on the desktop unless the user dragged it into a folder (DeskPods' view only; Windows settings are untouched)
+        if (!RecycleBin.OnDesktop(RecycleBin.InAnyFolder())) res.RemoveAll(x => x.Special && string.Equals(x.Path, RecycleBin.Clsid, StringComparison.OrdinalIgnoreCase));
+        else if (!res.Any(x => x.Special && string.Equals(x.Path, RecycleBin.Clsid, StringComparison.OrdinalIgnoreCase)))
         {
             string parse = RecycleBin.Parse;
             res.Add(new DeskItem { Key = parse.ToLowerInvariant(), Path = RecycleBin.Clsid, Parse = parse, Special = true, Dir = true, Name = ShellOps.DisplayName(parse, true) });

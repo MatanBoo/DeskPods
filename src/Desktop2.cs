@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Diagnostics;
@@ -45,7 +45,6 @@ class DeskWidget : Window
     readonly ScaleTransform sc = new ScaleTransform(1, 1); readonly TranslateTransform lift = new TranslateTransform(); readonly TranslateTransform slide = new TranslateTransform();
     public double CurL, CurT; public bool HasPos;
     bool down, dragging, glowOn; Native.POINT sp; IDropTargetCom dt; bool dtEntered; int dtEff;
-    double dpi = 1;
 
     public DeskWidget(DeskHost dh, DeskItem it)
     {
@@ -262,7 +261,6 @@ class DesktopSurface : Window
         catch { }
     }
     public static bool Catching { get { try { var s = Current; if (s == null) return false; var h = new WindowInteropHelper(s).Handle; return h != IntPtr.Zero && (Native.GetWindowLong(h, -20) & 0x20) == 0; } catch { return false; } } }
-    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
     public DesktopSurface(DeskHost dh)
     {
         PreviewTextInput += (s, e) => { var fw = FolderWindow.Visible; if (fw != null && fw.ForwardText(e.Text)) e.Handled = true; };
@@ -288,7 +286,6 @@ class DesktopSurface : Window
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
     // exact fit to the whole virtual screen (all monitors) in physical pixels; re-run on every display change
     bool fitting; public bool parked = true;
-    public bool Parked { get { return parked; } }
     public bool Fits()
     {
         if (parked) return true;
@@ -418,14 +415,6 @@ class SnapPreview : Window
         Width = 100; Height = 100; Left = -20000; Top = 0;
         Content = new Border { CornerRadius = new CornerRadius(12), Margin = new Thickness(3), BorderThickness = new Thickness(2), BorderBrush = new SolidColorBrush(Color.FromArgb(0xB0, acc.R, acc.G, acc.B)), Background = new SolidColorBrush(Color.FromArgb(0x26, acc.R, acc.G, acc.B)) };
         SourceInitialized += (s, e) => { var h = new WindowInteropHelper(this).Handle; Native.SetWindowLong(h, -20, Native.GetWindowLong(h, -20) | 0x20 | 0x80 | 0x08000000); };
-    }
-    public void SetRect(double l, double t, double w, double h) { Width = w; Height = h; Left = l; Top = t; }
-    // drag path: move only (the size never changes during a drag), straight through SetWindowPos so the frame is where the folder is on this very frame
-    public void MoveFast(double l, double t)
-    {
-        var h = new WindowInteropHelper(this).Handle; if (h == IntPtr.Zero) { Left = l; Top = t; return; }
-        double s = Glass.Dpi();
-        Native.SetWindowPos(h, IntPtr.Zero, (int)Math.Round(l * s), (int)Math.Round(t * s), 0, 0, 0x1 | 0x4 | 0x10 | 0x200);
     }
 }
 
@@ -600,10 +589,11 @@ class DeskHost
     public void Refit() { if (dispF != null) { dispF.Stop(); dispF.Start(); } }
     [DllImport("user32.dll")] static extern IntPtr RegisterPowerSettingNotification(IntPtr h, ref Guid g, int f);
     // the Recycle Bin tile shows the live empty / full icon (a cheap read-only check every 15 s; resting in Game Mode)
-    DispatcherTimer binT; long binLast = -2;
+    DispatcherTimer binT; long binLast = -2; bool binInF;
     void BinTick()
     {
         if (!Active || GameMode.Active) return;
+        bool inF = RecycleBin.InAnyFolder(); if (inF != binInF) { binInF = inF; try { Sync(); Reflow(false); PlaceAll(); } catch { } }   // taken out of its folder: back on the desktop
         DeskWidget w; if (!items.TryGetValue(RecycleBin.Parse.ToLowerInvariant(), out w)) return;
         long n = RecycleBin.Count(); bool full = n > 0, wasFull = binLast > 0;
         if (binLast != -2 && full == wasFull) { binLast = n; return; }
@@ -611,7 +601,7 @@ class DeskHost
     }
     public void Init()
     {
-        DeskItems.ForceRecycle = Host.Settings.recycleTile;
+        DeskItems.ForceRecycle = true; binInF = RecycleBin.InAnyFolder();
         binT = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(15) }; binT.Tick += (s0, e0) => BinTick(); binT.Start();
         RememberPos = (rp, x, y) => { try { saved[rp.ToLowerInvariant()] = new[] { x, y }; SaveSaved(); } catch { } };
         Metrics.Refresh(Host.Settings); ApplyStatic(); lastSize = Host.Settings.widgetSize; lastCustom = Host.Settings.widgetCustom;
@@ -641,11 +631,11 @@ class DeskHost
         });
         RegisterRaw(msgSrc.Handle);
         try { var gd = new Guid("6FE69556-704A-47A0-8F24-C28D936FDA47"); RegisterPowerSettingNotification(msgSrc.Handle, ref gd, 0); } catch { }   // GUID_CONSOLE_DISPLAY_STATE: monitor off/on
-        sf = new FileSystemWatcher(Store.Dir, "settings.json") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size, EnableRaisingEvents = true };
+        sf = new FileSystemWatcher(Store.Dir, "settings.json") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName, EnableRaisingEvents = true };
         FileSystemEventHandler sh = (s, e) => d.BeginInvoke(new Action(() => { setT.Stop(); setT.Start(); }));
-        sf.Changed += sh; sf.Created += sh;
+        sf.Changed += sh; sf.Created += sh; sf.Renamed += (s, e) => sh(s, null);   // v0.13.5 settings are saved by replacing the file
         // safety: whatever way the host ends, Explorer's desktop icons come back
-        AppDomain.CurrentDomain.ProcessExit += (s, e) => { if (!(Crash.Fatal && Take.GuardAlive())) Take.Restore(); };   // a crash with a live guard: the guard restarts the host, no need to flash the icons
+        HardExit.OnExit(() => { try { ListenLog.Finish(); } catch { } if (!(Crash.Fatal && Take.GuardAlive())) Take.Restore(); });   // v0.12.3: also on the clean (hard) exit   // a crash with a live guard: the guard restarts the host, no need to flash the icons
         Host.App.SessionEnding += (s, e) => Take.Restore();
     }
     // live (no polling): Explorer announces desktop ListView object create/destroy/reorder whenever icon size or layout changes (View menu, Ctrl+wheel)
@@ -726,6 +716,7 @@ class DeskHost
     {
         foreach (var w in Wins) if (new WindowInteropHelper(w).Handle == h) return true;
         foreach (var w in Host.Widgets) if (new WindowInteropHelper(w).Handle == h) return true;
+        if (WidgetHost.IsOurs(h)) return true;
         return false;
     }
     public void PlaceAll()
@@ -735,6 +726,7 @@ class DeskHost
             IntPtr b = Native.DesktopLayer();
             if (surface != null) { var sh = new WindowInteropHelper(surface).Handle; if (sh != IntPtr.Zero) { PlaceAbove(sh, b); b = sh; } }
             foreach (var w in Host.Widgets) { var h = new WindowInteropHelper(w).Handle; if (h != IntPtr.Zero) PlaceAbove(h, b); }
+            foreach (var w in WidgetHost.Windows) { var h = new WindowInteropHelper(w).Handle; if (h != IntPtr.Zero) PlaceAbove(h, b); }
             foreach (var w in items.Values) { var h = new WindowInteropHelper(w).Handle; if (h != IntPtr.Zero) PlaceAbove(h, b); }
         }
         catch { }
@@ -857,20 +849,6 @@ class DeskHost
         foreach (var d in items.Values) occ.Add(new Rect(d.CurL, d.CurT, m.CellW, m.CellH));
         return g.Pick(want, occ);
     }
-    // drag end for a folder widget: snap to a free grid cell
-    public void SnapFolder(Widget w)
-    {
-        try
-        {
-            ReadLv(); var g = Grid(); var m = Metrics.M; var occ = Occupied();
-            foreach (var o in Host.Widgets) if (o != w) occ.Add(new Rect(o.curL, o.curT, m.CellW, m.CellH));
-            foreach (var d in items.Values) occ.Add(new Rect(d.CurL, d.CurT, m.CellW, m.CellH));
-            Point p = g.Pick(new Rect(w.curL, w.curT, m.CellW, m.CellH), occ);
-            w.SmoothTo(p.X, p.Y);
-            w.Cfg.hasPos = true; w.Cfg.px = p.X; w.Cfg.py = p.Y; try { Store.SaveJson(w.Cfg); } catch { }
-        }
-        catch { }
-    }
     public void ApplyMetrics(bool force)
     {
         bool ch = Metrics.Refresh(Host.Settings);
@@ -881,15 +859,9 @@ class DeskHost
         if (surface != null) surface.Fit(); Reflow(!Active);
         PlaceAll();
     }
-    public void ApplyRecycle(bool on)
-    {
-        if (DeskItems.ForceRecycle == on) return; DeskItems.ForceRecycle = on;
-        if (Active) { try { Sync(); Reflow(false); PlaceAll(); } catch { } }
-    }
     void ApplySettings()
     {
         var ns = Store.LoadSettings(); Host.Settings = ns; Motion.Apply(ns);
-        if (DeskItems.ForceRecycle != ns.recycleTile) { DeskItems.ForceRecycle = ns.recycleTile; if (Active) { try { Sync(); Reflow(false); PlaceAll(); } catch { } } }
         bool sizeCh = ns.widgetSize != lastSize || ns.widgetCustom != lastCustom; lastSize = ns.widgetSize; lastCustom = ns.widgetCustom;
         bool want = ns.hostMode && ns.takeover;
         if (want && !Active) Enable(); else if (!want && Active) Disable();
@@ -920,7 +892,7 @@ class DeskHost
         try { if (File.Exists(SaveFile)) { var d = js.Deserialize<Dictionary<string, double[]>>(File.ReadAllText(SaveFile)); if (d != null) { double[] sg; bool ok = d.TryGetValue("__sig", out sg) && sg.Length == 3 && sg.SequenceEqual(Sig()); if (ok) foreach (var kv in d) if (kv.Key != "__sig" && kv.Value != null && kv.Value.Length == 2) saved[kv.Key] = kv.Value; } } } catch { }
     }
     double[] Sig() { return new[] { Math.Round(Metrics.M.CellW), Math.Round(Metrics.M.CellH), Math.Round(Metrics.M.Icon) }; }
-    void SaveSaved() { if (!Active) return; try { var d = new Dictionary<string, double[]>(saved); d["__sig"] = Sig(); File.WriteAllText(SaveFile, js.Serialize(d)); } catch { } }
+    void SaveSaved() { if (!Active) return; try { var d = new Dictionary<string, double[]>(saved); d["__sig"] = Sig(); Store.WriteAtomic(SaveFile, js.Serialize(d)); }   /* v0.13.6 one-step save: the desktop icon layout survives a crash mid-save */ catch { } }
     public void Enable()
     {
         if (Active) return;
@@ -1049,7 +1021,6 @@ class DeskHost
         DeskMouse.SelActive = sel.Count > 0;
     }
     public void ClearSel() { if (sel.Count == 0) return; sel.Clear(); ApplySel(); }
-    public int SelCount { get { return sel.Count; } }
     List<DeskWidget> SelectedWidgets()
     {
         return sel.Keys.Where(k => items.ContainsKey(k)).Select(k => items[k]).OrderBy(x => x.CurL).ThenBy(x => x.CurT).ToList();
@@ -1128,12 +1099,21 @@ class DeskHost
     // move regular desktop items into an app folder (app folders are never moved into a folder)
     int MoveItemsInto(FolderCfg f, IEnumerable<DeskWidget> its)
     {
+        int nb = BinInto(f, its.Where(x => x != null).Select(x => x.Item));
         var paths = DeskSel.MovablePaths(its.Where(x => x != null).Select(x => x.Item), f.dir);
         if (!string.IsNullOrEmpty(f.dir)) paths = paths.Where(p => !string.Equals(p.TrimEnd('\\'), f.dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)).ToList();
-        if (paths.Count == 0) return 0;
+        if (paths.Count == 0) return nb;
         var added = Items.AddPaths(f, paths);   // refuses app folders / the folder itself
         if (added.Count > 0) { try { Store.Regenerate(f); } catch { } Host.FolderChanged(f); }
-        return added.Count;
+        return added.Count + nb;
+    }
+    // v0.13.2: the Recycle Bin tile dropped on a folder becomes a real shortcut inside it (and leaves the desktop); nothing is moved or deleted
+    int BinInto(FolderCfg f, IEnumerable<DeskItem> its)
+    {
+        if (!its.Any(x => x != null && x.Special && string.Equals(x.Path, RecycleBin.Clsid, StringComparison.OrdinalIgnoreCase))) return 0;
+        if (!RecycleBin.AddToFolder(f)) return 0;
+        binInF = true; var nf = Store.Load(f.id) ?? f; try { Store.Regenerate(nf); } catch { } Host.FolderChanged(nf);
+        return 1;
     }
     public int DropGroupOnFolder(FolderCfg f, string anchor, List<string> group)
     {
@@ -1286,6 +1266,7 @@ class DeskHost
     void MoveSelectionToFolder(string folderId)
     {
         var f = Store.Load(folderId); if (f == null) return;
+        BinInto(f, SelectedWidgets().Select(g => g.Item));
         var paths = DeskSel.MovablePaths(SelectedWidgets().Select(g => g.Item), f.dir);   // selected app folders are not part of this action
         var added = Items.AddPaths(f, paths);   // also refuses app folders / the folder itself (no nesting)
         if (added.Count > 0) { try { Store.Regenerate(f); } catch { } Host.FolderChanged(f); }
@@ -1351,6 +1332,7 @@ class DeskHost
         list.Add(new MItem(L.T("רענן"), "\uE72C", () => RefreshAll()));
         list.Add(new MItem(L.T("תיקיית אפליקציות חדשה"), "\uE8F4", () => NewFolderAt(new Point(cp.x, cp.y))));
         list.Add(new MItem(L.T("תיקיית Windows חדשה"), "\uE8B7", () => NewWinFolderAt(new Point(cp.x, cp.y), true)));
+        list.Add(new MItem(L.T("תיקייה נעולה חדשה"), LockedVault.LockGlyph, () => NewLockedAt(new Point(cp.x, cp.y))));
         list.Add(new MItem(L.T("הגדרות תצוגה"), "\uE7F4", () => { try { Process.Start(new ProcessStartInfo("ms-settings:display") { UseShellExecute = true }); } catch { } }));
         list.Add(new MItem(L.T("התאמה אישית"), "\uE771", () => { try { Process.Start(new ProcessStartInfo("ms-settings:personalization") { UseShellExecute = true }); } catch { } }));
         list.Add(MItem.Separator());
@@ -1385,6 +1367,17 @@ class DeskHost
             Host.Open(c.id, true);
         }
         catch (Exception ex) { Dlg.Info(null, L.T("תיקייה חדשה"), ex.Message); }
+    }
+    void NewLockedAt(Point where)
+    {
+        try
+        {
+            var c = LockedUi.Create(null, true, where.X - Metrics.M.CellW / 2, where.Y - Metrics.M.CellH / 2);
+            if (c == null) return;
+            Host.ReloadNow(); Reflow(false);
+            Host.Open(c.id);
+        }
+        catch (Exception ex) { Dlg.Info(null, L.T("תיקייה נעולה חדשה"), ex.Message); }
     }
     // a regular Windows (file-system) folder in the user's Desktop, placed where the menu was opened, then named right away
     public static string UniqueDesktopFolder()

@@ -118,7 +118,6 @@ static class FocusHelp
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SetFocus(IntPtr h);
-    public static bool IsForeground(IntPtr h) { return h != IntPtr.Zero && GetForegroundWindow() == h; }
     // only called when the user just opened a folder: join the foreground window's input queue for a moment so Windows lets us take the focus
     public static bool Take(IntPtr h)
     {

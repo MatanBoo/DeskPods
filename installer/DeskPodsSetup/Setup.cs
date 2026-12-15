@@ -501,7 +501,7 @@ class SetupWindow : Window
         mode = m; busy = false; finished = false; failed = false;
         content.Children.Clear(); options = null; tStartup = null; tDesk = null; tWipe = null;
         bool installed = File.Exists(Path.Combine(dir, "DeskPods.exe"));
-        if (m == Mode.Install) subT.Text = Core.T("Modern frosted glass folders for Windows 11", "תיקיות זכוכית מודרניות ל-Windows 11");
+        if (m == Mode.Install) subT.Text = Core.T("Your desktop, finally clean.", "שולחן העבודה שלך, סוף סוף נקי.");
         else if (m == Mode.Repair) subT.Text = Core.T("DeskPods is installed \u2013 update or repair it, or remove it.", "DeskPods מותקנת \u2013 אפשר לעדכן, לתקן או להסיר אותה.");
         else subT.Text = Core.T("Uninstall \u2013 your normal Windows desktop comes back.", "הסרה \u2013 שולחן העבודה הרגיל של Windows חוזר.");
 

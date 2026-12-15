@@ -29,7 +29,7 @@ public class UpdateInfo
 
 static class Updater
 {
-    public const string Current = "0.10.0-beta";
+    public const string Current = "0.13.7-beta";
     public const string ApiUrl = "https://api.github.com/repos/MatanBoo/DeskPods/releases";
     public const string ReleasesPage = "https://github.com/MatanBoo/DeskPods/releases";
     public const int CheckHours = 12;
@@ -41,7 +41,7 @@ static class Updater
 
     public static readonly string[] LangKeys = {
         "ברוכים הבאים ל-DeskPods",
-        "תיקיות זכוכית מודרניות לשולחן העבודה. רק שתי בחירות קצרות ומתחילים.",
+        "שולחן העבודה שלך, סוף סוף נקי. רק שתי בחירות קצרות ומתחילים.",
         "עדכונים אוטומטיים",
         "בדיקה אוטומטית של GitHub Releases לעדכונים (אפס טלמטריה; כשכבוי, DeskPods נשאר אופליין לגמרי).",
         "אפשר לשנות הכל בכל רגע בהגדרות.",

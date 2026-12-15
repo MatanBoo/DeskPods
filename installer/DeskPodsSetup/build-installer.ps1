@@ -33,7 +33,7 @@ $ai = Join-Path $obj 'AssemblyInfo.g.cs'
   "[assembly: AssemblyTitle(""DeskPods Setup"")]" + [Environment]::NewLine +
   "[assembly: AssemblyProduct(""DeskPods"")]" + [Environment]::NewLine +
   "[assembly: AssemblyCompany(""MatanBoo"")]" + [Environment]::NewLine +
-  "[assembly: AssemblyDescription(""DeskPods installer - modern frosted glass folders for Windows 11"")]" + [Environment]::NewLine +
+  "[assembly: AssemblyDescription(""DeskPods installer - Your desktop, finally clean."")]" + [Environment]::NewLine +
   "[assembly: AssemblyVersion(""$v4"")]" + [Environment]::NewLine +
   "[assembly: AssemblyFileVersion(""$v4"")]" + [Environment]::NewLine +
   "[assembly: AssemblyInformationalVersion(""$Version"")]" + [Environment]::NewLine), [Text.Encoding]::UTF8)

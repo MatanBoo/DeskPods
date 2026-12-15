@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -268,6 +268,7 @@ static class RealFolders
     public static bool Normalize(FolderCfg f, bool migrating)
     {
         if (f.apps == null) f.apps = new List<AppCfg>();
+        if (f.locked) return false;
         EnsureDir(f);
         bool changed = false;
         foreach (var a in f.apps.ToList())
@@ -335,6 +336,7 @@ static class RealFolders
         var all = Store.LoadAll(); var ids = new HashSet<string>(all.Select(c => c.id));
         foreach (var c in all)
         {
+            if (c.locked) { try { bool lch; if (LockedDesk.Follow(c, out lch) && lch) { Store.Regenerate(c, true); any = true; } } catch { } continue; }   // v0.11.1: its Desktop folder holds only the encrypted vault; never deleted from here
             try
             {
                 if (string.IsNullOrEmpty(c.dir))

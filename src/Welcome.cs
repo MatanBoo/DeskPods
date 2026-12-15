@@ -137,7 +137,7 @@ class WelcomeWindow : Window
         ht.Children.Add(UI.Lbl(L.T("ברוכים הבאים ל-DeskPods"), 24, true, 1));
         head.Children.Add(ht); sp.Children.Add(head);
         // what DeskPods is, in plain words
-        var about = UI.Lbl(L.T("DeskPods הופך את שולחן העבודה של Windows 11 לתיקיות זכוכית מודרניות. כל תיקייה היא תיקייה אמיתית עם הקבצים שלך, ואפשר לגרור סמלים פנימה, החוצה או מתיקייה לתיקייה."), 13.5, false, 0.72);
+        var about = UI.Lbl(L.T("שולחן העבודה שלך, סוף סוף נקי. כל תיקייה היא תיקייה אמיתית עם הקבצים שלך, ואפשר לגרור סמלים פנימה, החוצה או מתיקייה לתיקייה."), 13.5, false, 0.72);
         about.Margin = new Thickness(0, -4, 0, 20); about.LineHeight = 20; about.Tag = "about"; sp.Children.Add(about);
 
         // language (same order as Settings: Auto, English, Hebrew, then the rest)
