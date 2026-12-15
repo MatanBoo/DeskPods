@@ -73,13 +73,20 @@ partial class ManagerWindow
         var e = communityList.FirstOrDefault(x => "cw:" + x.Id == key); if (e == null) return;
         rec = e.Recommended; dev = e.ByDeveloper; ver = e.Verified;
     }
+    // the name takes what's left and ellipsizes (full name in the tooltip); the badges sit right after it and are never cut
+    public static FrameworkElement NameRow(TextBlock nm, FrameworkElement badges)
+    {
+        var g = new Grid { HorizontalAlignment = HorizontalAlignment.Left, Tag = "name-row" };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        nm.TextTrimming = TextTrimming.CharacterEllipsis; nm.TextWrapping = TextWrapping.NoWrap; nm.MaxWidth = double.PositiveInfinity; nm.ToolTip = nm.Text; nm.MinWidth = 24;
+        g.Children.Add(nm); badges.Margin = new Thickness(2, 0, 0, 0); Grid.SetColumn(badges, 1); g.Children.Add(badges);
+        return g;
+    }
     FrameworkElement NameWithBadges(string name, string key, double fontSize, double badgeSize)
     {
         bool a, b, c; FlagsOf(key, out a, out b, out c);
-        var sp = new StackPanel { Orientation = Orientation.Horizontal };
-        var nm = UI.Lbl(name, fontSize, true, 1); nm.TextTrimming = TextTrimming.CharacterEllipsis; nm.TextWrapping = TextWrapping.NoWrap; nm.VerticalAlignment = VerticalAlignment.Center; nm.MaxWidth = fontSize > 20 ? 520 : 170;
-        sp.Children.Add(nm); sp.Children.Add(BadgeIcons(a, b, c, badgeSize));
-        return sp;
+        var nm = UI.Lbl(name, fontSize, true, 1); nm.VerticalAlignment = VerticalAlignment.Center;
+        return NameRow(nm, BadgeIcons(a, b, c, badgeSize));
     }
 
     // v0.13.1 grid view: a large card with a big screenshot; list view: one row per widget (small logo, name, short description)
@@ -93,7 +100,7 @@ partial class ManagerWindow
     }
     FrameworkElement StoreCardBig(StoreItem it)
     {
-        var b = new Border { Width = 300, CornerRadius = new CornerRadius(18), Background = new SolidColorBrush(W(0x14)), Margin = new Thickness(0, 0, 14, 14), Cursor = Cursors.Hand, Tag = "store-item:" + it.Key, ClipToBounds = true };
+        var b = new Border { CornerRadius = new CornerRadius(18), Background = new SolidColorBrush(W(0x14)), Cursor = Cursors.Hand, Tag = "store-item:" + it.Key, ClipToBounds = true };
         var sp = new StackPanel();
         var pic = new Border { Height = 170, CornerRadius = new CornerRadius(18, 18, 0, 0), Background = new LinearGradientBrush(Color.FromArgb(0x55, Accent.R, Accent.G, Accent.B), Color.FromArgb(0x22, 255, 255, 255), 35), Tag = "store-shot", FlowDirection = FlowDirection.LeftToRight };   // images never mirror in RTL
         var gl = new TextBlock { Text = it.Glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 54, Foreground = new SolidColorBrush(W(0xCC)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -102,8 +109,8 @@ partial class ManagerWindow
         if (shot != "") LoadImg(shot, host, 600, bmp => { pic.Child = null; pic.Background = new ImageBrush(bmp) { Stretch = Stretch.UniformToFill, AlignmentY = AlignmentY.Top }; });
         sp.Children.Add(pic);
         var body = new StackPanel { Margin = new Thickness(14, 10, 14, 14) };
-        var nr = new StackPanel { Orientation = Orientation.Horizontal }; var nm = UI.Lbl(it.Name, 15.5, true, 1); nm.TextTrimming = TextTrimming.CharacterEllipsis; nm.MaxWidth = 190; nm.VerticalAlignment = VerticalAlignment.Center;
-        nr.Children.Add(nm); nr.Children.Add(BadgeIcons(it.Recommended, it.ByDeveloper, it.Verified, 14)); body.Children.Add(nr);
+        var nm = UI.Lbl(it.Name, 15.5, true, 1); nm.VerticalAlignment = VerticalAlignment.Center;
+        body.Children.Add(NameRow(nm, BadgeIcons(it.Recommended, it.ByDeveloper, it.Verified, 14)));
         var sub = new List<string> { it.Author }; int st = it.Repo == "" ? -1 : StarCache.Get(it.Repo); if (st >= 0) sub.Add("\u2605 " + st); if (!it.Official) sub.Add(L.T("קהילה"));
         body.Children.Add(UI.Lbl(string.Join(" · ", sub), 11.5, false, 0.5));
         var d = UI.Lbl(it.Desc, 12, false, 0.65); d.TextWrapping = TextWrapping.Wrap; d.TextTrimming = TextTrimming.CharacterEllipsis; d.Height = 34; d.Margin = new Thickness(0, 6, 0, 8); body.Children.Add(d);
@@ -119,9 +126,10 @@ partial class ManagerWindow
         var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.Children.Add(ItemLogo(it, 40));
         var sp = new StackPanel { Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
-        var nr = new StackPanel { Orientation = Orientation.Horizontal }; var nm = UI.Lbl(it.Name, 14.5, true, 1); nm.VerticalAlignment = VerticalAlignment.Center; nr.Children.Add(nm); nr.Children.Add(BadgeIcons(it.Recommended, it.ByDeveloper, it.Verified, 13));
-        int st = it.Repo == "" ? -1 : StarCache.Get(it.Repo); if (st >= 0) { var sl = UI.Lbl("  \u2605 " + st, 11.5, false, 0.5); sl.VerticalAlignment = VerticalAlignment.Center; nr.Children.Add(sl); }
-        sp.Children.Add(nr);
+        var nm = UI.Lbl(it.Name, 14.5, true, 1); nm.VerticalAlignment = VerticalAlignment.Center;
+        var bdg = new StackPanel { Orientation = Orientation.Horizontal }; bdg.Children.Add(BadgeIcons(it.Recommended, it.ByDeveloper, it.Verified, 13));
+        int st = it.Repo == "" ? -1 : StarCache.Get(it.Repo); if (st >= 0) { var sl = UI.Lbl("  \u2605 " + st, 11.5, false, 0.5); sl.VerticalAlignment = VerticalAlignment.Center; bdg.Children.Add(sl); }
+        sp.Children.Add(NameRow(nm, bdg));
         var d = UI.Lbl(it.Desc, 12, false, 0.6); d.TextTrimming = TextTrimming.CharacterEllipsis; d.TextWrapping = TextWrapping.NoWrap; sp.Children.Add(d);
         Grid.SetColumn(sp, 1); g.Children.Add(sp);
         if (it.Official || it.Entry == null || it.Entry.Pkg != null) { var ab = SmallBtn(it.Added ? L.T("הסר") : L.T("הוסף"), !it.Added, () => AddRemove(it)); ab.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(ab, 2); g.Children.Add(ab); }
@@ -174,7 +182,7 @@ partial class ManagerWindow
         var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.Children.Add(ItemLogo(it, 56));
         var sp = new StackPanel { Margin = new Thickness(12, 0, 0, 0) };
-        var nr = new StackPanel { Orientation = Orientation.Horizontal }; var nm = UI.Lbl(it.Name, 15, true, 1); nm.TextTrimming = TextTrimming.CharacterEllipsis; nm.MaxWidth = 150; nm.VerticalAlignment = VerticalAlignment.Center;
+        var nr = new StackPanel { Orientation = Orientation.Horizontal }; var nm = UI.Lbl(it.Name, 15, true, 1); nm.TextTrimming = TextTrimming.CharacterEllipsis; nm.MaxWidth = 150; nm.VerticalAlignment = VerticalAlignment.Center;   // (old medium tile, unused)
         nr.Children.Add(nm); nr.Children.Add(BadgeIcons(it.Recommended, it.ByDeveloper, it.Verified, 14)); sp.Children.Add(nr);
         sp.Children.Add(UI.Lbl(it.Author, 11.5, false, 0.5));
         sp.Children.Add(Badges(it));
@@ -254,7 +262,7 @@ partial class ManagerWindow
         var bar = new Grid { Margin = new Thickness(0, 16, 0, 8) }; bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         if (Pkg.CommunityAllowed)
         {
-            string[] fl = { L.T("הכל"), L.T("רשמיים"), L.T("קהילה") };
+            string[] fl = { L.T("כולם"), L.T("רשמיים"), L.T("קהילה") };
             var seg = Segmented(fl, Math.Max(0, Array.IndexOf(StoreQuery.Filters, wcfg.storeFilter)), i =>
             {
                 string f = StoreQuery.Filters[i];
@@ -281,7 +289,7 @@ partial class ManagerWindow
         RefreshStars(shown);
         // no featured row or banner: straight to the full list, as large cards or as a list
         if (wcfg.storeView == "list") { var list = new StackPanel { Tag = "store-list", Margin = new Thickness(0, 6, 0, 0) }; foreach (var it in shown) list.Children.Add(StoreRow(it)); root.Children.Add(list); }
-        else { var grid = new WrapPanel { Tag = "store-grid", Margin = new Thickness(0, 6, 0, 0) }; foreach (var it in shown) grid.Children.Add(StoreCardBig(it)); root.Children.Add(grid); }
+        else { var grid = new AutoGrid { Tag = "store-grid", Margin = new Thickness(0, 6, 0, 0), MinItemWidth = 260, Gap = 14 }; foreach (var it in shown) grid.Children.Add(StoreCardBig(it)); root.Children.Add(grid); }
         if (shown.Count == 0) root.Children.Add(UI.Lbl(L.T("אין ווידג'טים שמתאימים לסינון הזה."), 13.5, false, 0.6));
         // community: invitation / status / catalog address
         if (Pkg.CommunityAllowed && wcfg.storeFilter != "official")
@@ -325,11 +333,11 @@ partial class ManagerWindow
             var e = UI.Lbl(L.T("עוד לא הוספת ווידג'טים. אפשר להוסיף אותם מהחנות."), 14, false, 0.65); e.Margin = new Thickness(0, 24, 0, 10); root.Children.Add(e);
             var go = SmallBtn(L.T("פתח את החנות"), true, () => OpenWidget("store")); go.HorizontalAlignment = HorizontalAlignment.Left; go.Tag = "mine-open-store"; root.Children.Add(go);
         }
-        var grid = new WrapPanel { Margin = new Thickness(0, 16, 0, 0), Tag = "mine-grid" };
+        var grid = new AutoGrid { Margin = new Thickness(0, 16, 0, 0), Tag = "mine-grid", MinItemWidth = 340, Gap = 12 };
         foreach (var k in mine)
         {
             string kk = k; var w = wcfg.Get(k); if (w == null) continue;
-            var b = new Border { Width = 300, CornerRadius = new CornerRadius(18), Background = new SolidColorBrush(W(0x14)), Padding = new Thickness(14), Margin = new Thickness(0, 0, 12, 12), Tag = "mine-item:" + k };
+            var b = new Border { CornerRadius = new CornerRadius(18), Background = new SolidColorBrush(W(0x14)), Padding = new Thickness(14), Tag = "mine-item:" + k };
             var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             g.Children.Add(Tile(WidgetStore.GlyphOf(k), w.on, 52));
             var sp = new StackPanel { Margin = new Thickness(12, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -343,7 +351,7 @@ partial class ManagerWindow
             bt.Children.Add(SmallBtn(L.T("הסר"), false, () => { if (kk.StartsWith("cw:")) CommunityStore.Remove(kk.Substring(3)); else wcfg = WidgetStore.Update(c => { var x = c.Get(kk); x.added = false; x.on = false; }); wcfg = WidgetStore.Load(); BuildSide(); BuildMain(); }));
             sp.Children.Add(bt);
             Grid.SetColumn(sp, 1); g.Children.Add(sp);
-            var tg = Toggle(w.on, v => { Wupd(kk, x => { x.on = v; if (v) x.added = true; }, false); BuildMain(); }); tg.Tag = "toggle"; tg.VerticalAlignment = VerticalAlignment.Top; Grid.SetColumn(tg, 2); g.Children.Add(tg);
+            var tg = Toggle(w.on, v => { Wupd(kk, x => { x.on = v; if (v) x.added = true; }, false); BuildMain(); }); tg.Tag = "toggle"; tg.VerticalAlignment = VerticalAlignment.Top; tg.Margin = new Thickness(4, 0, 0, 0); Grid.SetColumn(tg, 2); g.Children.Add(tg);
             b.Child = g; grid.Children.Add(b);
         }
         root.Children.Add(grid);

@@ -600,10 +600,11 @@ class DeskHost
     public void Refit() { if (dispF != null) { dispF.Stop(); dispF.Start(); } }
     [DllImport("user32.dll")] static extern IntPtr RegisterPowerSettingNotification(IntPtr h, ref Guid g, int f);
     // the Recycle Bin tile shows the live empty / full icon (a cheap read-only check every 15 s; resting in Game Mode)
-    DispatcherTimer binT; long binLast = -2;
+    DispatcherTimer binT; long binLast = -2; bool binInF;
     void BinTick()
     {
         if (!Active || GameMode.Active) return;
+        bool inF = RecycleBin.InAnyFolder(); if (inF != binInF) { binInF = inF; try { Sync(); Reflow(false); PlaceAll(); } catch { } }   // taken out of its folder: back on the desktop
         DeskWidget w; if (!items.TryGetValue(RecycleBin.Parse.ToLowerInvariant(), out w)) return;
         long n = RecycleBin.Count(); bool full = n > 0, wasFull = binLast > 0;
         if (binLast != -2 && full == wasFull) { binLast = n; return; }
@@ -611,7 +612,7 @@ class DeskHost
     }
     public void Init()
     {
-        DeskItems.ForceRecycle = Host.Settings.recycleTile;
+        DeskItems.ForceRecycle = true; binInF = RecycleBin.InAnyFolder();
         binT = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(15) }; binT.Tick += (s0, e0) => BinTick(); binT.Start();
         RememberPos = (rp, x, y) => { try { saved[rp.ToLowerInvariant()] = new[] { x, y }; SaveSaved(); } catch { } };
         Metrics.Refresh(Host.Settings); ApplyStatic(); lastSize = Host.Settings.widgetSize; lastCustom = Host.Settings.widgetCustom;
@@ -891,7 +892,6 @@ class DeskHost
     void ApplySettings()
     {
         var ns = Store.LoadSettings(); Host.Settings = ns; Motion.Apply(ns);
-        if (DeskItems.ForceRecycle != ns.recycleTile) { DeskItems.ForceRecycle = ns.recycleTile; if (Active) { try { Sync(); Reflow(false); PlaceAll(); } catch { } } }
         bool sizeCh = ns.widgetSize != lastSize || ns.widgetCustom != lastCustom; lastSize = ns.widgetSize; lastCustom = ns.widgetCustom;
         bool want = ns.hostMode && ns.takeover;
         if (want && !Active) Enable(); else if (!want && Active) Disable();
@@ -1130,12 +1130,21 @@ class DeskHost
     // move regular desktop items into an app folder (app folders are never moved into a folder)
     int MoveItemsInto(FolderCfg f, IEnumerable<DeskWidget> its)
     {
+        int nb = BinInto(f, its.Where(x => x != null).Select(x => x.Item));
         var paths = DeskSel.MovablePaths(its.Where(x => x != null).Select(x => x.Item), f.dir);
         if (!string.IsNullOrEmpty(f.dir)) paths = paths.Where(p => !string.Equals(p.TrimEnd('\\'), f.dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)).ToList();
-        if (paths.Count == 0) return 0;
+        if (paths.Count == 0) return nb;
         var added = Items.AddPaths(f, paths);   // refuses app folders / the folder itself
         if (added.Count > 0) { try { Store.Regenerate(f); } catch { } Host.FolderChanged(f); }
-        return added.Count;
+        return added.Count + nb;
+    }
+    // v0.13.2: the Recycle Bin tile dropped on a folder becomes a real shortcut inside it (and leaves the desktop); nothing is moved or deleted
+    int BinInto(FolderCfg f, IEnumerable<DeskItem> its)
+    {
+        if (!its.Any(x => x != null && x.Special && string.Equals(x.Path, RecycleBin.Clsid, StringComparison.OrdinalIgnoreCase))) return 0;
+        if (!RecycleBin.AddToFolder(f)) return 0;
+        binInF = true; var nf = Store.Load(f.id) ?? f; try { Store.Regenerate(nf); } catch { } Host.FolderChanged(nf);
+        return 1;
     }
     public int DropGroupOnFolder(FolderCfg f, string anchor, List<string> group)
     {
@@ -1288,6 +1297,7 @@ class DeskHost
     void MoveSelectionToFolder(string folderId)
     {
         var f = Store.Load(folderId); if (f == null) return;
+        BinInto(f, SelectedWidgets().Select(g => g.Item));
         var paths = DeskSel.MovablePaths(SelectedWidgets().Select(g => g.Item), f.dir);   // selected app folders are not part of this action
         var added = Items.AddPaths(f, paths);   // also refuses app folders / the folder itself (no nesting)
         if (added.Count > 0) { try { Store.Regenerate(f); } catch { } Host.FolderChanged(f); }

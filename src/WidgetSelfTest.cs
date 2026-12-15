@@ -89,7 +89,7 @@ static class WidgetSelfTest
             var tr = (Dictionary<string, string[]>)typeof(L).GetField("Tr", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
             var miss = WidgetLang.KeysForTest.Where(k => { string[] v; return !(tr.TryGetValue(k, out v) && v.Length == 8 && v.All(x => !string.IsNullOrEmpty(x))); }).ToList();
             chk("widgets: all widget texts exist in all 9 languages" + (miss.Count > 0 ? " (missing: " + string.Join(" | ", miss.Take(3)) + ")" : ""), miss.Count == 0 && WidgetLang.KeysForTest.Length > 50);
-            chk("more widgets: PC performance, note, timer and calendar exist and are OFF by default", WidgetStore.Kinds.Length == 9 && !d.perf.on && !d.note.on && !d.timer.on && !d.calendar.on && d.timer.minutes == 25 && d.calendar.hebrew);
+            chk("more widgets: PC performance, note, timer and calendar exist and are OFF by default", WidgetStore.Kinds.Length == 10 && !d.perf.on && !d.worldclock.on && !d.note.on && !d.timer.on && !d.calendar.on && d.timer.minutes == 25 && d.calendar.hebrew);
             var oldJson = WidgetStore.Parse("{\"clock\":{\"on\":true}}");
             chk("more widgets: an older settings file gets the new widgets (off) with sane values", oldJson.clock.on && oldJson.perf != null && !oldJson.perf.on && oldJson.timer.minutes == 25 && oldJson.note.text == "");
             PerfInfo.Cpu(); System.Threading.Thread.Sleep(150); double cpu = PerfInfo.Cpu(); double mu, mt, mp; PerfInfo.Mem(out mu, out mt, out mp);
@@ -230,7 +230,7 @@ static class WidgetSelfTest
             chk("store: an existing setup keeps every widget that was on (added and still running)", new[] { "stocks", "music", "clock", "weather", "perf", "timer" }.All(k => mig.Get(k).added && mig.Get(k).on) && !mig.Get("note").added && !mig.Get("calendar").added && mig.version == 2);
             var v2 = WidgetStore.Parse("{\"version\":2,\"clock\":{\"on\":false,\"added\":true},\"note\":{\"on\":false,\"added\":false}}");
             chk("store: added / removed is remembered (a hidden widget stays in the list)", v2.clock.added && !v2.clock.on && !v2.note.added);
-            chk("store: 'Recommended by the developer' = the widgets Matan uses (stocks, music, clock, weather, PC performance, timer, calendar, listening summary); the rest are regular official widgets", WidgetStore.Recommended.SequenceEqual(new[] { "stocks", "music", "clock", "weather", "perf", "timer", "calendar", "listen" }) && WidgetStore.Recommended.All(k => WidgetStore.Kinds.Contains(k)) && WidgetStore.Kinds.Where(k => !WidgetStore.Recommended.Contains(k)).SequenceEqual(new[] { "note" }));
+            chk("store: 'Recommended by the developer' = the widgets Matan uses (stocks, music, clock, weather, PC performance, timer, calendar, listening summary); the rest are regular official widgets", WidgetStore.Recommended.SequenceEqual(new[] { "stocks", "music", "clock", "weather", "perf", "timer", "calendar", "listen" }) && WidgetStore.Recommended.All(k => WidgetStore.Kinds.Contains(k)) && WidgetStore.Kinds.Where(k => !WidgetStore.Recommended.Contains(k)).SequenceEqual(new[] { "note", "worldclock" }));
             bool more = true; string whyM = ""; bool npM = DeskCard.NoPlace; DeskCard.NoPlace = true;
             try
             {
@@ -376,6 +376,55 @@ static class WidgetSelfTest
             catch (Exception ex) { pageErr = " (" + ex.GetType().Name + ": " + ex.Message + ")"; }
             finally { try { if (mw != null) mw.Close(); } catch { } }
             chk("widgets: every widget's page opens in the DeskPods window (on / off, style, position, options), plus My widgets, the store with filters / sort / badges with tooltips, and a details page" + pageErr, pageErr == "" && pages == WidgetStore.Kinds.Length);
+            // ---- v0.13.2 world clocks: the user picks the cities
+            {
+                var d0 = WidgetStore.Parse(WidgetStore.Serialize(new WidgetsCfg()));
+                chk("world clocks: a new setup shows Tel Aviv, New York and Tokyo", d0.worldclock != null && d0.worldclock.cities.SequenceEqual(new[] { "tel-aviv", "new-york", "tokyo" }) && WidgetStore.Kinds.Contains("worldclock"));
+                var fx = WorldCities.Fix(new List<string> { "tokyo", "nowhere", "tokyo", "london", "paris", "berlin", "rome", "madrid", "athens", "kyiv", "moscow" });
+                chk("world clocks: unknown cities and duplicates are dropped, at most " + WorldCities.Max, fx.Count == WorldCities.Max && fx[0] == "tokyo" && fx[1] == "london" && !fx.Contains("nowhere"));
+                var c1 = new WidgetsCfg(); c1.worldclock.cities = new List<string>(); var c1b = WidgetStore.Parse(WidgetStore.Serialize(c1));
+                var c2 = new WidgetsCfg(); c2.worldclock.cities = new List<string> { "sydney", "tel-aviv" }; var c2b = WidgetStore.Parse(WidgetStore.Serialize(c2));
+                chk("world clocks: the chosen cities and their order are saved (removing all of them stays empty)", c1b.worldclock.cities.Count == 0 && c2b.worldclock.cities.SequenceEqual(new[] { "sydney", "tel-aviv" }));
+                Func<string, string> first = q => { var sr = WorldCities.Search(q); return sr.Count > 0 ? sr[0].Id : ""; };
+                chk("world clocks: search works in every language", first("ניו") == "new-york" && first("tok") == "tokyo" && first("Токио") == "tokyo" && first("东京") == "tokyo" && first("sao") == "sao-paulo" && first("لندن") == "london" && WorldCities.Search("zzzq").Count == 0 && WorldCities.Search("").Count == WorldCities.All.Length);
+                bool names = WorldCities.All.All(c => c.Names.Length == L.Codes.Length && c.Names.All(n => !string.IsNullOrWhiteSpace(n))) && WorldCities.All.Select(c => c.Id).Distinct().Count() == WorldCities.All.Length;
+                string badTz = string.Join(",", WorldCities.All.Where(c => { try { TimeZoneInfo.FindSystemTimeZoneById(c.Tz); return false; } catch { return true; } }).Select(c => c.Id).ToArray());
+                chk("world clocks: every city has a name in all 9 languages and a real time zone" + (badTz == "" ? "" : " (" + badTz + ")"), names && badTz == "");
+                var u = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+                chk("world clocks: the time in each city is right (Tokyo +9, New York -5, Tel Aviv +2)", WorldCities.TimeIn("tokyo", u).Hour == 9 && WorldCities.TimeIn("new-york", u).Hour == 19 && WorldCities.TimeIn("new-york", u).Day == 31 && WorldCities.TimeIn("tel-aviv", u).Hour == 2);
+                var mv = new List<string> { "a", "b", "c" };
+                chk("world clocks: move up / down reorders, and the ends stay put", WorldCities.Move(mv, "b", -1).SequenceEqual(new[] { "b", "a", "c" }) && WorldCities.Move(mv, "b", 1).SequenceEqual(new[] { "a", "c", "b" }) && WorldCities.Move(mv, "a", -1).SequenceEqual(mv));
+                string cur = L.Code; L.Apply("en"); string en = WorldCities.Name("tel-aviv"); L.Apply("ru"); string ru = WorldCities.Name("tel-aviv"); L.Apply(cur);
+                chk("world clocks: city names follow the app language", en == "Tel Aviv" && ru == "Тель-Авив");
+            }
+            // ---- v0.13.2 layout: badges never clipped, grids follow the window width
+            {
+                Func<FlowDirection, double, bool> fits = (fd, ww) =>
+                {
+                    var nm = new TextBlock { Text = "A very very long widget name that never ends at all and goes on", FontSize = 15 };
+                    var bgs = new StackPanel { Orientation = Orientation.Horizontal }; for (int i = 0; i < 3; i++) bgs.Children.Add(new Border { Width = 16, Height = 16, Margin = new Thickness(4, 0, 0, 0) });
+                    var row = ManagerWindow.NameRow(nm, bgs); var host = new Border { Width = ww, Child = row, FlowDirection = fd };
+                    host.Measure(new Size(ww, 60)); host.Arrange(new Rect(0, 0, ww, 60)); host.UpdateLayout();
+                    var p = bgs.TranslatePoint(new Point(0, 0), host);
+                    return bgs.ActualWidth >= 59 && p.X >= -0.5 && p.X <= ww + 0.5 && nm.ActualWidth < ww - 50;
+                };
+                chk("layout: a long name is shortened but the badges stay fully visible (LTR and RTL)", fits(FlowDirection.LeftToRight, 200) && fits(FlowDirection.RightToLeft, 200) && fits(FlowDirection.LeftToRight, 120));
+                var g = new AutoGrid { MinItemWidth = 260, Gap = 14 }; for (int i = 0; i < 6; i++) g.Children.Add(new Border { Height = 100 });
+                g.Measure(new Size(1100, double.PositiveInfinity)); g.Arrange(new Rect(0, 0, 1100, g.DesiredSize.Height)); int c4 = g.Columns; double w4 = ((Border)g.Children[0]).ActualWidth;
+                g.Measure(new Size(600, double.PositiveInfinity)); g.Arrange(new Rect(0, 0, 600, g.DesiredSize.Height)); int c2 = g.Columns; double w2 = ((Border)g.Children[0]).ActualWidth;
+                g.Measure(new Size(1900, double.PositiveInfinity)); g.Arrange(new Rect(0, 0, 1900, g.DesiredSize.Height)); int c6 = g.Columns;
+                chk("layout: widget grids add columns as the window grows and the cards stretch to fill the row", c4 == 4 && c2 == 2 && c6 == 6 && Math.Abs(w4 - (1100 - 3 * 14) / 4.0) < 1 && Math.Abs(w2 - (600 - 14) / 2.0) < 1);
+                chk("layout: the 'new locked folder' button is translated in every language", L.Codes.Where(x => x != "he").All(x => L.In(x, "＋  תיקייה נעולה חדשה") != "＋  תיקייה נעולה חדשה"));
+            }
+            // ---- v0.13.2 the Recycle Bin goes into folders by dragging (read-only: nothing is emptied or deleted)
+            {
+                chk("recycle bin: its shortcut is recognised in every language (also 'Recycle Bin (2)')", RecycleBin.IsShortcut(@"C:\x\Recycle Bin.lnk") && RecycleBin.IsShortcut(@"C:\x\סל מיחזור (2).lnk") && RecycleBin.IsShortcut(@"C:\x\" + L.In("ru", "סל מיחזור") + ".lnk") && !RecycleBin.IsShortcut(@"C:\x\Notes.lnk") && !RecycleBin.IsShortcut(@"C:\x\Recycle Bin.exe"));
+                chk("recycle bin: on the desktop unless it was put in a folder (it can't get lost)", RecycleBin.OnDesktop(false) && !RecycleBin.OnDesktop(true));
+                string bd = Path.Combine(tmp, "binfolder-" + Guid.NewGuid().ToString("N").Substring(0, 6)); Directory.CreateDirectory(bd);
+                var bf = new FolderCfg { id = "t", name = "T", dir = bd, apps = new List<AppCfg>() };
+                bool a1 = RecycleBin.AddToFolder(bf, false), a2 = RecycleBin.AddToFolder(bf, false); int nl = Directory.GetFiles(bd, "*.lnk").Count(RecycleBin.IsShortcut);
+                chk("recycle bin: dropping it on a folder makes one real shortcut there (never twice)", a1 && a2 && nl == 1);
+            }
         }
         catch (Exception ex) { chk("widgets: unexpected error " + ex, false); }
         finally { WidgetStore.PathOverride = old; }

@@ -124,6 +124,7 @@ partial class ManagerWindow
         else if (k == "timer") root.Children.Add(TimerOptions(w));
         else if (k == "calendar") root.Children.Add(CalendarOptions(w));
         else if (k == "listen") root.Children.Add(ListenOptions(w));
+        else if (k == "worldclock") root.Children.Add(WorldClockOptions(w));
         else if (k == "perf") root.Children.Add(PerfOptions(w));
         else if (k.StartsWith("cw:")) root.Children.Add(CommunityOptions(k.Substring(3)));
         else root.Children.Add(Card(SRow(L.T("איך זה עובד"), L.T("הווידג'ט מציג את מה שמתנגן בכל אפליקציה שמופיעה בפקדי המדיה של Windows. הסרגל משנה את עוצמת השמע של Windows, וגלגלת העכבר עליו משנה אותה בעדינות."), new Border(), true)));
@@ -239,6 +240,48 @@ partial class ManagerWindow
         return Card(SRow(L.T("פרטיות"), L.T("ההיסטוריה נשמרת רק במחשב הזה (בתיקייה של DeskPods) ולא נשלחת לשום מקום."), new Border(), false),
             SRow(L.T("מתי זה נשמר"), L.T("ההיסטוריה מתחילה מהרגע שהפעלת את הווידג'ט הזה או את ווידג'ט המוזיקה, ונשמרת רק כשאחד מהם פועל. שיר נספר אחרי 30 שניות האזנה."), new Border(), false),
             SRow(L.T("נקה היסטוריה"), L.T("מוחק את כל היסטוריית ההאזנה מהמחשב."), clr, true));
+    }
+    // v0.13.2 world clocks: the chosen cities (reorder / remove) + a searchable list to add from
+    FrameworkElement WorldClockOptions(WCfg w)
+    {
+        var chosen = new StackPanel { Tag = "wc-chosen" }; var results = new StackPanel { Tag = "wc-results" };
+        var search = new TextBox { FontSize = 14, Padding = new Thickness(12, 8, 12, 8), MinWidth = 260, Tag = "wc-search", FlowDirection = L.Flow };
+        Action refresh = null;
+        Action<Func<List<string>, List<string>>> set = f => { Wupd("worldclock", x => x.cities = WorldCities.Fix(f(WorldCities.Fix(x.cities))), false); refresh(); };
+        refresh = () =>
+        {
+            var cur = WorldCities.Fix(WidgetStore.Load().Get("worldclock").cities);
+            chosen.Children.Clear();
+            if (cur.Count == 0) chosen.Children.Add(UI.Lbl(L.T("לא נבחרו ערים. בחר ערים בהגדרות הווידג'ט."), 12.5, false, 0.6));
+            for (int i = 0; i < cur.Count; i++)
+            {
+                string id = cur[i]; var g = new Grid { Margin = new Thickness(0, 2, 0, 2), Tag = "wc-row:" + id };
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var nm = UI.Lbl((i + 1) + ".  " + WorldCities.Name(id), 14, true, 0.95); nm.VerticalAlignment = VerticalAlignment.Center; g.Children.Add(nm);
+                var bs = new StackPanel { Orientation = Orientation.Horizontal }; Grid.SetColumn(bs, 1);
+                var up = SmallBtn("▲", false, () => set(l => WorldCities.Move(l, id, -1))); up.Tag = "wc-up:" + id; up.IsEnabled = i > 0; up.ToolTip = L.T("הזז למעלה");
+                var dn = SmallBtn("▼", false, () => set(l => WorldCities.Move(l, id, 1))); dn.Tag = "wc-down:" + id; dn.IsEnabled = i < cur.Count - 1; dn.ToolTip = L.T("הזז למטה");
+                var rm = SmallBtn(L.T("הסר"), false, () => set(l => l.Where(x => x != id).ToList())); rm.Tag = "wc-remove:" + id;
+                foreach (var b in new[] { up, dn, rm }) { b.Margin = new Thickness(4, 0, 0, 0); bs.Children.Add(b); }
+                g.Children.Add(bs); chosen.Children.Add(g);
+            }
+            results.Children.Clear();
+            foreach (var c in WorldCities.Search(search.Text).Take(8))
+            {
+                string id = c.Id; var g = new Grid { Margin = new Thickness(0, 2, 0, 2) };
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var nm = UI.Lbl(WorldCities.Name(c), 13.5, false, 0.9); nm.VerticalAlignment = VerticalAlignment.Center; g.Children.Add(nm);
+                bool has = cur.Contains(id);
+                var add = SmallBtn(has ? L.T("נוסף") : L.T("הוסף"), !has, () => set(l => l.Concat(new[] { id }).ToList())); add.Tag = "wc-add:" + id;
+                add.IsEnabled = !has && cur.Count < WorldCities.Max; Grid.SetColumn(add, 1); g.Children.Add(add); results.Children.Add(g);
+            }
+            if (results.Children.Count == 0) results.Children.Add(UI.Lbl(L.T("לא נמצאה עיר בשם הזה."), 12.5, false, 0.6));
+        };
+        search.TextChanged += (s, e) => refresh();
+        refresh();
+        var addBox = new StackPanel(); addBox.Children.Add(search); results.Margin = new Thickness(0, 8, 0, 0); addBox.Children.Add(results);
+        return Card(SRow(L.T("הערים שלך"), string.Format(L.T("מופיעות בווידג'ט לפי הסדר הזה (עד {0})."), WorldCities.Max), chosen, false),
+            SRow(L.T("הוסף עיר"), L.T("חפש עיר בכל שפה."), addBox, true));
     }
     FrameworkElement CalendarOptions(WCfg w)
     {

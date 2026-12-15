@@ -281,6 +281,12 @@ static class IconCache
         lock (d)
         {
             BitmapSource b; string key = size + "|" + path;
+            if (RecycleBin.IsShortcut(path))   // v0.13.2 the bin inside a folder shows its live empty / full icon (read-only check)
+            {
+                key = size + "|rb|" + (RecycleBin.Count() > 0 ? "full" : "empty");
+                if (!d.TryGetValue(key, out b)) { b = Shrink(Native.GetIcon(RecycleBin.Parse, size)); if (b != null) d[key] = b; }
+                if (b != null) return b; key = size + "|" + path;
+            }
             if (d.TryGetValue(key, out b)) return b;
             string cf = CacheFile(path, size);
             if (File.Exists(cf))
@@ -3121,7 +3127,7 @@ partial class ManagerWindow : Window
         var bot = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
         newBtn = UI.Btn(rd, L.T("＋  תיקייה חדשה"), Accent, Colors.White); newBtn.Margin = new Thickness(0, 0, 0, 8); newBtn.Click += (s, e) => NewFolder();
         settingsBtn = UI.Btn(rd, L.T("הגדרות"), W(0x24), Colors.White); settingsBtn.Click += (s, e) => OpenSettings();
-        var lockBtn = UI.Btn(rd, L.T("＋  תיקייה נעולה חדשה"), W(0x24), Colors.White); lockBtn.Margin = new Thickness(0, 0, 0, 8); lockBtn.Click += (s, e) => NewLockedFolder();
+        lockBtn = UI.Btn(rd, L.T("＋  תיקייה נעולה חדשה"), W(0x24), Colors.White); lockBtn.Margin = new Thickness(0, 0, 0, 8); lockBtn.Click += (s, e) => NewLockedFolder();
         bot.Children.Add(newBtn); bot.Children.Add(lockBtn); bot.Children.Add(settingsBtn);
         Grid.SetRow(bot, 2); sg.Children.Add(bot);
         side.Child = sg; root.Children.Add(side);
@@ -3188,7 +3194,7 @@ partial class ManagerWindow : Window
     public void RefreshFromStore(bool applyLang)
     {
         try { st = Store.LoadSettings(); } catch { return; }
-        if (applyLang) { L.Apply(st.language); FlowDirection = L.Flow; Title = L.T("DeskPods"); if (sideHd != null) sideHd.Text = L.T("התיקיות שלי"); if (newBtn != null) newBtn.Content = L.T("＋  תיקייה חדשה"); if (settingsBtn != null) settingsBtn.Content = L.T("הגדרות"); }
+        if (applyLang) { L.Apply(st.language); FlowDirection = L.Flow; Title = L.T("DeskPods"); if (sideHd != null) sideHd.Text = L.T("התיקיות שלי"); if (lockBtn != null) lockBtn.Content = L.T("＋  תיקייה נעולה חדשה"); if (newBtn != null) newBtn.Content = L.T("＋  תיקייה חדשה"); if (settingsBtn != null) settingsBtn.Content = L.T("הגדרות"); }
         if (newBtn != null) newBtn.Background = new SolidColorBrush(Accent);
         BuildSide(); BuildMain(); RefreshUpdateBanner();
     }
@@ -3199,8 +3205,11 @@ partial class ManagerWindow : Window
         if (sideHd != null) sideHd.Text = L.T("התיקיות שלי");
         if (newBtn != null) newBtn.Content = L.T("＋  תיקייה חדשה");
         if (settingsBtn != null) settingsBtn.Content = L.T("הגדרות");
+        if (lockBtn != null) lockBtn.Content = L.T("＋  תיקייה נעולה חדשה");   // v0.13.2 was left in the first language
         BuildSide(); BuildMain(); RefreshUpdateBanner();
     }
+    Button lockBtn;
+    public void OpenSettingsForAudit() { OpenSettings(); }
     // ---- updates: version, opt-in automatic updates, manual check + install (all network work on a background thread)
     TextBlock updStatus; Button updCheck, updInstall; bool updBusy;
     FrameworkElement UpdatesCard()
@@ -4200,11 +4209,7 @@ partial class ManagerWindow : Window
     {
         try
         {
-            if (f == null || string.IsNullOrEmpty(f.dir) || !Directory.Exists(f.dir)) return false;
-            foreach (var a in f.apps) if (a.path != null && a.path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && File.Exists(a.path) && string.Equals(System.IO.Path.GetFileNameWithoutExtension(a.path), L.T("סל מיחזור"), StringComparison.OrdinalIgnoreCase)) return true;
-            var lnk = Store.UniquePath(f.dir, L.T("סל מיחזור") + ".lnk");
-            if (!ShellLinkW.CreateForItem(lnk, RecycleBin.Parse, "DeskPods: Recycle Bin")) return false;
-            try { RealFolders.SyncAll(); } catch { }
+            if (!RecycleBin.AddToFolder(f)) return false;
             var hc = HostApp.Current; if (hc != null) hc.ReloadNow();
             RefreshFromStore(false);
             return true;
@@ -4602,8 +4607,6 @@ partial class ManagerWindow : Window
 
         // ===== v0.9.5: backup (export / import settings.json)
         sp.Children.Add(Sec(L.T("גיבוי")));
-        sp.Children.Add(Sec(L.T("סל מיחזור")));
-        sp.Children.Add(Card(RecycleRows().ToArray()));
         sp.Children.Add(Card(BackupRow()));
 
         // ===== updates (opt-in, GitHub Releases only)
@@ -4715,6 +4718,7 @@ static class Program
         if (a.Length >= 1 && a[0] == "--storetest") return StoreTest.Cli(a);
         if (a.Length >= 1 && a[0] == "--officialshots") return OfficialShots.Cli(a);
         if (a.Length >= 1 && a[0] == "--storeshots") return OfficialShots.StoreCli(a);
+        if (a.Length >= 1 && a[0] == "--layoutaudit") return LayoutAudit.Cli(a);
         if (a.Length >= 2 && a[0] == "--netcheck") return WidgetSelfTest.NetCheck(a[1]);   // live check of the free data sources (read only)
         if (a.Length >= 1 && a[0] == "--restore-desktop") { Take.Force(); return 0; }
         if (a.Length >= 1 && a[0] == "--uninstall") return Uninstall.Run(a.Contains("--quiet"));

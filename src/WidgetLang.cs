@@ -4,6 +4,21 @@ using System.Collections.Generic;
 static class WidgetLang
 {
     public static readonly string[] KeysForTest = {
+        "שעונים בעולם",
+        "כולם",
+        "השעה עכשיו בערים שאתה בוחר מכל העולם, בסדר שלך.",
+        "לא נבחרו ערים. בחר ערים בהגדרות הווידג'ט.",
+        "הזז למעלה",
+        "הזז למטה",
+        "הסר",
+        "נוסף",
+        "הוסף",
+        "לא נמצאה עיר בשם הזה.",
+        "הערים שלך",
+        "מופיעות בווידג'ט לפי הסדר הזה (עד {0}).",
+        "הוסף עיר",
+        "חפש עיר בכל שפה.",
+        "סל המיחזור כבר נמצא בתיקייה הזאת.",
         "תצוגת כרטיסים",
         "תצוגת רשימה",
         "צבע הפתק",
@@ -533,5 +548,20 @@ static class WidgetLang
         if (!tr.ContainsKey("כחול")) tr["כחול"] = new[] { "Blue", "Синий", "أزرق", "Azul", "Bleu", "Blau", "Azul", "蓝色" };
         if (!tr.ContainsKey("ירוק")) tr["ירוק"] = new[] { "Green", "Зелёный", "أخضر", "Verde", "Vert", "Grün", "Verde", "绿色" };
         if (!tr.ContainsKey("אפור")) tr["אפור"] = new[] { "Gray", "Серый", "رمادي", "Gris", "Gris", "Grau", "Cinza", "灰色" };
+            if (!tr.ContainsKey("כולם")) tr["כולם"] = new[] { "All", "Все", "الكل", "Todos", "Tous", "Alle", "Todos", "全部" };   // the store filter (not "all time")
+        if (!tr.ContainsKey("שעונים בעולם")) tr["שעונים בעולם"] = new[] { "World clocks", "Мировое время", "ساعات العالم", "Relojes mundiales", "Horloges mondiales", "Weltuhren", "Relógios mundiais", "世界时钟" };
+        if (!tr.ContainsKey("השעה עכשיו בערים שאתה בוחר מכל העולם, בסדר שלך.")) tr["השעה עכשיו בערים שאתה בוחר מכל העולם, בסדר שלך."] = new[] { "The current time in cities you pick from around the world, in your order.", "Текущее время в выбранных вами городах мира, в вашем порядке.", "الوقت الحالي في المدن التي تختارها حول العالم، بالترتيب الذي تريده.", "La hora actual en las ciudades del mundo que elijas, en tu orden.", "L'heure actuelle dans les villes du monde de votre choix, dans votre ordre.", "Die aktuelle Uhrzeit in Städten deiner Wahl weltweit, in deiner Reihenfolge.", "A hora atual nas cidades do mundo que você escolher, na sua ordem.", "按你的顺序显示你选择的世界各地城市的当前时间。" };
+        if (!tr.ContainsKey("לא נבחרו ערים. בחר ערים בהגדרות הווידג'ט.")) tr["לא נבחרו ערים. בחר ערים בהגדרות הווידג'ט."] = new[] { "No cities chosen. Pick cities in the widget settings.", "Города не выбраны. Выберите их в настройках виджета.", "لم يتم اختيار مدن. اختر المدن من إعدادات الأداة.", "No hay ciudades elegidas. Elígelas en los ajustes del widget.", "Aucune ville choisie. Choisissez-en dans les réglages du widget.", "Keine Städte gewählt. Wähle Städte in den Widget-Einstellungen.", "Nenhuma cidade escolhida. Escolha nas configurações do widget.", "尚未选择城市。请在小组件设置中选择城市。" };
+        if (!tr.ContainsKey("הזז למעלה")) tr["הזז למעלה"] = new[] { "Move up", "Вверх", "تحريك لأعلى", "Subir", "Monter", "Nach oben", "Mover para cima", "上移" };
+        if (!tr.ContainsKey("הזז למטה")) tr["הזז למטה"] = new[] { "Move down", "Вниз", "تحريك لأسفل", "Bajar", "Descendre", "Nach unten", "Mover para baixo", "下移" };
+        if (!tr.ContainsKey("הסר")) tr["הסר"] = new[] { "Remove", "Убрать", "إزالة", "Quitar", "Retirer", "Entfernen", "Remover", "移除" };
+        if (!tr.ContainsKey("נוסף")) tr["נוסף"] = new[] { "Added", "Добавлено", "تمت الإضافة", "Añadida", "Ajoutée", "Hinzugefügt", "Adicionada", "已添加" };
+        if (!tr.ContainsKey("הוסף")) tr["הוסף"] = new[] { "Add", "Добавить", "إضافة", "Añadir", "Ajouter", "Hinzufügen", "Adicionar", "添加" };
+        if (!tr.ContainsKey("לא נמצאה עיר בשם הזה.")) tr["לא נמצאה עיר בשם הזה."] = new[] { "No city found with that name.", "Город с таким названием не найден.", "لم يتم العثور على مدينة بهذا الاسم.", "No se encontró ninguna ciudad con ese nombre.", "Aucune ville trouvée avec ce nom.", "Keine Stadt mit diesem Namen gefunden.", "Nenhuma cidade encontrada com esse nome.", "找不到该名称的城市。" };
+        if (!tr.ContainsKey("הערים שלך")) tr["הערים שלך"] = new[] { "Your cities", "Ваши города", "مدنك", "Tus ciudades", "Vos villes", "Deine Städte", "Suas cidades", "你的城市" };
+        if (!tr.ContainsKey("מופיעות בווידג'ט לפי הסדר הזה (עד {0}).")) tr["מופיעות בווידג'ט לפי הסדר הזה (עד {0})."] = new[] { "Shown in the widget in this order (up to {0}).", "Показываются в виджете в этом порядке (до {0}).", "تظهر في الأداة بهذا الترتيب (حتى {0}).", "Se muestran en el widget en este orden (hasta {0}).", "Affichées dans le widget dans cet ordre (jusqu'à {0}).", "Werden im Widget in dieser Reihenfolge gezeigt (bis zu {0}).", "Aparecem no widget nesta ordem (até {0}).", "按此顺序显示在小组件中（最多 {0} 个）。" };
+        if (!tr.ContainsKey("הוסף עיר")) tr["הוסף עיר"] = new[] { "Add a city", "Добавить город", "إضافة مدينة", "Añadir ciudad", "Ajouter une ville", "Stadt hinzufügen", "Adicionar cidade", "添加城市" };
+        if (!tr.ContainsKey("חפש עיר בכל שפה.")) tr["חפש עיר בכל שפה."] = new[] { "Search for a city in any language.", "Ищите город на любом языке.", "ابحث عن مدينة بأي لغة.", "Busca una ciudad en cualquier idioma.", "Cherchez une ville dans n'importe quelle langue.", "Suche eine Stadt in jeder Sprache.", "Pesquise uma cidade em qualquer idioma.", "用任何语言搜索城市。" };
+        if (!tr.ContainsKey("סל המיחזור כבר נמצא בתיקייה הזאת.")) tr["סל המיחזור כבר נמצא בתיקייה הזאת."] = new[] { "The Recycle Bin is already in this folder.", "Корзина уже в этой папке.", "سلة المحذوفات موجودة بالفعل في هذا المجلد.", "La Papelera ya está en esta carpeta.", "La Corbeille est déjà dans ce dossier.", "Der Papierkorb ist bereits in diesem Ordner.", "A Lixeira já está nesta pasta.", "回收站已在此文件夹中。" };
     }
 }
