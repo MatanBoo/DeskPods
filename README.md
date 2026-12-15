@@ -23,7 +23,7 @@
 
 > **Beta:** DeskPods `v0.10.0-beta` is feature-complete but young. It never deletes your files, and one click restores your normal Windows desktop (see [Clean uninstall & emergency restore](#clean-uninstall--emergency-restore)).
 
-> ⚠️ **Heads up:** Windows Defender or SmartScreen may warn about DeskPods because the installer isn't code-signed yet. This is a false positive. It has been reported to Microsoft, and code signing through SignPath Foundation is in progress. Signed builds are coming soon.
+> ✅ **Microsoft reviewed DeskPods and confirmed it's not malware.** The builds aren't code-signed yet, so Windows SmartScreen may still show *"Windows protected your PC"* – click **More info → Run anyway**. Code signing through SignPath Foundation is in progress.
 
 ## Why I built this
 
