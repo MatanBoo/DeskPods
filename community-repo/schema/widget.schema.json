@@ -1,0 +1,275 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MatanBoo/DeskPods-Widgets/schema/widget.schema.json",
+  "title": "DeskPods community widget (format 1)",
+  "type": "object",
+  "required": [
+    "format",
+    "type",
+    "id",
+    "name",
+    "description",
+    "author",
+    "version",
+    "layout"
+  ],
+  "properties": {
+    "format": {
+      "const": 1
+    },
+    "type": {
+      "const": "declarative"
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9-]{1,40}(\\.[a-z0-9][a-z0-9-]{0,40}){0,4}$"
+    },
+    "name": {
+      "$ref": "#/$defs/texts40"
+    },
+    "description": {
+      "$ref": "#/$defs/texts300"
+    },
+    "author": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$"
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 140,
+      "maximum": 480
+    },
+    "network": {
+      "type": "array",
+      "maxItems": 5,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,24}$"
+      }
+    },
+    "data": {
+      "type": "object",
+      "maxProperties": 3,
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]{0,19}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "pattern": "^https://",
+            "maxLength": 400
+          },
+          "refresh": {
+            "type": "integer",
+            "minimum": 300,
+            "maximum": 86400
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "sample": {
+      "type": "object"
+    },
+    "layout": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 40,
+      "items": {
+        "$ref": "#/$defs/element"
+      }
+    },
+    "author_github": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$",
+      "description": "GitHub user name of the creator; the avatar is https://github.com/<user>.png"
+    },
+    "published": {
+      "type": "string",
+      "format": "date",
+      "description": "First upload, YYYY-MM-DD"
+    },
+    "updated": {
+      "type": "string",
+      "format": "date",
+      "description": "Last update, YYYY-MM-DD"
+    },
+    "logo": {
+      "$ref": "#/$defs/mediaRef",
+      "description": "png / jpg / gif / webp next to widget.json (up to 2 MB) or on GitHub"
+    },
+    "media": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": [
+          "type",
+          "url"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "enum": [
+              "image",
+              "video"
+            ]
+          },
+          "url": {
+            "$ref": "#/$defs/mediaRef"
+          },
+          "poster": {
+            "$ref": "#/$defs/mediaRef"
+          },
+          "caption": {
+            "type": "string",
+            "maxLength": 120
+          }
+        }
+      },
+      "description": "Screenshots (up to 2 MB) and videos (.mp4 / .webm, up to 25 MB)"
+    }
+  },
+  "$defs": {
+    "texts40": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        {
+          "type": "object",
+          "required": [
+            "en"
+          ],
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        }
+      ]
+    },
+    "texts300": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        {
+          "type": "object",
+          "required": [
+            "en"
+          ],
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        }
+      ]
+    },
+    "short": {
+      "type": [
+        "string",
+        "number"
+      ],
+      "maxLength": 300
+    },
+    "element": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "title",
+            "text",
+            "caption",
+            "big",
+            "divider",
+            "spacer",
+            "bar",
+            "list",
+            "image",
+            "clock",
+            "countdown"
+          ]
+        },
+        "text": {
+          "$ref": "#/$defs/short"
+        },
+        "sub": {
+          "$ref": "#/$defs/short"
+        },
+        "label": {
+          "$ref": "#/$defs/short"
+        },
+        "items": {
+          "$ref": "#/$defs/short"
+        },
+        "value": {
+          "$ref": "#/$defs/short"
+        },
+        "max": {
+          "$ref": "#/$defs/short"
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://[^{}]+$",
+          "maxLength": 400
+        },
+        "format": {
+          "type": "string",
+          "pattern": "^[Hhmsdyt:./ \\-]{1,20}$"
+        },
+        "tz": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "to": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
+        }
+      }
+    },
+    "mediaRef": {
+      "type": "string",
+      "maxLength": 300,
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9_\\-]+(/[A-Za-z0-9_\\-]+){0,2}\\.(png|jpg|jpeg|gif|webp|mp4|webm)$"
+        },
+        {
+          "pattern": "^https://(github\\.com|raw\\.githubusercontent\\.com|avatars\\.githubusercontent\\.com|user-images\\.githubusercontent\\.com)/"
+        }
+      ]
+    }
+  }
+}

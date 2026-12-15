@@ -142,12 +142,94 @@ static class WidgetSelfTest
             chk("listening: 'clear history' deletes it from the PC", !File.Exists(ListenLog.FilePath) && ListenLog.All().Count == 0);
             chk("listening: the widget is OFF by default and starts on 'this week'", !d.listen.on && d.listen.period == "week" && WidgetStore.Parse("{\"listen\":{\"on\":true,\"period\":\"bogus\"}}").listen.period == "week");
             sec = 0; play("Song A", "Artist X", true, 40); play(null, null, false, 2);   // data for the widget render below
+            // ---- widget store: community packages (no code, sandboxed), catalog checks, install / remove in a throwaway folder
+            string goodPkg = "{\"format\":1,\"type\":\"declarative\",\"id\":\"test.hello\",\"name\":{\"en\":\"Hello\",\"he\":\"שלום\"},\"description\":\"d\",\"author\":\"t\",\"version\":\"1.0.0\",\"network\":[\"api.example.org\"],\"data\":{\"q\":{\"url\":\"https://api.example.org/x\",\"refresh\":10}},\"sample\":{\"q\":{\"v\":42.5,\"name\":\"A\",\"items\":[{\"n\":\"one\"},{\"n\":\"two\"}]}},\"layout\":[{\"type\":\"title\",\"text\":\"Value {q.v|n1}\"},{\"type\":\"bar\",\"label\":\"b\",\"value\":\"{q.v}\",\"max\":100},{\"type\":\"list\",\"items\":\"{q.items}\",\"text\":\"{n} {q.name}\"},{\"type\":\"clock\",\"format\":\"HH:mm\"},{\"type\":\"countdown\",\"to\":\"2030-01-01T00:00:00\"}]}";
+            List<string> pe; var gp = CwPackage.Parse(goodPkg, out pe);
+            chk("store: a valid community package is read (" + string.Join("; ", pe) + ")", gp != null && gp.Id == "test.hello" && gp.Layout.Count == 5 && gp.Sources[0].Refresh == 300 && gp.Names["he"] == "שלום");
+            Func<string, string, bool> refused = (from, to) => { List<string> pe2; return CwPackage.Parse(goodPkg.Replace(from, to), out pe2) == null && pe2.Count > 0; };
+            chk("store: packages with code, http, undeclared or private hosts, file images or unknown parts are refused",
+                refused("\"declarative\"", "\"web\"") && refused("https://api.example.org/x", "http://api.example.org/x") && refused("https://api.example.org/x", "https://evil.example.com/x")
+                && refused("[\"api.example.org\"]", "[\"api.example.org\",\"localhost\"]") && refused("[\"api.example.org\"]", "[\"api.example.org\",\"127.0.0.1\"]")
+                && refused("{\"type\":\"title\"", "{\"type\":\"script\"") && refused("{\"type\":\"clock\",\"format\":\"HH:mm\"}", "{\"type\":\"image\",\"url\":\"file:///C:/Windows/win.ini\"}")
+                && refused("\"test.hello\"", "\"../evil\"") && refused("\"format\":1", "\"format\":2") && CwPackage.Parse(goodPkg.Replace("\"d\"", "\"" + new string('x', 70000) + "\""), out pe) == null);
+            Uri cu; string cwhy;
+            chk("store: the network door allows only https GET to declared hosts on public addresses",
+                CwNet.Allowed("https://api.example.org/a?b=1", new[] { "api.example.org" }, out cu, out cwhy) && !CwNet.Allowed("https://api.example.org:8080/", new[] { "api.example.org" }, out cu, out cwhy)
+                && !CwNet.Allowed("https://user@api.example.org/", new[] { "api.example.org" }, out cu, out cwhy) && !CwNet.Allowed("https://example.org/", new[] { "api.example.org" }, out cu, out cwhy)
+                && !CwNet.IsPublic(System.Net.IPAddress.Parse("127.0.0.1")) && !CwNet.IsPublic(System.Net.IPAddress.Parse("192.168.1.1")) && !CwNet.IsPublic(System.Net.IPAddress.Parse("10.0.0.5"))
+                && !CwNet.IsPublic(System.Net.IPAddress.Parse("169.254.1.1")) && !CwNet.IsPublic(System.Net.IPAddress.Parse("::1")) && !CwNet.IsPublic(System.Net.IPAddress.Parse("fd00::1")) && CwNet.IsPublic(System.Net.IPAddress.Parse("8.8.8.8")));
+            var sdat = gp == null ? null : gp.Sample.ToDictionary(x => x.Key, x => x.Value);
+            chk("store: placeholders show data as plain text (numbers, lists, missing values)", sdat != null && CwTemplate.Fill("V={q.v|int} {q.missing} <b>{q.name}</b>", sdat, sdat) == "V=" + 43.ToString("#,0") + " \u2014 <b>A</b>" && CwTemplate.Fill("{n}", ((object[])CwTemplate.Get(sdat, "q.items"))[1], sdat) == "two");
+            string cdir = System.IO.Path.Combine(tmp, "cat"); Directory.CreateDirectory(System.IO.Path.Combine(cdir, "widgets"));
+            File.WriteAllText(System.IO.Path.Combine(cdir, "widgets", "hello.json"), goodPkg); string gsha = CwCatalog.Sha(File.ReadAllBytes(System.IO.Path.Combine(cdir, "widgets", "hello.json")));
+            Func<string, string, string> catJ = (pkgPath, shaV) => "{\"format\":1,\"widgets\":[{\"id\":\"test.hello\",\"name\":\"Hello\",\"description\":\"d\",\"author\":\"t\",\"version\":\"1.0.0\",\"package\":\"" + pkgPath + "\",\"sha256\":\"" + shaV + "\"}]}";
+            string cfile = System.IO.Path.Combine(cdir, "index.json"); string cerr;
+            File.WriteAllText(cfile, catJ("widgets/hello.json", gsha)); var cl = CwCatalog.Load(cfile, out cerr);
+            File.WriteAllText(cfile, catJ("widgets/hello.json", new string('0', 64))); var cl2 = CwCatalog.Load(cfile, out cerr);
+            File.WriteAllText(cfile, catJ("../hello.json", gsha)); var cl3 = CwCatalog.Load(cfile, out cerr);
+            chk("store: the catalog is read; a changed package or a path outside the catalog is refused", cl.Count == 1 && cl[0].Pkg != null && cl2[0].Pkg == null && cl2[0].Problem.Contains("checksum") && cl3[0].Pkg == null
+                && CwCatalog.Resolve("https://raw.githubusercontent.com/a/b/main/index.json", "widgets/x/widget.json") == "https://raw.githubusercontent.com/a/b/main/widgets/x/widget.json" && CwCatalog.Resolve("https://raw.githubusercontent.com/a/b/main/index.json", "//evil.com/x.json") == null);
+            string wpo = WidgetStore.PathOverride; WidgetStore.PathOverride = System.IO.Path.Combine(tmp, "widgets-store-test.json"); CommunityStore.DirOverride = System.IO.Path.Combine(tmp, "community");
+            try
+            {
+                string ie; bool inst = CommunityStore.Install(cl[0], out ie); var wc2 = WidgetStore.Load();
+                chk("store: a community widget is installed on, with the same position / style / on-off settings, and shown in the widget list", inst && CommunityStore.Installed("test.hello") && wc2.Get("cw:test.hello") != null && wc2.Get("cw:test.hello").on && WidgetStore.NameOf("cw:test.hello") != "" && WidgetStore.GlyphOf("cw:test.hello") != "");
+                File.WriteAllText(System.IO.Path.Combine(CommunityStore.DirOverride, "test.hello.json"), goodPkg.Replace("\"declarative\"", "\"web\""));
+                File.SetLastWriteTimeUtc(System.IO.Path.Combine(CommunityStore.DirOverride, "test.hello.json"), DateTime.UtcNow.AddSeconds(3));
+                chk("store: a widget file changed on disk is refused when loaded", CommunityStore.Load("test.hello") == null);
+                CommunityStore.Remove("test.hello");
+                chk("store: remove deletes the widget file and its settings", !CommunityStore.Installed("test.hello") && WidgetStore.Load().Get("cw:test.hello") == null);
+                chk("store: the community warning is shown until 'don't show again' is ticked; the catalog address is configurable", !new WidgetsCfg().communityWarnSkip && new WidgetsCfg().storeUrl == CwCatalog.DefaultUrl && WidgetStore.Parse("{\"storeUrl\":\"\"}").storeUrl == CwCatalog.DefaultUrl);
+            }
+            finally { WidgetStore.PathOverride = wpo; CommunityStore.DirOverride = null; }
+            // ---- store details: creator (GitHub), dates, logo, screenshots / videos (only from the catalog or GitHub, size-limited, cached)
+            string detPkg = goodPkg.Replace("\"author\":\"t\",", "\"author\":\"t\",\"author_github\":\"MatanBoo\",\"published\":\"2026-12-01\",\"updated\":\"2026-12-15\",\"logo\":\"logo.png\",\"media\":[{\"type\":\"image\",\"url\":\"shots/one.png\",\"caption\":\"c\"},{\"type\":\"video\",\"url\":\"demo.mp4\",\"poster\":\"poster.jpg\"},{\"type\":\"image\",\"url\":\"https://raw.githubusercontent.com/a/b/main/x.png\"}],");
+            List<string> dpe; var dp = CwPackage.Parse(detPkg, out dpe);
+            chk("store details: creator, GitHub user, dates, logo and media are read from the package (" + string.Join("; ", dpe) + ")", dp != null && dp.AuthorGithub == "MatanBoo" && dp.Published == new DateTime(2026, 12, 1) && dp.Updated == new DateTime(2026, 12, 15) && dp.Logo == "logo.png" && dp.Media.Count == 3 && dp.Media[1].Type == "video" && dp.Media[1].Poster == "poster.jpg");
+            Func<string, string, bool> dref = (from, to) => { List<string> e3; return CwPackage.Parse(detPkg.Replace(from, to), out e3) == null; };
+            string nineMedia = "[" + string.Join(",", Enumerable.Range(0, 9).Select(q => "{\"type\":\"image\",\"url\":\"s" + q + ".png\"}")) + "]";
+            chk("store details: bad GitHub names, media from other sites, wrong file types, too many items, dates out of order and paths outside the widget are refused",
+                dref("\"MatanBoo\"", "\"bad user!\"") && dref("\"shots/one.png\"", "\"https://evil.com/one.png\"") && dref("\"shots/one.png\"", "\"tool.exe\"") && dref("\"demo.mp4\"", "\"demo.png\"")
+                && dref("\"logo.png\"", "\"../logo.png\"") && dref("\"2026-12-01\"", "\"2026-12-31\"") && dref("\"published\":\"2026-12-01\"", "\"published\":\"yesterday\"")
+                && CwPackage.Parse(goodPkg.Replace("\"author\":\"t\",", "\"author\":\"t\",\"media\":" + nineMedia + ","), out dpe) == null && dref("\"shots/one.png\"", "\"http://raw.githubusercontent.com/a.png\""));
+            chk("store details: the creator's avatar comes from github.com/<user>.png and the name opens their GitHub profile", StoreMedia.Avatar("MatanBoo") == "https://github.com/MatanBoo.png?size=96" && StoreMedia.Profile("MatanBoo") == "https://github.com/MatanBoo" && StoreMedia.Avatar("a b") == null && StoreMedia.CanOpen(StoreMedia.Profile("MatanBoo"), null) && OfficialInfo.Author == "MatanBoo");
+            Func<string, Uri> U = x => new Uri(x);
+            chk("store details: images and videos are allowed only from GitHub or the catalog's own site, over https",
+                StoreMedia.HostOk(U("https://avatars.githubusercontent.com/u/1"), null) && StoreMedia.HostOk(U("https://github.com/MatanBoo.png"), null) && StoreMedia.HostOk(U("https://cdn.example.net/a.png"), "cdn.example.net")
+                && !StoreMedia.HostOk(U("https://evil.com/a.png"), "cdn.example.net") && !StoreMedia.HostOk(U("http://github.com/a.png"), null) && !StoreMedia.HostOk(U("https://github.com:444/a.png"), null)
+                && !StoreMedia.CanOpen("https://evil.com/v.mp4", null) && StoreMedia.CanOpen("https://raw.githubusercontent.com/a/b/v.mp4", null));
+            string mdir = System.IO.Path.Combine(tmp, "media-cat"); Directory.CreateDirectory(System.IO.Path.Combine(mdir, "w"));
+            string pkgLoc = System.IO.Path.Combine(mdir, "w", "widget.json");
+            chk("store details: media paths are resolved next to the widget and can't leave its folder", StoreMedia.Resolve(pkgLoc, "shots/one.png") == System.IO.Path.Combine(mdir, "w", "shots", "one.png") && StoreMedia.Resolve(pkgLoc, "../x.png") == null
+                && StoreMedia.Resolve("https://raw.githubusercontent.com/a/b/main/widgets/x/widget.json", "logo.png") == "https://raw.githubusercontent.com/a/b/main/widgets/x/logo.png");
+            var bs = System.Windows.Media.Imaging.BitmapSource.Create(4, 4, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, new byte[64], 16);
+            var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bs));
+            string realPng = System.IO.Path.Combine(mdir, "w", "logo.png"); using (var fs2 = File.Create(realPng)) enc.Save(fs2);
+            string fakePng = System.IO.Path.Combine(mdir, "w", "fake.png"); File.WriteAllBytes(fakePng, new byte[] { 0x4D, 0x5A, 0x90, 0, 3, 0, 0, 0, 4, 0, 0, 0, 0xFF, 0xFF });
+            string bigPng = System.IO.Path.Combine(mdir, "w", "big.png"); var bigB = new byte[StoreMedia.MaxImage + 10]; Array.Copy(File.ReadAllBytes(realPng), bigB, 8); File.WriteAllBytes(bigPng, bigB);
+            string vid = System.IO.Path.Combine(mdir, "w", "demo.mp4"); File.WriteAllBytes(vid, new byte[16]);
+            StoreMedia.DirOverride = System.IO.Path.Combine(tmp, "media-cache");
+            try
+            {
+                string cached = StoreMedia.Image(realPng, null);
+                chk("store details: images are checked (real image, size limit) and cached locally", cached != null && cached.StartsWith(StoreMedia.DirOverride) && File.Exists(cached) && StoreMedia.Load(cached, 0) != null
+                    && StoreMedia.Image(fakePng, null) == null && StoreMedia.Image(bigPng, null) == null && StoreMedia.Image(vid, null) == null && StoreMedia.LooksLikeImage(File.ReadAllBytes(realPng)));
+                chk("store details: a video opens in the default player only when it's a real video from the catalog", StoreMedia.CanOpen(vid, null) && !StoreMedia.CanOpen(realPng, null) && !StoreMedia.CanOpen(System.IO.Path.Combine(mdir, "w", "x.exe"), null));
+            }
+            finally { StoreMedia.DirOverride = null; }
+            var fresh = new WidgetsCfg(); WidgetStore.Fix(fresh);
+            chk("store: a new install starts with no widgets added (everything comes from the store)", WidgetStore.Kinds.All(k => !fresh.Get(k).added && !fresh.Get(k).on) && fresh.community.Count == 0 && fresh.version == 2);
+            var mig = WidgetStore.Parse("{\"version\":1,\"stocks\":{\"on\":true},\"music\":{\"on\":true},\"clock\":{\"on\":true},\"weather\":{\"on\":true},\"perf\":{\"on\":true},\"timer\":{\"on\":true},\"note\":{\"on\":false}}");
+            chk("store: an existing setup keeps every widget that was on (added and still running)", new[] { "stocks", "music", "clock", "weather", "perf", "timer" }.All(k => mig.Get(k).added && mig.Get(k).on) && !mig.Get("note").added && !mig.Get("calendar").added && mig.version == 2);
+            var v2 = WidgetStore.Parse("{\"version\":2,\"clock\":{\"on\":false,\"added\":true},\"note\":{\"on\":false,\"added\":false}}");
+            chk("store: added / removed is remembered (a hidden widget stays in the list)", v2.clock.added && !v2.clock.on && !v2.note.added);
+            chk("store: 'Recommended by the developer' = the widgets Matan uses (stocks, music, clock, weather, PC performance, timer, calendar, listening summary); the rest are regular official widgets", WidgetStore.Recommended.SequenceEqual(new[] { "stocks", "music", "clock", "weather", "perf", "timer", "calendar", "listen" }) && WidgetStore.Recommended.All(k => WidgetStore.Kinds.Contains(k)) && WidgetStore.Kinds.Where(k => !WidgetStore.Recommended.Contains(k)).SequenceEqual(new[] { "note" }));
             bool more = true; string whyM = ""; bool npM = DeskCard.NoPlace; DeskCard.NoPlace = true;
             try
             {
-                foreach (var k in new[] { "perf", "note", "timer", "calendar", "listen" })
+                foreach (var k in new[] { "perf", "note", "timer", "calendar", "listen", "community" })
                 {
-                    var wc = new WCfg { on = true }; DeskCard dw = k == "perf" ? (DeskCard)new PerfWidget(wc) : k == "note" ? (DeskCard)new NoteWidget(wc) : k == "timer" ? (DeskCard)new TimerWidget(wc) : k == "listen" ? (DeskCard)new ListenWidget(wc) : new CalendarWidget(wc);
+                    var wc = new WCfg { on = true }; DeskCard dw = k == "perf" ? (DeskCard)new PerfWidget(wc) : k == "note" ? (DeskCard)new NoteWidget(wc) : k == "timer" ? (DeskCard)new TimerWidget(wc) : k == "listen" ? (DeskCard)new ListenWidget(wc) : k == "community" ? (DeskCard)new CommunityWidget("test.hello", gp, wc) : new CalendarWidget(wc);
                     dw.Apply(wc); wc.orient = "h"; dw.Apply(wc);
                     if (k == "perf") { wc.metrics = ""; dw.Apply(wc); wc.metrics = "gpu,temp"; dw.Apply(wc); wc.metrics = "cpu,gpu,ram,disk,temp"; dw.Apply(wc); }
                     if (k == "calendar") { wc.week = true; dw.Apply(wc); wc.orient = "v"; dw.Apply(wc); }

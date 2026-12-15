@@ -1,0 +1,65 @@
+{
+  "format": 1,
+  "type": "declarative",
+  "id": "matanboo.github-repo",
+  "name": {
+    "en": "GitHub repo stats",
+    "he": "סטטיסטיקות ריפו ב-GitHub"
+  },
+  "description": {
+    "en": "Stars, forks and open issues of the DeskPods repository on GitHub.",
+    "he": "כוכבים, פורקים ובעיות פתוחות של הריפו של DeskPods ב-GitHub."
+  },
+  "author": "MatanBoo",
+  "author_github": "MatanBoo",
+  "published": "2026-12-15",
+  "updated": "2026-12-15",
+  "logo": "logo.png",
+  "media": [
+    {
+      "type": "image",
+      "url": "screenshot.png",
+      "caption": "The widget on the desktop (dark style)"
+    }
+  ],
+  "version": "1.0.0",
+  "width": 230,
+  "network": [
+    "api.github.com"
+  ],
+  "data": {
+    "repo": {
+      "url": "https://api.github.com/repos/MatanBoo/DeskPods",
+      "refresh": 1800
+    }
+  },
+  "sample": {
+    "repo": {
+      "full_name": "MatanBoo/DeskPods",
+      "description": "Modern frosted-glass folders for the Windows 11 desktop",
+      "stargazers_count": 42,
+      "forks_count": 3,
+      "open_issues_count": 1
+    }
+  },
+  "layout": [
+    {
+      "type": "title",
+      "text": "{repo.full_name}"
+    },
+    {
+      "type": "caption",
+      "text": "{repo.description}"
+    },
+    {
+      "type": "bar",
+      "label": "★ {repo.stargazers_count|int} stars",
+      "value": "{repo.stargazers_count}",
+      "max": 100
+    },
+    {
+      "type": "text",
+      "text": "Forks: {repo.forks_count|int} · Open issues: {repo.open_issues_count|int}"
+    }
+  ]
+}

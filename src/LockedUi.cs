@@ -66,6 +66,18 @@ static class LockedUi
         return true;
     }
 
+    // v0.13: the same warning style for other risky places (the community widget store)
+    public static bool WarnBox(Window owner, string title, string text, bool skip, Action setSkip)
+    {
+        if (skip) return true;
+        var sp = Panel(); var cb = Check(L.T("אל תציג את האזהרה הזו שוב"), false); sp.Children.Add(cb);
+        var d = new DialogWindow(owner, title, text, new[] { L.T("הבנתי, המשך"), L.T("ביטול") }, 0, -1, null, sp);
+        d.ShowDialog();
+        if (d.Result != 0) return false;
+        if (cb.IsChecked == true && setSkip != null) setSkip();
+        return true;
+    }
+
     // ---- create: name, password twice, optional Windows Hello. The new folder stays open (unlocked) so it can be filled right away.
     public static FolderCfg Create(Window owner, bool hasPos, double px, double py)
     {

@@ -1,0 +1,56 @@
+{
+  "format": 1,
+  "type": "declarative",
+  "id": "matanboo.world-clocks",
+  "name": {
+    "en": "World clocks",
+    "he": "שעונים בעולם"
+  },
+  "description": {
+    "en": "The time in Tel Aviv, New York and Tokyo, and a countdown to the new year. Works offline.",
+    "he": "השעה בתל אביב, ניו יורק וטוקיו, וספירה לאחור לשנה החדשה. עובד בלי אינטרנט."
+  },
+  "author": "MatanBoo",
+  "author_github": "MatanBoo",
+  "published": "2026-12-15",
+  "updated": "2026-12-15",
+  "logo": "logo.png",
+  "media": [
+    {
+      "type": "image",
+      "url": "screenshot.png",
+      "caption": "The widget on the desktop (dark style)"
+    }
+  ],
+  "version": "1.0.0",
+  "width": 220,
+  "layout": [
+    {
+      "type": "title",
+      "text": "World clocks"
+    },
+    {
+      "type": "clock",
+      "label": "Tel Aviv",
+      "tz": "Israel Standard Time"
+    },
+    {
+      "type": "clock",
+      "label": "New York",
+      "tz": "Eastern Standard Time"
+    },
+    {
+      "type": "clock",
+      "label": "Tokyo",
+      "tz": "Tokyo Standard Time"
+    },
+    {
+      "type": "divider"
+    },
+    {
+      "type": "countdown",
+      "label": "New year 2027",
+      "to": "2027-01-01T00:00:00"
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "format": 1,
+  "name": "DeskPods community widgets",
+  "widgets": [
+    {
+      "id": "matanboo.crypto-trending",
+      "name": "Crypto + trending",
+      "description": "Bitcoin and Ethereum prices and the coins trending on CoinGecko.",
+      "author": "MatanBoo",
+      "author_github": "MatanBoo",
+      "avatar": "https://github.com/MatanBoo.png",
+      "published": "2026-12-15",
+      "updated": "2026-12-15",
+      "logo": "widgets/matanboo.crypto-trending/logo.png",
+      "media": [
+        {
+          "type": "image",
+          "url": "widgets/matanboo.crypto-trending/screenshot.png",
+          "caption": "The widget on the desktop (dark style)"
+        }
+      ],
+      "version": "1.0.0",
+      "package": "widgets/matanboo.crypto-trending/widget.json",
+      "sha256": "a4741fbfc687694c4e15aa80e100ed80e7e3402718a973640f034c135f0c0e92",
+      "bytes": 2185,
+      "network": [
+        "api.coingecko.com"
+      ]
+    },
+    {
+      "id": "matanboo.github-repo",
+      "name": "GitHub repo stats",
+      "description": "Stars, forks and open issues of the DeskPods repository on GitHub.",
+      "author": "MatanBoo",
+      "author_github": "MatanBoo",
+      "avatar": "https://github.com/MatanBoo.png",
+      "published": "2026-12-15",
+      "updated": "2026-12-15",
+      "logo": "widgets/matanboo.github-repo/logo.png",
+      "media": [
+        {
+          "type": "image",
+          "url": "widgets/matanboo.github-repo/screenshot.png",
+          "caption": "The widget on the desktop (dark style)"
+        }
+      ],
+      "version": "1.0.0",
+      "package": "widgets/matanboo.github-repo/widget.json",
+      "sha256": "1604f94d42f3b997d2d20fcce78e7af8d42e7a0394ac8c62c027e81dd3f422e4",
+      "bytes": 1538,
+      "network": [
+        "api.github.com"
+      ]
+    },
+    {
+      "id": "matanboo.world-clocks",
+      "name": "World clocks",
+      "description": "The time in Tel Aviv, New York and Tokyo, and a countdown to the new year. Works offline.",
+      "author": "MatanBoo",
+      "author_github": "MatanBoo",
+      "avatar": "https://github.com/MatanBoo.png",
+      "published": "2026-12-15",
+      "updated": "2026-12-15",
+      "logo": "widgets/matanboo.world-clocks/logo.png",
+      "media": [
+        {
+          "type": "image",
+          "url": "widgets/matanboo.world-clocks/screenshot.png",
+          "caption": "The widget on the desktop (dark style)"
+        }
+      ],
+      "version": "1.0.0",
+      "package": "widgets/matanboo.world-clocks/widget.json",
+      "sha256": "2bfb655572c512a51513ed4d1a43fb140669f88d4f4319a515383d9bbaa459f1",
+      "bytes": 1257,
+      "network": []
+    }
+  ]
+}

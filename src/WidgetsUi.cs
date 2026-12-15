@@ -51,7 +51,11 @@ partial class ManagerWindow
         ((FrameworkElement)h).Margin = new Thickness(0, 18, 0, 0);
         sideList.Children.Add(h);
         if (!widgetsOpen) return;
-        foreach (var k in WidgetStore.Kinds) sideList.Children.Add(WidgetSideRow(k));
+        sideList.Children.Add(StoreSideRow());   // v0.13 widget store
+        foreach (var k in WidgetStore.Kinds) if (wcfg.Get(k).added) sideList.Children.Add(WidgetSideRow(k));
+        if (!WidgetStore.Kinds.Any(k => wcfg.Get(k).added) && !wcfg.community.Any(x => CommunityStore.Installed(x.id)))
+        { var hint = UI.Lbl(L.T("עוד לא הוספת ווידג'טים. אפשר להוסיף אותם מהחנות."), 12.5, false, 0.55); hint.TextWrapping = TextWrapping.Wrap; hint.Margin = new Thickness(10, 0, 6, 8); hint.Tag = "widgets-empty"; sideList.Children.Add(hint); }
+        foreach (var cw in wcfg.community) if (CommunityStore.Installed(cw.id)) sideList.Children.Add(WidgetSideRow("cw:" + cw.id));
     }
     FrameworkElement WidgetSideRow(string kind)
     {
@@ -84,22 +88,16 @@ partial class ManagerWindow
 
     void BuildWidgetPage()
     {
+        if (widgetPage == "store") { BuildStorePage(); return; }
+        if (widgetPage != null && widgetPage.StartsWith("store:")) { BuildStoreDetails(widgetPage.Substring(6)); return; }
         wcfg = WidgetStore.Load();
         string k = widgetPage; var w = wcfg.Get(k); if (w == null) { widgetPage = null; BuildMain(); return; }
         var root = new StackPanel { Margin = new Thickness(36, 30, 36, 30), Tag = "widget-page:" + k };
         root.Children.Add(UI.Lbl(WidgetStore.NameOf(k), 24, true, 1));
-        string desc = k == "stocks" ? L.T("מחירים חיים של מניות, קרנות סל, מטבעות וקריפטו, עם גרפים, השוואה והצמדה לשולחן העבודה.")
-            : k == "music" ? L.T("מה שמתנגן עכשיו בכל נגן שמופיע בפקדי המדיה של Windows (Spotify, YouTube בדפדפן ועוד), עם כפתורי שליטה ועוצמת שמע.")
-            : k == "clock" ? L.T("שעון על שולחן העבודה בכמה עיצובים.")
-            : k == "perf" ? L.T("כמה המעבד, כרטיס המסך, הזיכרון והדיסקים בשימוש עכשיו, עם טמפרטורות.")
-            : k == "listen" ? L.T("סיכום פרטי של מה ששמעת במחשב הזה: השירים והאמנים המובילים וכמה זמן האזנת.")
-            : k == "note" ? L.T("פתק קטן על שולחן העבודה. כותבים בו כאן, או בלחיצה כפולה עליו.")
-            : k == "timer" ? L.T("טיימר עם התחל, השהה ואיפוס, או פומודורו: עבודה והפסקה לסירוגין.")
-            : k == "calendar" ? L.T("לוח שנה חודשי עם התאריך העברי.")
-            : L.T("מזג האוויר עכשיו ותחזית לימים הקרובים.");
-        var sub = UI.Lbl(desc, 13, false, 0.6); sub.Margin = new Thickness(0, 4, 0, 16); root.Children.Add(sub);
+        string desc = DescOf(k) + (k.StartsWith("cw:") ? "\n" + L.T("ווידג'ט מהקהילה: לא רשמי ולא נבדק על ידי המפתח.") : "");
+        var sub = UI.Lbl(desc, 13, false, 0.6); sub.TextWrapping = TextWrapping.Wrap; sub.Margin = new Thickness(0, 4, 0, 16); root.Children.Add(sub);
 
-        var onT = Toggle(w.on, v => Wupd(k, x => x.on = v, false)); onT.Tag = "toggle";
+        var onT = Toggle(w.on, v => Wupd(k, x => { x.on = v; if (v) x.added = true; }, false)); onT.Tag = "toggle";
         string[] stl = { L.T("זכוכית"), L.T("בהיר"), L.T("כהה"), L.T("צבע הדגשה"), L.T("שקוף") };
         string[] ori = { L.T("לאורך"), L.T("לרוחב") };
         root.Children.Add(Sec(L.T("תצוגה")));
@@ -129,6 +127,7 @@ partial class ManagerWindow
         else if (k == "calendar") root.Children.Add(CalendarOptions(w));
         else if (k == "listen") root.Children.Add(ListenOptions(w));
         else if (k == "perf") root.Children.Add(PerfOptions(w));
+        else if (k.StartsWith("cw:")) root.Children.Add(CommunityOptions(k.Substring(3)));
         else root.Children.Add(Card(SRow(L.T("איך זה עובד"), L.T("הווידג'ט מציג את מה שמתנגן בכל אפליקציה שמופיעה בפקדי המדיה של Windows. הסרגל משנה את עוצמת השמע של Windows, וגלגלת העכבר עליו משנה אותה בעדינות."), new Border(), true)));
         var note = UI.Lbl(L.T("טיפ: לחיצה ימנית על ווידג'ט בשולחן העבודה פותחת תפריט עם הגדרות, נעילה והסתרה."), 12.5, false, 0.5); note.Margin = new Thickness(6, 16, 0, 0); root.Children.Add(note);
         mainHost.Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = root, Focusable = false };
