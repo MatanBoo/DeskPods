@@ -91,6 +91,10 @@ partial class ManagerWindow
         string desc = k == "stocks" ? L.T("מחירים חיים של מניות, קרנות סל, מטבעות וקריפטו, עם גרפים, השוואה והצמדה לשולחן העבודה.")
             : k == "music" ? L.T("מה שמתנגן עכשיו בכל נגן שמופיע בפקדי המדיה של Windows (Spotify, YouTube בדפדפן ועוד), עם כפתורי שליטה ועוצמת שמע.")
             : k == "clock" ? L.T("שעון על שולחן העבודה בכמה עיצובים.")
+            : k == "perf" ? L.T("כמה המעבד, הזיכרון והדיסקים בשימוש עכשיו.")
+            : k == "note" ? L.T("פתק קטן על שולחן העבודה. כותבים בו כאן, או בלחיצה כפולה עליו.")
+            : k == "timer" ? L.T("טיימר עם התחל, השהה ואיפוס, או פומודורו: עבודה והפסקה לסירוגין.")
+            : k == "calendar" ? L.T("לוח שנה חודשי עם התאריך העברי.")
             : L.T("מזג האוויר עכשיו ותחזית לימים הקרובים.");
         var sub = UI.Lbl(desc, 13, false, 0.6); sub.Margin = new Thickness(0, 4, 0, 16); root.Children.Add(sub);
 
@@ -119,6 +123,10 @@ partial class ManagerWindow
         if (k == "stocks") root.Children.Add(StocksOptions(w));
         else if (k == "clock") root.Children.Add(ClockOptions(w));
         else if (k == "weather") root.Children.Add(WeatherOptions(w));
+        else if (k == "note") root.Children.Add(NoteOptions(w));
+        else if (k == "timer") root.Children.Add(TimerOptions(w));
+        else if (k == "calendar") root.Children.Add(CalendarOptions(w));
+        else if (k == "perf") root.Children.Add(Card(SRow(L.T("איך זה עובד"), L.T("המספרים מתעדכנים כל 2 שניות. הווידג'ט רק קורא נתונים מ-Windows ולא משנה כלום."), new Border(), true)));
         else root.Children.Add(Card(SRow(L.T("איך זה עובד"), L.T("הווידג'ט מציג את מה שמתנגן בכל אפליקציה שמופיעה בפקדי המדיה של Windows. הסרגל משנה את עוצמת השמע של Windows, וגלגלת העכבר עליו משנה אותה בעדינות."), new Border(), true)));
         var note = UI.Lbl(L.T("טיפ: לחיצה ימנית על ווידג'ט בשולחן העבודה פותחת תפריט עם הגדרות, נעילה והסתרה."), 12.5, false, 0.5); note.Margin = new Thickness(6, 16, 0, 0); root.Children.Add(note);
         mainHost.Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = root, Focusable = false };
@@ -154,6 +162,29 @@ partial class ManagerWindow
             SRow(L.T("עיצוב השעון"), null, Segmented(ds, Math.Max(0, Array.IndexOf(WidgetStore.Designs, w.design)), i => Wupd("clock", x => x.design = WidgetStore.Designs[i], false)), false),
             SRow(L.T("שעון 24 שעות"), null, t24, false),
             SRow(L.T("הצג שניות"), null, sec, true));
+    }
+    FrameworkElement NoteOptions(WCfg w)
+    {
+        var tb = new TextBox { Text = w.text ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 110, MaxLength = 4000, FontSize = 14, Padding = new Thickness(10), FlowDirection = L.Flow, Tag = "note-text", VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var deb = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+        deb.Tick += (s, e) => { deb.Stop(); string v = tb.Text; Wupd("note", x => x.text = v, false); };
+        tb.TextChanged += (s, e) => { deb.Stop(); deb.Start(); };
+        tb.LostFocus += (s, e) => { if (deb.IsEnabled) { deb.Stop(); string v = tb.Text; Wupd("note", x => x.text = v, false); } };
+        return Card(SRow(L.T("מה כתוב בפתק"), L.T("נשמר לבד תוך כדי כתיבה."), tb, true));
+    }
+    FrameworkElement TimerOptions(WCfg w)
+    {
+        var pomo = Toggle(w.pomodoro, v => Wupd("timer", x => x.pomodoro = v, true)); pomo.Tag = "toggle";
+        var rows = new List<FrameworkElement>();
+        rows.Add(SliderRow(w.pomodoro ? L.T("זמן עבודה") : L.T("אורך הטיימר"), null, 1, 180, w.minutes, v => string.Format(L.T("{0} דק'"), v), v => Wupd("timer", x => x.minutes = v, false), false));
+        rows.Add(SRow(L.T("פומודורו"), L.T("עבודה והפסקה לסירוגין, עם צליל בסוף כל שלב."), pomo, !w.pomodoro));
+        if (w.pomodoro) rows.Add(SliderRow(L.T("זמן הפסקה"), null, 1, 60, w.breakMin, v => string.Format(L.T("{0} דק'"), v), v => Wupd("timer", x => x.breakMin = v, false), true));
+        return Card(rows.ToArray());
+    }
+    FrameworkElement CalendarOptions(WCfg w)
+    {
+        var hb = Toggle(w.hebrew, v => Wupd("calendar", x => x.hebrew = v, false)); hb.Tag = "toggle";
+        return Card(SRow(L.T("תאריך עברי"), L.T("מציג גם את התאריך העברי של היום ושל כל יום בחודש."), hb, true));
     }
     FrameworkElement WeatherOptions(WCfg w)
     {

@@ -117,6 +117,35 @@ static class WidgetLang
         "תצוגה",
         "עיר וארץ",
         "כל עיר בעולם. אפשר להוסיף פסיק וארץ, למשל: פריז, צרפת",
+        "מעבד",
+        "זיכרון",
+        "דיסק",
+        "{0} פנויים",
+        "פתק ריק. לחיצה כפולה כדי לכתוב בו.",
+        "פתק",
+        "הפסקה",
+        "עבודה",
+        "טיימר",
+        "מוכן",
+        "מושהה",
+        "ביצועי המחשב",
+        "טיימר ופומודורו",
+        "לוח שנה",
+        "כמה המעבד, הזיכרון והדיסקים בשימוש עכשיו.",
+        "פתק קטן על שולחן העבודה. כותבים בו כאן, או בלחיצה כפולה עליו.",
+        "טיימר עם התחל, השהה ואיפוס, או פומודורו: עבודה והפסקה לסירוגין.",
+        "לוח שנה חודשי עם התאריך העברי.",
+        "המספרים מתעדכנים כל 2 שניות. הווידג'ט רק קורא נתונים מ-Windows ולא משנה כלום.",
+        "מה כתוב בפתק",
+        "נשמר לבד תוך כדי כתיבה.",
+        "זמן עבודה",
+        "אורך הטיימר",
+        "{0} דק'",
+        "פומודורו",
+        "עבודה והפסקה לסירוגין, עם צליל בסוף כל שלב.",
+        "זמן הפסקה",
+        "תאריך עברי",
+        "מציג גם את התאריך העברי של היום ושל כל יום בחודש.",
     };
     public static void Add(Dictionary<string, string[]> tr)
     {
@@ -233,5 +262,34 @@ static class WidgetLang
         if (!tr.ContainsKey("תצוגה")) tr["תצוגה"] = new[] { "Display", "Вид", "العرض", "Visualización", "Affichage", "Anzeige", "Exibição", "显示" };
         if (!tr.ContainsKey("עיר וארץ")) tr["עיר וארץ"] = new[] { "City and country", "Город и страна", "المدينة والبلد", "Ciudad y país", "Ville et pays", "Stadt und Land", "Cidade e país", "城市和国家" };
         if (!tr.ContainsKey("כל עיר בעולם. אפשר להוסיף פסיק וארץ, למשל: פריז, צרפת")) tr["כל עיר בעולם. אפשר להוסיף פסיק וארץ, למשל: פריז, צרפת"] = new[] { "Any city in the world. You can add a comma and a country, e.g. Paris, France", "Любой город мира. Можно добавить запятую и страну, например: Париж, Франция", "أي مدينة في العالم. يمكنك إضافة فاصلة ثم البلد، مثل: باريس، فرنسا", "Cualquier ciudad del mundo. Puedes añadir una coma y el país, p. ej.: París, Francia", "N'importe quelle ville du monde. Ajoutez une virgule et un pays, ex. : Paris, France", "Jede Stadt der Welt. Du kannst ein Komma und ein Land anhängen, z. B. Paris, Frankreich", "Qualquer cidade do mundo. Você pode adicionar uma vírgula e o país, ex.: Paris, França", "世界上任何城市。可以加逗号和国家，例如：巴黎, 法国" };
+        if (!tr.ContainsKey("מעבד")) tr["מעבד"] = new[] { "CPU", "Процессор", "المعالج", "CPU", "Processeur", "CPU", "CPU", "处理器" };
+        if (!tr.ContainsKey("זיכרון")) tr["זיכרון"] = new[] { "Memory", "Память", "الذاكرة", "Memoria", "Mémoire", "Arbeitsspeicher", "Memória", "内存" };
+        if (!tr.ContainsKey("דיסק")) tr["דיסק"] = new[] { "Disk", "Диск", "القرص", "Disco", "Disque", "Laufwerk", "Disco", "磁盘" };
+        if (!tr.ContainsKey("{0} פנויים")) tr["{0} פנויים"] = new[] { "{0} free", "свободно {0}", "{0} متاحة", "{0} libres", "{0} libres", "{0} frei", "{0} livres", "可用 {0}" };
+        if (!tr.ContainsKey("פתק ריק. לחיצה כפולה כדי לכתוב בו.")) tr["פתק ריק. לחיצה כפולה כדי לכתוב בו."] = new[] { "Empty note. Double-click to write in it.", "Пустая заметка. Дважды щёлкните, чтобы написать.", "ملاحظة فارغة. انقر نقرًا مزدوجًا للكتابة فيها.", "Nota vacía. Haz doble clic para escribir.", "Note vide. Double-cliquez pour écrire.", "Leere Notiz. Doppelklicken zum Schreiben.", "Nota vazia. Clique duas vezes para escrever.", "空便笺。双击即可书写。" };
+        if (!tr.ContainsKey("פתק")) tr["פתק"] = new[] { "Note", "Заметка", "ملاحظة", "Nota", "Note", "Notiz", "Nota", "便笺" };
+        if (!tr.ContainsKey("הפסקה")) tr["הפסקה"] = new[] { "Break", "Перерыв", "استراحة", "Descanso", "Pause", "Pause", "Pausa", "休息" };
+        if (!tr.ContainsKey("עבודה")) tr["עבודה"] = new[] { "Focus", "Работа", "عمل", "Trabajo", "Travail", "Arbeit", "Foco", "专注" };
+        if (!tr.ContainsKey("טיימר")) tr["טיימר"] = new[] { "Timer", "Таймер", "مؤقت", "Temporizador", "Minuteur", "Timer", "Temporizador", "计时器" };
+        if (!tr.ContainsKey("מוכן")) tr["מוכן"] = new[] { "Ready", "Готов", "جاهز", "Listo", "Prêt", "Bereit", "Pronto", "就绪" };
+        if (!tr.ContainsKey("מושהה")) tr["מושהה"] = new[] { "Paused", "Пауза", "متوقف مؤقتًا", "En pausa", "En pause", "Pausiert", "Pausado", "已暂停" };
+        if (!tr.ContainsKey("ביצועי המחשב")) tr["ביצועי המחשב"] = new[] { "PC performance", "Производительность ПК", "أداء الكمبيوتر", "Rendimiento del PC", "Performances du PC", "PC-Leistung", "Desempenho do PC", "电脑性能" };
+        if (!tr.ContainsKey("טיימר ופומודורו")) tr["טיימר ופומודורו"] = new[] { "Timer & Pomodoro", "Таймер и помодоро", "مؤقت وبومودورو", "Temporizador y Pomodoro", "Minuteur et Pomodoro", "Timer & Pomodoro", "Temporizador e Pomodoro", "计时器和番茄钟" };
+        if (!tr.ContainsKey("לוח שנה")) tr["לוח שנה"] = new[] { "Calendar", "Календарь", "التقويم", "Calendario", "Calendrier", "Kalender", "Calendário", "日历" };
+        if (!tr.ContainsKey("כמה המעבד, הזיכרון והדיסקים בשימוש עכשיו.")) tr["כמה המעבד, הזיכרון והדיסקים בשימוש עכשיו."] = new[] { "How much CPU, memory and disk space is in use right now.", "Сколько сейчас используется процессора, памяти и дисков.", "مقدار استخدام المعالج والذاكرة والأقراص الآن.", "Cuánto CPU, memoria y disco se usa ahora mismo.", "L'utilisation actuelle du processeur, de la mémoire et des disques.", "Wie viel CPU, Arbeitsspeicher und Speicherplatz gerade genutzt wird.", "Quanto de CPU, memória e disco está em uso agora.", "当前处理器、内存和磁盘的使用情况。" };
+        if (!tr.ContainsKey("פתק קטן על שולחן העבודה. כותבים בו כאן, או בלחיצה כפולה עליו.")) tr["פתק קטן על שולחן העבודה. כותבים בו כאן, או בלחיצה כפולה עליו."] = new[] { "A small note on the desktop. Write in it here, or double-click it.", "Небольшая заметка на рабочем столе. Пишите здесь или дважды щёлкните по ней.", "ملاحظة صغيرة على سطح المكتب. اكتب فيها هنا أو انقر عليها نقرًا مزدوجًا.", "Una pequeña nota en el escritorio. Escribe aquí o haz doble clic en ella.", "Une petite note sur le bureau. Écrivez ici ou double-cliquez dessus.", "Eine kleine Notiz auf dem Desktop. Hier schreiben oder doppelt darauf klicken.", "Uma pequena nota na área de trabalho. Escreva aqui ou clique duas vezes nela.", "桌面上的小便笺。在这里书写，或双击便笺。" };
+        if (!tr.ContainsKey("טיימר עם התחל, השהה ואיפוס, או פומודורו: עבודה והפסקה לסירוגין.")) tr["טיימר עם התחל, השהה ואיפוס, או פומודורו: עבודה והפסקה לסירוגין."] = new[] { "A timer with start, pause and reset, or Pomodoro: focus and breaks in turns.", "Таймер со стартом, паузой и сбросом или помодоро: работа и перерывы по очереди.", "مؤقت مع بدء وإيقاف مؤقت وإعادة ضبط، أو بومودورو: عمل واستراحة بالتناوب.", "Un temporizador con iniciar, pausar y reiniciar, o Pomodoro: trabajo y descansos alternos.", "Un minuteur avec démarrer, pause et réinitialiser, ou Pomodoro : travail et pauses en alternance.", "Ein Timer mit Start, Pause und Zurücksetzen oder Pomodoro: Arbeit und Pausen im Wechsel.", "Um temporizador com iniciar, pausar e zerar, ou Pomodoro: foco e pausas alternados.", "带开始、暂停和重置的计时器，或番茄钟：专注与休息交替进行。" };
+        if (!tr.ContainsKey("לוח שנה חודשי עם התאריך העברי.")) tr["לוח שנה חודשי עם התאריך העברי."] = new[] { "A monthly calendar with the Hebrew date.", "Календарь на месяц с еврейской датой.", "تقويم شهري مع التاريخ العبري.", "Un calendario mensual con la fecha hebrea.", "Un calendrier mensuel avec la date hébraïque.", "Ein Monatskalender mit dem hebräischen Datum.", "Um calendário mensal com a data hebraica.", "带希伯来历日期的月历。" };
+        if (!tr.ContainsKey("המספרים מתעדכנים כל 2 שניות. הווידג'ט רק קורא נתונים מ-Windows ולא משנה כלום.")) tr["המספרים מתעדכנים כל 2 שניות. הווידג'ט רק קורא נתונים מ-Windows ולא משנה כלום."] = new[] { "The numbers update every 2 seconds. The widget only reads data from Windows and changes nothing.", "Цифры обновляются каждые 2 секунды. Виджет только читает данные Windows и ничего не меняет.", "تتحدث الأرقام كل ثانيتين. الأداة تقرأ البيانات من Windows فقط ولا تغيّر شيئًا.", "Los números se actualizan cada 2 segundos. El widget solo lee datos de Windows y no cambia nada.", "Les chiffres se mettent à jour toutes les 2 secondes. Le widget lit seulement les données de Windows et ne modifie rien.", "Die Werte werden alle 2 Sekunden aktualisiert. Das Widget liest nur Daten von Windows und ändert nichts.", "Os números são atualizados a cada 2 segundos. O widget apenas lê dados do Windows e não altera nada.", "数字每 2 秒更新一次。小组件只读取 Windows 数据，不做任何更改。" };
+        if (!tr.ContainsKey("מה כתוב בפתק")) tr["מה כתוב בפתק"] = new[] { "Note text", "Текст заметки", "نص الملاحظة", "Texto de la nota", "Texte de la note", "Notiztext", "Texto da nota", "便笺内容" };
+        if (!tr.ContainsKey("נשמר לבד תוך כדי כתיבה.")) tr["נשמר לבד תוך כדי כתיבה."] = new[] { "Saved automatically as you type.", "Сохраняется автоматически при вводе.", "يُحفظ تلقائيًا أثناء الكتابة.", "Se guarda automáticamente mientras escribes.", "Enregistré automatiquement pendant la saisie.", "Wird beim Tippen automatisch gespeichert.", "Salvo automaticamente enquanto você digita.", "输入时自动保存。" };
+        if (!tr.ContainsKey("זמן עבודה")) tr["זמן עבודה"] = new[] { "Focus time", "Время работы", "وقت العمل", "Tiempo de trabajo", "Temps de travail", "Arbeitszeit", "Tempo de foco", "专注时长" };
+        if (!tr.ContainsKey("אורך הטיימר")) tr["אורך הטיימר"] = new[] { "Timer length", "Длительность таймера", "مدة المؤقت", "Duración del temporizador", "Durée du minuteur", "Timerdauer", "Duração do temporizador", "计时时长" };
+        if (!tr.ContainsKey("{0} דק'")) tr["{0} דק'"] = new[] { "{0} min", "{0} мин", "{0} د", "{0} min", "{0} min", "{0} Min.", "{0} min", "{0} 分钟" };
+        if (!tr.ContainsKey("פומודורו")) tr["פומודורו"] = new[] { "Pomodoro", "Помодоро", "بومودورو", "Pomodoro", "Pomodoro", "Pomodoro", "Pomodoro", "番茄钟" };
+        if (!tr.ContainsKey("עבודה והפסקה לסירוגין, עם צליל בסוף כל שלב.")) tr["עבודה והפסקה לסירוגין, עם צליל בסוף כל שלב."] = new[] { "Focus and breaks in turns, with a sound at the end of each phase.", "Работа и перерывы по очереди, со звуком в конце каждого этапа.", "عمل واستراحة بالتناوب، مع صوت في نهاية كل مرحلة.", "Trabajo y descansos alternos, con un sonido al final de cada fase.", "Travail et pauses en alternance, avec un son à la fin de chaque phase.", "Arbeit und Pausen im Wechsel, mit einem Ton am Ende jeder Phase.", "Foco e pausas alternados, com um som no fim de cada fase.", "专注与休息交替进行，每个阶段结束时有提示音。" };
+        if (!tr.ContainsKey("זמן הפסקה")) tr["זמן הפסקה"] = new[] { "Break time", "Время перерыва", "وقت الاستراحة", "Tiempo de descanso", "Temps de pause", "Pausenzeit", "Tempo de pausa", "休息时长" };
+        if (!tr.ContainsKey("תאריך עברי")) tr["תאריך עברי"] = new[] { "Hebrew date", "Еврейская дата", "التاريخ العبري", "Fecha hebrea", "Date hébraïque", "Hebräisches Datum", "Data hebraica", "希伯来历日期" };
+        if (!tr.ContainsKey("מציג גם את התאריך העברי של היום ושל כל יום בחודש.")) tr["מציג גם את התאריך העברי של היום ושל כל יום בחודש."] = new[] { "Also shows the Hebrew date for today and for every day of the month.", "Также показывает еврейскую дату сегодня и каждого дня месяца.", "يعرض أيضًا التاريخ العبري لليوم ولكل يوم في الشهر.", "También muestra la fecha hebrea de hoy y de cada día del mes.", "Affiche aussi la date hébraïque du jour et de chaque jour du mois.", "Zeigt auch das hebräische Datum von heute und jedem Tag des Monats.", "Também mostra a data hebraica de hoje e de cada dia do mês.", "同时显示今天及本月每一天的希伯来历日期。" };
     }
 }

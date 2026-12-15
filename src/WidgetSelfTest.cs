@@ -86,6 +86,32 @@ static class WidgetSelfTest
             var tr = (Dictionary<string, string[]>)typeof(L).GetField("Tr", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
             var miss = WidgetLang.KeysForTest.Where(k => { string[] v; return !(tr.TryGetValue(k, out v) && v.Length == 8 && v.All(x => !string.IsNullOrEmpty(x))); }).ToList();
             chk("widgets: all widget texts exist in all 9 languages" + (miss.Count > 0 ? " (missing: " + string.Join(" | ", miss.Take(3)) + ")" : ""), miss.Count == 0 && WidgetLang.KeysForTest.Length > 50);
+            chk("more widgets: PC performance, note, timer and calendar exist and are OFF by default", WidgetStore.Kinds.Length == 8 && !d.perf.on && !d.note.on && !d.timer.on && !d.calendar.on && d.timer.minutes == 25 && d.calendar.hebrew);
+            var oldJson = WidgetStore.Parse("{\"clock\":{\"on\":true}}");
+            chk("more widgets: an older settings file gets the new widgets (off) with sane values", oldJson.clock.on && oldJson.perf != null && !oldJson.perf.on && oldJson.timer.minutes == 25 && oldJson.note.text == "");
+            PerfInfo.Cpu(); System.Threading.Thread.Sleep(150); double cpu = PerfInfo.Cpu(); double mu, mt, mp; PerfInfo.Mem(out mu, out mt, out mp);
+            chk("PC performance: CPU, memory and disks are read (read only)", cpu >= 0 && cpu <= 100 && mt > 0.5 && mu > 0 && mu <= mt && mp > 0 && mp <= 100 && PerfInfo.Disks().Count > 0);
+            var ts = new TimerState(2, false, 5); var t0 = new DateTime(2026, 1, 1, 10, 0, 0);
+            ts.Start(t0); bool e1 = ts.Tick(t0.AddSeconds(30)); ts.Pause(t0.AddSeconds(30)); var leftP = ts.Left; ts.Start(t0.AddMinutes(5)); bool e2 = ts.Tick(t0.AddMinutes(5).AddSeconds(91));
+            chk("timer: start, pause, resume and finish keep the right time", !e1 && leftP == TimeSpan.FromSeconds(90) && e2 && !ts.Running && TimerState.Fmt(TimeSpan.FromSeconds(90)) == "1:30");
+            var pm = new TimerState(1, true, 2); pm.Start(t0); bool ph = pm.Tick(t0.AddSeconds(61));
+            chk("pomodoro: focus turns into a break and keeps running", ph && pm.OnBreak && pm.Running && pm.Left == TimeSpan.FromMinutes(2));
+            var cells = CalInfo.MonthCells(2026, 12, DayOfWeek.Sunday);
+            chk("calendar: 6 weeks, starting on the right weekday, with the whole month inside", cells.Count == 42 && cells[0] == new DateTime(2026, 11, 29) && cells.Contains(new DateTime(2026, 12, 31)) && cells[0].DayOfWeek == DayOfWeek.Sunday);
+            string hd = CalInfo.Hebrew(new DateTime(2024, 10, 3));
+            chk("calendar: Hebrew date (" + hd + ")", hd.Contains("תשפ") && hd.Contains("תשרי"));
+            bool more = true; string whyM = ""; bool npM = DeskCard.NoPlace; DeskCard.NoPlace = true;
+            try
+            {
+                foreach (var k in new[] { "perf", "note", "timer", "calendar" })
+                {
+                    var wc = new WCfg { on = true }; DeskCard dw = k == "perf" ? (DeskCard)new PerfWidget(wc) : k == "note" ? (DeskCard)new NoteWidget(wc) : k == "timer" ? (DeskCard)new TimerWidget(wc) : new CalendarWidget(wc);
+                    dw.Apply(wc); wc.orient = "h"; dw.Apply(wc); dw.Stop(); dw.Close();
+                }
+            }
+            catch (Exception ex) { more = false; whyM = ex.GetType().Name + ": " + ex.Message; }
+            finally { DeskCard.NoPlace = npM; }
+            chk("more widgets: all 4 build in both directions" + (more ? "" : " (" + whyM + ")"), more);
             chk("widgets: every widget has a name and an icon", WidgetStore.Kinds.All(k => !string.IsNullOrEmpty(WidgetStore.NameOf(k)) && !string.IsNullOrEmpty(WidgetStore.GlyphOf(k))));
 
             bool built = true; string why = "";
