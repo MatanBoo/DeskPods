@@ -289,7 +289,7 @@ partial class ManagerWindow
         RefreshStars(shown);
         // no featured row or banner: straight to the full list, as large cards or as a list
         if (wcfg.storeView == "list") { var list = new StackPanel { Tag = "store-list", Margin = new Thickness(0, 6, 0, 0) }; foreach (var it in shown) list.Children.Add(StoreRow(it)); root.Children.Add(list); }
-        else { var grid = new AutoGrid { Tag = "store-grid", Margin = new Thickness(0, 6, 0, 0), MinItemWidth = 260, Gap = 14 }; foreach (var it in shown) grid.Children.Add(StoreCardBig(it)); root.Children.Add(grid); }
+        else { var grid = new AutoGrid { Tag = "store-grid", Margin = new Thickness(0, 6, 0, 0), MinItemWidth = 260, Gap = 14, Uniform = true }; foreach (var it in shown) grid.Children.Add(StoreCardBig(it)); root.Children.Add(grid); }
         if (shown.Count == 0) root.Children.Add(UI.Lbl(L.T("אין ווידג'טים שמתאימים לסינון הזה."), 13.5, false, 0.6));
         // community: invitation / status / catalog address
         if (Pkg.CommunityAllowed && wcfg.storeFilter != "official")
@@ -333,23 +333,26 @@ partial class ManagerWindow
             var e = UI.Lbl(L.T("עוד לא הוספת ווידג'טים. אפשר להוסיף אותם מהחנות."), 14, false, 0.65); e.Margin = new Thickness(0, 24, 0, 10); root.Children.Add(e);
             var go = SmallBtn(L.T("פתח את החנות"), true, () => OpenWidget("store")); go.HorizontalAlignment = HorizontalAlignment.Left; go.Tag = "mine-open-store"; root.Children.Add(go);
         }
-        var grid = new AutoGrid { Margin = new Thickness(0, 16, 0, 0), Tag = "mine-grid", MinItemWidth = 340, Gap = 12 };
+        var grid = new AutoGrid { Margin = new Thickness(0, 16, 0, 0), Tag = "mine-grid", MinItemWidth = 340, Gap = 12, Uniform = true };
         foreach (var k in mine)
         {
             string kk = k; var w = wcfg.Get(k); if (w == null) continue;
             var b = new Border { CornerRadius = new CornerRadius(18), Background = new SolidColorBrush(W(0x14)), Padding = new Thickness(14), Tag = "mine-item:" + k };
             var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            g.Children.Add(Tile(WidgetStore.GlyphOf(k), w.on, 52));
-            var sp = new StackPanel { Margin = new Thickness(12, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+            // v0.13.3 fixed layout: icon / name / status pinned to the top, the buttons pinned to the bottom (same spot in every card)
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var tl = Tile(WidgetStore.GlyphOf(k), w.on, 52); tl.VerticalAlignment = VerticalAlignment.Top; g.Children.Add(tl);
+            var sp = new StackPanel { Margin = new Thickness(12, 0, 8, 0), VerticalAlignment = VerticalAlignment.Top, Tag = "mine-head" };
             sp.Children.Add(NameWithBadges(WidgetStore.NameOf(k), k, 15, 14));
             string st = w.on ? L.T("מוצג על שולחן העבודה") : L.T("כבוי");
             if (k == "note") { int n = 1 + wcfg.notes.Count; st += " · " + string.Format(L.T("{0} פתקים"), n); }
             if (k == "stocks" && wcfg.pins.Count > 0) st += " · " + string.Format(L.T("{0} מוצמדות"), wcfg.pins.Count);
-            sp.Children.Add(UI.Lbl(st, 12, false, 0.55));
-            var bt = new WrapPanel(); bt.Children.Add(SmallBtn(L.T("הגדרות"), false, () => OpenWidget(kk)));
-            if (k == "note") { var nb = SmallBtn("\uFF0B " + L.T("פתק חדש"), true, () => { wcfg = WidgetStore.Update(c => { c.note.added = true; NoteWidget.Add(c, c.note, false, 0, 0); }); BuildSide(); BuildMain(); }); nb.Tag = "mine-new-note"; bt.Children.Add(nb); }
+            var stl = UI.Lbl(st, 12, false, 0.55); stl.TextWrapping = TextWrapping.NoWrap; stl.TextTrimming = TextTrimming.CharacterEllipsis; sp.Children.Add(stl);
+            var bt = new WrapPanel { Tag = "mine-buttons", VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(12, 10, 0, 0) }; bt.Children.Add(SmallBtn(L.T("הגדרות"), false, () => OpenWidget(kk)));
+            if (k == "note") { var nb = SmallBtn("\uFF0B", true, () => { wcfg = WidgetStore.Update(c => { c.note.added = true; NoteWidget.Add(c, c.note, false, 0, 0); }); BuildSide(); BuildMain(); }); nb.Tag = "mine-new-note"; nb.ToolTip = L.T("פתק חדש"); /* v0.13.3 a compact + keeps the buttons on one line in every language */ bt.Children.Add(nb); }
             bt.Children.Add(SmallBtn(L.T("הסר"), false, () => { if (kk.StartsWith("cw:")) CommunityStore.Remove(kk.Substring(3)); else wcfg = WidgetStore.Update(c => { var x = c.Get(kk); x.added = false; x.on = false; }); wcfg = WidgetStore.Load(); BuildSide(); BuildMain(); }));
-            sp.Children.Add(bt);
+            foreach (FrameworkElement x in bt.Children) x.Margin = new Thickness(0, 0, 6, 0);
+            Grid.SetRow(bt, 2); Grid.SetColumn(bt, 1); Grid.SetColumnSpan(bt, 2); g.Children.Add(bt);
             Grid.SetColumn(sp, 1); g.Children.Add(sp);
             var tg = Toggle(w.on, v => { Wupd(kk, x => { x.on = v; if (v) x.added = true; }, false); BuildMain(); }); tg.Tag = "toggle"; tg.VerticalAlignment = VerticalAlignment.Top; tg.Margin = new Thickness(4, 0, 0, 0); Grid.SetColumn(tg, 2); g.Children.Add(tg);
             b.Child = g; grid.Children.Add(b);

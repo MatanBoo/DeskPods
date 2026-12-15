@@ -112,6 +112,19 @@ static class LayoutAudit
                                 bool bad = b.ActualWidth < 6 || r.Left < -0.5 || r.Right > root.ActualWidth + 0.5 || toggles.Any(t => t.IntersectsWith(r) && Rect.Intersect(t, r).Width > 0.5 && Rect.Intersect(t, r).Height > 0.5) || Clipped(b, root);
                                 if (bad) { problems++; log.Add("BADGE " + lang + " " + width + " " + pg.Item1 + " " + b.Tag + " at " + r); }
                             }
+                            if (pg.Item1 == "mine" || pg.Item1 == "store-grid")
+                            {   // every card: the name at the same height, the buttons at the same distance from the bottom, all cards equally tall
+                                var cards = all.OfType<FrameworkElement>().Where(x => x.Tag is string && (((string)x.Tag).StartsWith("mine-item:") || ((string)x.Tag).StartsWith("store-item:")) && x.IsVisible).ToList();
+                                var nameY = new List<double>(); var btnB = new List<double>(); var hs = new List<double>();
+                                foreach (var cd in cards)
+                                {
+                                    hs.Add(cd.ActualHeight);
+                                    var nr = Walk(cd).OfType<FrameworkElement>().FirstOrDefault(x => "name-row".Equals(x.Tag)); if (nr != null) nameY.Add(nr.TransformToAncestor(cd).Transform(new Point(0, 0)).Y);
+                                    var b1 = Walk(cd).OfType<Button>().FirstOrDefault(); if (b1 != null) btnB.Add(cd.ActualHeight - b1.TransformToAncestor(cd).Transform(new Point(0, b1.ActualHeight)).Y);
+                                }
+                                Func<List<double>, bool> same = l => l.Count == 0 || l.Max() - l.Min() <= 1.5;
+                                if (!same(nameY) || !same(hs) || !same(btnB)) { problems++; log.Add("ALIGN " + lang + " " + width + " " + pg.Item1 + " nameY " + string.Join(",", nameY.Select(v => v.ToString("0")).Distinct()) + " h " + string.Join(",", hs.Select(v => v.ToString("0")).Distinct()) + " btn " + string.Join(",", btnB.Select(v => v.ToString("0")).Distinct())); }
+                            }
                             foreach (var bt in all.OfType<Button>().Where(x => x.IsVisible && x.ActualWidth > 0))
                                 if (bt.DesiredSize.Width > bt.ActualWidth + 1.5 && LayoutInformation.GetLayoutClip(bt) != null) { problems++; log.Add("CLIP " + lang + " " + width + " " + pg.Item1 + " button '" + bt.Content + "'"); }
                             if ((lang == "he" || lang == "en") && (pg.Item1 == "mine" || pg.Item1.StartsWith("store-") || (width == 1100 && (pg.Item1 == "worldclock" || pg.Item1 == "settings" || pg.Item1 == "store:worldclock"))))

@@ -414,6 +414,10 @@ static class WidgetSelfTest
                 g.Measure(new Size(600, double.PositiveInfinity)); g.Arrange(new Rect(0, 0, 600, g.DesiredSize.Height)); int c2 = g.Columns; double w2 = ((Border)g.Children[0]).ActualWidth;
                 g.Measure(new Size(1900, double.PositiveInfinity)); g.Arrange(new Rect(0, 0, 1900, g.DesiredSize.Height)); int c6 = g.Columns;
                 chk("layout: widget grids add columns as the window grows and the cards stretch to fill the row", c4 == 4 && c2 == 2 && c6 == 6 && Math.Abs(w4 - (1100 - 3 * 14) / 4.0) < 1 && Math.Abs(w2 - (600 - 14) / 2.0) < 1);
+                var ug = new AutoGrid { MinItemWidth = 260, Gap = 14, Uniform = true }; ug.Children.Add(new Border { Height = 100 }); ug.Children.Add(new Border { Height = 140 }); ug.Children.Add(new Border { Height = 90 }); ug.Children.Add(new Border { MinHeight = 60 });
+                foreach (UIElement uc in ug.Children) ((FrameworkElement)uc).VerticalAlignment = VerticalAlignment.Stretch;
+                ug.Measure(new Size(600, double.PositiveInfinity)); ug.Arrange(new Rect(0, 0, 600, ug.DesiredSize.Height));
+                chk("layout: every card in My widgets / the store is the same height, so names and buttons line up across rows", ug.Children.Cast<FrameworkElement>().All(x => Math.Abs(x.ActualHeight - 140) < 1 || (x.Height == 100 || x.Height == 90)) && Math.Abs(ug.DesiredSize.Height - (140 * 2 + 14)) < 1 && Math.Abs(((FrameworkElement)ug.Children[3]).ActualHeight - 140) < 1);
                 chk("layout: the 'new locked folder' button is translated in every language", L.Codes.Where(x => x != "he").All(x => L.In(x, "＋  תיקייה נעולה חדשה") != "＋  תיקייה נעולה חדשה"));
             }
             // ---- v0.13.2 the Recycle Bin goes into folders by dragging (read-only: nothing is emptied or deleted)
