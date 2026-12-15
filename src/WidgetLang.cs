@@ -21,7 +21,6 @@ static class WidgetLang
         "מופיעות בווידג'ט לפי הסדר הזה (עד {0}).",
         "הוסף עיר",
         "חפש עיר בכל שפה.",
-        "סל המיחזור כבר נמצא בתיקייה הזאת.",
         "תצוגת כרטיסים",
         "תצוגת רשימה",
         "צבע הפתק",
@@ -45,7 +44,6 @@ static class WidgetLang
         "הטקסט שבפתק יימחק.",
         "הצג ווידג'טים מהקהילה",
         "כוכבים ב-GitHub",
-        "כל הווידג'טים",
         "למחוק את הפתק?",
         "מאומת ונבדק",
         "מאומתים",
@@ -58,7 +56,6 @@ static class WidgetLang
         "נשמר לבד תוך כדי כתיבה. אפשר גם ללחוץ פעמיים על פתק בשולחן העבודה ולכתוב בו ישירות.",
         "סדר אקראי",
         "עוד לא הוספת ווידג'טים",
-        "עודכן {0}",
         "עודכן לאחרונה",
         "ערוך פתק",
         "פתח את החנות",
@@ -74,21 +71,16 @@ static class WidgetLang
         "מאת {0}",
         "עודכן לאחרונה: {0}",
         "פורסם: {0}",
-        "פרטים",
         "צילומי מסך וסרטונים",
         "קהילה · לא נבדק על ידי המפתח",
         "רשמי ומאומת",
         "תיאור",
         "עוד לא הוספת ווידג'טים. אפשר להוסיף אותם מהחנות.",
-        "נוסף · כבוי",
         "מומלצים על ידי המפתח",
-        "עוד ווידג'טים רשמיים",
         "{0} ימים {1:00}:{2:00}:{3:00}",
         "אי אפשר לטעון את הקטלוג כרגע.",
-        "אין עדיין ווידג'טים בקהילה.",
         "הווידג'טים בקהילה אינם רשמיים ולא נבדקו על ידי המפתח. ההורדה והשימוש בהם על אחריותך בלבד.",
         "הוסף ווידג'טים לשולחן העבודה. הרשמיים נבנו ונבדקו על ידי DeskPods; ווידג'טים מהקהילה נוצרו על ידי משתמשים.",
-        "החבילה לא תקינה ולא ניתן להוסיף אותה.",
         "הסר מהמחשב",
         "הקטלוג של הקהילה עוד לא באוויר.",
         "ווידג'ט מהקהילה",
@@ -99,18 +91,14 @@ static class WidgetLang
         "טוען את הקטלוג…",
         "טען מחדש",
         "כדי לשמור עליך, ווידג'ט מהקהילה לא יכול להריץ קוד ולא יכול לגשת לקבצים או למחשב. הוא רק מציג טקסט ותמונות, ומתחבר לאינטרנט רק לכתובות שהוא מצהיר עליהן.",
-        "כניסה לקהילה",
         "כתובת הקטלוג",
         "לא מתחבר לאינטרנט",
         "לא ניתן להוסיף את הווידג'ט",
         "לא רשמי ולא נבדק על ידי המפתח. לא מריץ קוד ולא ניגש לקבצים או למחשב.",
-        "מאיפה נטענת רשימת הווידג'טים של הקהילה.",
         "מאת {0} · גרסה {1}",
         "מוחק את הווידג'ט מהמחשב.",
         "מתחבר אל: ",
         "קהילה",
-        "רשמי",
-        "רשמיים ומאומתים",
         "רשמיים וקהילה",
         "{0} השמעות",
         "{0} שע' {1} דק'",
@@ -237,7 +225,6 @@ static class WidgetLang
         "סופת רעמים",
         "עיצוב השעון",
         "עיצוב",
-        "עיר",
         "ערפל",
         "פתח גרף",
         "פתח מניות וקריפטו",
@@ -270,13 +257,10 @@ static class WidgetLang
         "ביצועי המחשב",
         "טיימר ופומודורו",
         "לוח שנה",
-        "כמה המעבד, הזיכרון והדיסקים בשימוש עכשיו.",
         "פתק קטן על שולחן העבודה. כותבים בו כאן, או בלחיצה כפולה עליו.",
         "טיימר עם התחל, השהה ואיפוס, או פומודורו: עבודה והפסקה לסירוגין.",
         "לוח שנה חודשי עם התאריך העברי.",
         "המספרים מתעדכנים כל 2 שניות. הווידג'ט רק קורא נתונים מ-Windows ולא משנה כלום.",
-        "מה כתוב בפתק",
-        "נשמר לבד תוך כדי כתיבה.",
         "זמן עבודה",
         "אורך הטיימר",
         "{0} דק'",
@@ -382,7 +366,6 @@ static class WidgetLang
         if (!tr.ContainsKey("סופת רעמים")) tr["סופת רעמים"] = new[] { "Thunderstorm", "Гроза", "عاصفة رعدية", "Tormenta", "Orage", "Gewitter", "Tempestade", "雷暴" };
         if (!tr.ContainsKey("עיצוב השעון")) tr["עיצוב השעון"] = new[] { "Clock design", "Вид часов", "تصميم الساعة", "Diseño del reloj", "Style de l'horloge", "Uhrendesign", "Design do relógio", "时钟样式" };
         if (!tr.ContainsKey("עיצוב")) tr["עיצוב"] = new[] { "Design", "Оформление", "التصميم", "Diseño", "Style", "Design", "Design", "样式" };
-        if (!tr.ContainsKey("עיר")) tr["עיר"] = new[] { "City", "Город", "المدينة", "Ciudad", "Ville", "Stadt", "Cidade", "城市" };
         if (!tr.ContainsKey("ערפל")) tr["ערפל"] = new[] { "Fog", "Туман", "ضباب", "Niebla", "Brouillard", "Nebel", "Neblina", "雾" };
         if (!tr.ContainsKey("פתח גרף")) tr["פתח גרף"] = new[] { "Open chart", "Открыть график", "فتح الرسم البياني", "Abrir gráfico", "Ouvrir le graphique", "Diagramm öffnen", "Abrir gráfico", "打开图表" };
         if (!tr.ContainsKey("פתח מניות וקריפטו")) tr["פתח מניות וקריפטו"] = new[] { "Open Stocks & crypto", "Открыть «Акции и криптовалюта»", "فتح الأسهم والعملات المشفرة", "Abrir Acciones y cripto", "Ouvrir Actions et crypto", "Aktien & Krypto öffnen", "Abrir Ações e cripto", "打开股票与加密货币" };
@@ -415,13 +398,10 @@ static class WidgetLang
         if (!tr.ContainsKey("ביצועי המחשב")) tr["ביצועי המחשב"] = new[] { "PC performance", "Производительность ПК", "أداء الكمبيوتر", "Rendimiento del PC", "Performances du PC", "PC-Leistung", "Desempenho do PC", "电脑性能" };
         if (!tr.ContainsKey("טיימר ופומודורו")) tr["טיימר ופומודורו"] = new[] { "Timer & Pomodoro", "Таймер и помодоро", "مؤقت وبومودورو", "Temporizador y Pomodoro", "Minuteur et Pomodoro", "Timer & Pomodoro", "Temporizador e Pomodoro", "计时器和番茄钟" };
         if (!tr.ContainsKey("לוח שנה")) tr["לוח שנה"] = new[] { "Calendar", "Календарь", "التقويم", "Calendario", "Calendrier", "Kalender", "Calendário", "日历" };
-        if (!tr.ContainsKey("כמה המעבד, הזיכרון והדיסקים בשימוש עכשיו.")) tr["כמה המעבד, הזיכרון והדיסקים בשימוש עכשיו."] = new[] { "How much CPU, memory and disk space is in use right now.", "Сколько сейчас используется процессора, памяти и дисков.", "مقدار استخدام المعالج والذاكرة والأقراص الآن.", "Cuánto CPU, memoria y disco se usa ahora mismo.", "L'utilisation actuelle du processeur, de la mémoire et des disques.", "Wie viel CPU, Arbeitsspeicher und Speicherplatz gerade genutzt wird.", "Quanto de CPU, memória e disco está em uso agora.", "当前处理器、内存和磁盘的使用情况。" };
         if (!tr.ContainsKey("פתק קטן על שולחן העבודה. כותבים בו כאן, או בלחיצה כפולה עליו.")) tr["פתק קטן על שולחן העבודה. כותבים בו כאן, או בלחיצה כפולה עליו."] = new[] { "A small note on the desktop. Write in it here, or double-click it.", "Небольшая заметка на рабочем столе. Пишите здесь или дважды щёлкните по ней.", "ملاحظة صغيرة على سطح المكتب. اكتب فيها هنا أو انقر عليها نقرًا مزدوجًا.", "Una pequeña nota en el escritorio. Escribe aquí o haz doble clic en ella.", "Une petite note sur le bureau. Écrivez ici ou double-cliquez dessus.", "Eine kleine Notiz auf dem Desktop. Hier schreiben oder doppelt darauf klicken.", "Uma pequena nota na área de trabalho. Escreva aqui ou clique duas vezes nela.", "桌面上的小便笺。在这里书写，或双击便笺。" };
         if (!tr.ContainsKey("טיימר עם התחל, השהה ואיפוס, או פומודורו: עבודה והפסקה לסירוגין.")) tr["טיימר עם התחל, השהה ואיפוס, או פומודורו: עבודה והפסקה לסירוגין."] = new[] { "A timer with start, pause and reset, or Pomodoro: focus and breaks in turns.", "Таймер со стартом, паузой и сбросом или помодоро: работа и перерывы по очереди.", "مؤقت مع بدء وإيقاف مؤقت وإعادة ضبط، أو بومودورو: عمل واستراحة بالتناوب.", "Un temporizador con iniciar, pausar y reiniciar, o Pomodoro: trabajo y descansos alternos.", "Un minuteur avec démarrer, pause et réinitialiser, ou Pomodoro : travail et pauses en alternance.", "Ein Timer mit Start, Pause und Zurücksetzen oder Pomodoro: Arbeit und Pausen im Wechsel.", "Um temporizador com iniciar, pausar e zerar, ou Pomodoro: foco e pausas alternados.", "带开始、暂停和重置的计时器，或番茄钟：专注与休息交替进行。" };
         if (!tr.ContainsKey("לוח שנה חודשי עם התאריך העברי.")) tr["לוח שנה חודשי עם התאריך העברי."] = new[] { "A monthly calendar with the Hebrew date.", "Календарь на месяц с еврейской датой.", "تقويم شهري مع التاريخ العبري.", "Un calendario mensual con la fecha hebrea.", "Un calendrier mensuel avec la date hébraïque.", "Ein Monatskalender mit dem hebräischen Datum.", "Um calendário mensal com a data hebraica.", "带希伯来历日期的月历。" };
         if (!tr.ContainsKey("המספרים מתעדכנים כל 2 שניות. הווידג'ט רק קורא נתונים מ-Windows ולא משנה כלום.")) tr["המספרים מתעדכנים כל 2 שניות. הווידג'ט רק קורא נתונים מ-Windows ולא משנה כלום."] = new[] { "The numbers update every 2 seconds. The widget only reads data from Windows and changes nothing.", "Цифры обновляются каждые 2 секунды. Виджет только читает данные Windows и ничего не меняет.", "تتحدث الأرقام كل ثانيتين. الأداة تقرأ البيانات من Windows فقط ولا تغيّر شيئًا.", "Los números se actualizan cada 2 segundos. El widget solo lee datos de Windows y no cambia nada.", "Les chiffres se mettent à jour toutes les 2 secondes. Le widget lit seulement les données de Windows et ne modifie rien.", "Die Werte werden alle 2 Sekunden aktualisiert. Das Widget liest nur Daten von Windows und ändert nichts.", "Os números são atualizados a cada 2 segundos. O widget apenas lê dados do Windows e não altera nada.", "数字每 2 秒更新一次。小组件只读取 Windows 数据，不做任何更改。" };
-        if (!tr.ContainsKey("מה כתוב בפתק")) tr["מה כתוב בפתק"] = new[] { "Note text", "Текст заметки", "نص الملاحظة", "Texto de la nota", "Texte de la note", "Notiztext", "Texto da nota", "便笺内容" };
-        if (!tr.ContainsKey("נשמר לבד תוך כדי כתיבה.")) tr["נשמר לבד תוך כדי כתיבה."] = new[] { "Saved automatically as you type.", "Сохраняется автоматически при вводе.", "يُحفظ تلقائيًا أثناء الكتابة.", "Se guarda automáticamente mientras escribes.", "Enregistré automatiquement pendant la saisie.", "Wird beim Tippen automatisch gespeichert.", "Salvo automaticamente enquanto você digita.", "输入时自动保存。" };
         if (!tr.ContainsKey("זמן עבודה")) tr["זמן עבודה"] = new[] { "Focus time", "Время работы", "وقت العمل", "Tiempo de trabajo", "Temps de travail", "Arbeitszeit", "Tempo de foco", "专注时长" };
         if (!tr.ContainsKey("אורך הטיימר")) tr["אורך הטיימר"] = new[] { "Timer length", "Длительность таймера", "مدة المؤقت", "Duración del temporizador", "Durée du minuteur", "Timerdauer", "Duração do temporizador", "计时时长" };
         if (!tr.ContainsKey("{0} דק'")) tr["{0} דק'"] = new[] { "{0} min", "{0} мин", "{0} د", "{0} min", "{0} min", "{0} Min.", "{0} min", "{0} 分钟" };
@@ -463,10 +443,8 @@ static class WidgetLang
         if (!tr.ContainsKey("סיכום האזנה")) tr["סיכום האזנה"] = new[] { "Listening summary", "Сводка прослушивания", "ملخص الاستماع", "Resumen de escucha", "Résumé d'écoute", "Hörübersicht", "Resumo de audição", "收听总结" };
         if (!tr.ContainsKey("{0} ימים {1:00}:{2:00}:{3:00}")) tr["{0} ימים {1:00}:{2:00}:{3:00}"] = new[] { "{0} days {1:00}:{2:00}:{3:00}", "{0} дн. {1:00}:{2:00}:{3:00}", "{0} أيام {1:00}:{2:00}:{3:00}", "{0} días {1:00}:{2:00}:{3:00}", "{0} j {1:00}:{2:00}:{3:00}", "{0} Tage {1:00}:{2:00}:{3:00}", "{0} dias {1:00}:{2:00}:{3:00}", "{0} 天 {1:00}:{2:00}:{3:00}" };
         if (!tr.ContainsKey("אי אפשר לטעון את הקטלוג כרגע.")) tr["אי אפשר לטעון את הקטלוג כרגע."] = new[] { "Can't load the catalog right now.", "Не удаётся загрузить каталог.", "تعذّر تحميل الكتالوج الآن.", "No se puede cargar el catálogo ahora.", "Impossible de charger le catalogue pour l'instant.", "Der Katalog kann gerade nicht geladen werden.", "Não foi possível carregar o catálogo agora.", "目前无法加载目录。" };
-        if (!tr.ContainsKey("אין עדיין ווידג'טים בקהילה.")) tr["אין עדיין ווידג'טים בקהילה."] = new[] { "No community widgets yet.", "Виджетов сообщества пока нет.", "لا توجد أدوات من المجتمع بعد.", "Aún no hay widgets de la comunidad.", "Aucun widget de la communauté pour l'instant.", "Noch keine Community-Widgets.", "Ainda não há widgets da comunidade.", "还没有社区小组件。" };
         if (!tr.ContainsKey("הווידג'טים בקהילה אינם רשמיים ולא נבדקו על ידי המפתח. ההורדה והשימוש בהם על אחריותך בלבד.")) tr["הווידג'טים בקהילה אינם רשמיים ולא נבדקו על ידי המפתח. ההורדה והשימוש בהם על אחריותך בלבד."] = new[] { "Community widgets are not official and were not checked by the developer. Downloading and using them is at your own risk.", "Виджеты сообщества неофициальные и не проверены разработчиком. Вы скачиваете и используете их на свой риск.", "أدوات المجتمع غير رسمية ولم يفحصها المطوّر. التنزيل والاستخدام على مسؤوليتك وحدك.", "Los widgets de la comunidad no son oficiales ni los revisó el desarrollador. Descargarlos y usarlos es bajo tu propio riesgo.", "Les widgets de la communauté ne sont pas officiels et n'ont pas été vérifiés par le développeur. Vous les téléchargez et les utilisez à vos risques.", "Community-Widgets sind nicht offiziell und wurden vom Entwickler nicht geprüft. Download und Nutzung erfolgen auf eigenes Risiko.", "Os widgets da comunidade não são oficiais e não foram verificados pelo desenvolvedor. Baixar e usar é por sua conta e risco.", "社区小组件不是官方的，也未经开发者检查。下载和使用风险自负。" };
         if (!tr.ContainsKey("הוסף ווידג'טים לשולחן העבודה. הרשמיים נבנו ונבדקו על ידי DeskPods; ווידג'טים מהקהילה נוצרו על ידי משתמשים.")) tr["הוסף ווידג'טים לשולחן העבודה. הרשמיים נבנו ונבדקו על ידי DeskPods; ווידג'טים מהקהילה נוצרו על ידי משתמשים."] = new[] { "Add widgets to your desktop. Official ones are built and checked by DeskPods; community widgets are made by users.", "Добавляйте виджеты на рабочий стол. Официальные созданы и проверены DeskPods, виджеты сообщества созданы пользователями.", "أضف أدوات إلى سطح المكتب. الرسمية صنعتها DeskPods وفحصتها؛ أدوات المجتمع صنعها المستخدمون.", "Añade widgets al escritorio. Los oficiales los crea y revisa DeskPods; los de la comunidad los crean usuarios.", "Ajoutez des widgets au bureau. Les officiels sont créés et vérifiés par DeskPods ; ceux de la communauté sont créés par des utilisateurs.", "Füge Widgets zum Desktop hinzu. Offizielle werden von DeskPods gebaut und geprüft, Community-Widgets stammen von Nutzern.", "Adicione widgets à área de trabalho. Os oficiais são feitos e verificados pelo DeskPods; os da comunidade são feitos por usuários.", "向桌面添加小组件。官方小组件由 DeskPods 制作并检查；社区小组件由用户制作。" };
-        if (!tr.ContainsKey("החבילה לא תקינה ולא ניתן להוסיף אותה.")) tr["החבילה לא תקינה ולא ניתן להוסיף אותה."] = new[] { "This package is invalid and can't be added.", "Пакет повреждён, его нельзя добавить.", "هذه الحزمة غير صالحة ولا يمكن إضافتها.", "El paquete no es válido y no se puede añadir.", "Ce paquet n'est pas valide et ne peut pas être ajouté.", "Das Paket ist ungültig und kann nicht hinzugefügt werden.", "O pacote é inválido e não pode ser adicionado.", "此包无效，无法添加。" };
         if (!tr.ContainsKey("הסר מהמחשב")) tr["הסר מהמחשב"] = new[] { "Remove from this PC", "Удалить с ПК", "إزالة من الجهاز", "Quitar del PC", "Supprimer du PC", "Vom PC entfernen", "Remover do PC", "从电脑中移除" };
         if (!tr.ContainsKey("הקטלוג של הקהילה עוד לא באוויר.")) tr["הקטלוג של הקהילה עוד לא באוויר."] = new[] { "The community catalog isn't online yet.", "Каталог сообщества пока не опубликован.", "كتالوج المجتمع غير متاح بعد.", "El catálogo de la comunidad aún no está en línea.", "Le catalogue de la communauté n'est pas encore en ligne.", "Der Community-Katalog ist noch nicht online.", "O catálogo da comunidade ainda não está no ar.", "社区目录尚未上线。" };
         if (!tr.ContainsKey("ווידג'ט מהקהילה")) tr["ווידג'ט מהקהילה"] = new[] { "Community widget", "Виджет сообщества", "أداة من المجتمع", "Widget de la comunidad", "Widget de la communauté", "Community-Widget", "Widget da comunidade", "社区小组件" };
@@ -477,30 +455,23 @@ static class WidgetLang
         if (!tr.ContainsKey("טוען את הקטלוג…")) tr["טוען את הקטלוג…"] = new[] { "Loading the catalog…", "Загрузка каталога…", "جارٍ تحميل الكتالوج…", "Cargando el catálogo…", "Chargement du catalogue…", "Katalog wird geladen…", "Carregando o catálogo…", "正在加载目录…" };
         if (!tr.ContainsKey("טען מחדש")) tr["טען מחדש"] = new[] { "Reload", "Обновить", "إعادة التحميل", "Recargar", "Recharger", "Neu laden", "Recarregar", "重新加载" };
         if (!tr.ContainsKey("כדי לשמור עליך, ווידג'ט מהקהילה לא יכול להריץ קוד ולא יכול לגשת לקבצים או למחשב. הוא רק מציג טקסט ותמונות, ומתחבר לאינטרנט רק לכתובות שהוא מצהיר עליהן.")) tr["כדי לשמור עליך, ווידג'ט מהקהילה לא יכול להריץ קוד ולא יכול לגשת לקבצים או למחשב. הוא רק מציג טקסט ותמונות, ומתחבר לאינטרנט רק לכתובות שהוא מצהיר עליהן."] = new[] { "To keep you safe, a community widget can't run code and can't access your files or PC. It only shows text and images, and connects only to the internet addresses it declares.", "Ради вашей безопасности виджет сообщества не может запускать код и не имеет доступа к файлам и ПК. Он только показывает текст и изображения и подключается лишь к заявленным адресам.", "لحمايتك، لا يمكن لأداة المجتمع تشغيل أي كود أو الوصول إلى ملفاتك أو جهازك. إنها تعرض نصوصًا وصورًا فقط، وتتصل فقط بالعناوين التي تصرّح بها.", "Para protegerte, un widget de la comunidad no puede ejecutar código ni acceder a tus archivos o al PC. Solo muestra texto e imágenes y se conecta solo a las direcciones que declara.", "Pour vous protéger, un widget de la communauté ne peut ni exécuter de code ni accéder à vos fichiers ou au PC. Il affiche seulement du texte et des images et ne se connecte qu'aux adresses qu'il déclare.", "Zu deinem Schutz kann ein Community-Widget keinen Code ausführen und nicht auf Dateien oder den PC zugreifen. Es zeigt nur Text und Bilder und verbindet sich nur mit den angegebenen Adressen.", "Para sua segurança, um widget da comunidade não pode executar código nem acessar seus arquivos ou o PC. Ele só mostra texto e imagens e se conecta apenas aos endereços que declara.", "为保护你的安全，社区小组件不能运行代码，也不能访问你的文件或电脑。它只显示文字和图片，并且只连接它声明的网址。" };
-        if (!tr.ContainsKey("כניסה לקהילה")) tr["כניסה לקהילה"] = new[] { "Enter Community", "Перейти в сообщество", "دخول المجتمع", "Entrar en la comunidad", "Entrer dans la communauté", "Community öffnen", "Entrar na comunidade", "进入社区" };
         if (!tr.ContainsKey("כתובת הקטלוג")) tr["כתובת הקטלוג"] = new[] { "Catalog address", "Адрес каталога", "عنوان الكتالوج", "Dirección del catálogo", "Adresse du catalogue", "Katalogadresse", "Endereço do catálogo", "目录地址" };
         if (!tr.ContainsKey("לא מתחבר לאינטרנט")) tr["לא מתחבר לאינטרנט"] = new[] { "Doesn't use the internet", "Не подключается к интернету", "لا يتصل بالإنترنت", "No se conecta a internet", "Ne se connecte pas à Internet", "Nutzt kein Internet", "Não se conecta à internet", "不联网" };
         if (!tr.ContainsKey("לא ניתן להוסיף את הווידג'ט")) tr["לא ניתן להוסיף את הווידג'ט"] = new[] { "Can't add the widget", "Не удалось добавить виджет", "تعذّرت إضافة الأداة", "No se puede añadir el widget", "Impossible d'ajouter le widget", "Widget kann nicht hinzugefügt werden", "Não foi possível adicionar o widget", "无法添加小组件" };
         if (!tr.ContainsKey("לא רשמי ולא נבדק על ידי המפתח. לא מריץ קוד ולא ניגש לקבצים או למחשב.")) tr["לא רשמי ולא נבדק על ידי המפתח. לא מריץ קוד ולא ניגש לקבצים או למחשב."] = new[] { "Not official and not checked by the developer. It runs no code and can't access files or the PC.", "Неофициальный, не проверен разработчиком. Не запускает код и не имеет доступа к файлам и ПК.", "غير رسمية ولم يفحصها المطوّر. لا تشغّل أي كود ولا تصل إلى الملفات أو الجهاز.", "No oficial y no revisado por el desarrollador. No ejecuta código ni accede a archivos o al PC.", "Non officiel et non vérifié par le développeur. N'exécute aucun code et n'accède ni aux fichiers ni au PC.", "Nicht offiziell und nicht vom Entwickler geprüft. Führt keinen Code aus und greift nicht auf Dateien oder den PC zu.", "Não oficial e não verificado pelo desenvolvedor. Não executa código nem acessa arquivos ou o PC.", "非官方，未经开发者检查。不运行代码，也不访问文件或电脑。" };
-        if (!tr.ContainsKey("מאיפה נטענת רשימת הווידג'טים של הקהילה.")) tr["מאיפה נטענת רשימת הווידג'טים של הקהילה."] = new[] { "Where the list of community widgets is loaded from.", "Откуда загружается список виджетов сообщества.", "المكان الذي تُحمَّل منه قائمة أدوات المجتمع.", "De dónde se carga la lista de widgets de la comunidad.", "D'où est chargée la liste des widgets de la communauté.", "Von wo die Liste der Community-Widgets geladen wird.", "De onde a lista de widgets da comunidade é carregada.", "社区小组件列表的加载来源。" };
         if (!tr.ContainsKey("מאת {0} · גרסה {1}")) tr["מאת {0} · גרסה {1}"] = new[] { "By {0} · version {1}", "Автор {0} · версия {1}", "بواسطة {0} · الإصدار {1}", "De {0} · versión {1}", "Par {0} · version {1}", "Von {0} · Version {1}", "Por {0} · versão {1}", "作者 {0} · 版本 {1}" };
         if (!tr.ContainsKey("מוחק את הווידג'ט מהמחשב.")) tr["מוחק את הווידג'ט מהמחשב."] = new[] { "Deletes the widget from this PC.", "Удаляет виджет с этого ПК.", "يحذف الأداة من هذا الجهاز.", "Borra el widget de este PC.", "Supprime le widget de ce PC.", "Löscht das Widget von diesem PC.", "Apaga o widget deste PC.", "从这台电脑删除此小组件。" };
         if (!tr.ContainsKey("מתחבר אל: ")) tr["מתחבר אל: "] = new[] { "Connects to: ", "Подключается к: ", "يتصل بـ: ", "Se conecta a: ", "Se connecte à : ", "Verbindet sich mit: ", "Conecta-se a: ", "连接到：" };
         if (!tr.ContainsKey("קהילה")) tr["קהילה"] = new[] { "Community", "Сообщество", "المجتمع", "Comunidad", "Communauté", "Community", "Comunidade", "社区" };
-        if (!tr.ContainsKey("רשמי")) tr["רשמי"] = new[] { "Official", "Официальный", "رسمي", "Oficial", "Officiel", "Offiziell", "Oficial", "官方" };
-        if (!tr.ContainsKey("רשמיים ומאומתים")) tr["רשמיים ומאומתים"] = new[] { "Official and verified", "Официальные и проверенные", "رسمية وموثّقة", "Oficiales y verificados", "Officiels et vérifiés", "Offiziell und geprüft", "Oficiais e verificados", "官方认证" };
         if (!tr.ContainsKey("רשמיים וקהילה")) tr["רשמיים וקהילה"] = new[] { "Official and community", "Официальные и сообщество", "رسمية ومن المجتمع", "Oficiales y de la comunidad", "Officiels et communauté", "Offiziell und Community", "Oficiais e da comunidade", "官方与社区" };
         if (!tr.ContainsKey("עוד לא הוספת ווידג'טים. אפשר להוסיף אותם מהחנות.")) tr["עוד לא הוספת ווידג'טים. אפשר להוסיף אותם מהחנות."] = new[] { "You haven't added any widgets yet. Add them from the store.", "Вы ещё не добавили виджеты. Добавьте их из магазина.", "لم تضف أي أدوات بعد. أضفها من المتجر.", "Aún no has añadido widgets. Añádelos desde la tienda.", "Vous n'avez encore ajouté aucun widget. Ajoutez-les depuis la boutique.", "Du hast noch keine Widgets hinzugefügt. Füge sie im Store hinzu.", "Você ainda não adicionou widgets. Adicione-os pela loja.", "你还没有添加小组件。可以从商店添加。" };
-        if (!tr.ContainsKey("נוסף · כבוי")) tr["נוסף · כבוי"] = new[] { "Added · off", "Добавлен · выключен", "مُضافة · متوقفة", "Añadido · apagado", "Ajouté · désactivé", "Hinzugefügt · aus", "Adicionado · desligado", "已添加 · 已关闭" };
         if (!tr.ContainsKey("מומלצים על ידי המפתח")) tr["מומלצים על ידי המפתח"] = new[] { "Recommended by the developer", "Рекомендует разработчик", "موصى بها من المطوّر", "Recomendados por el desarrollador", "Recommandés par le développeur", "Vom Entwickler empfohlen", "Recomendados pelo desenvolvedor", "开发者推荐" };
-        if (!tr.ContainsKey("עוד ווידג'טים רשמיים")) tr["עוד ווידג'טים רשמיים"] = new[] { "More official widgets", "Другие официальные виджеты", "المزيد من الأدوات الرسمية", "Más widgets oficiales", "Autres widgets officiels", "Weitere offizielle Widgets", "Mais widgets oficiais", "更多官方小组件" };
         if (!tr.ContainsKey("גרסה {0}")) tr["גרסה {0}"] = new[] { "Version {0}", "Версия {0}", "الإصدار {0}", "Versión {0}", "Version {0}", "Version {0}", "Versão {0}", "版本 {0}" };
         if (!tr.ContainsKey("הסרטון ייפתח בנגן או בדפדפן")) tr["הסרטון ייפתח בנגן או בדפדפן"] = new[] { "The video opens in your player or browser", "Видео откроется в плеере или браузере", "سيُفتح الفيديو في المشغّل أو المتصفح", "El vídeo se abre en tu reproductor o navegador", "La vidéo s'ouvre dans votre lecteur ou navigateur", "Das Video öffnet sich im Player oder Browser", "O vídeo abre no seu player ou navegador", "视频将在播放器或浏览器中打开" };
         if (!tr.ContainsKey("חזרה לחנות")) tr["חזרה לחנות"] = new[] { "Back to the store", "Назад в магазин", "العودة إلى المتجر", "Volver a la tienda", "Retour à la boutique", "Zurück zum Store", "Voltar à loja", "返回商店" };
         if (!tr.ContainsKey("מאת {0}")) tr["מאת {0}"] = new[] { "By {0}", "Автор: {0}", "بواسطة {0}", "De {0}", "Par {0}", "Von {0}", "Por {0}", "作者：{0}" };
         if (!tr.ContainsKey("עודכן לאחרונה: {0}")) tr["עודכן לאחרונה: {0}"] = new[] { "Last updated: {0}", "Последнее обновление: {0}", "آخر تحديث: {0}", "Última actualización: {0}", "Dernière mise à jour : {0}", "Zuletzt aktualisiert: {0}", "Última atualização: {0}", "最后更新：{0}" };
         if (!tr.ContainsKey("פורסם: {0}")) tr["פורסם: {0}"] = new[] { "Published: {0}", "Опубликовано: {0}", "نُشر: {0}", "Publicado: {0}", "Publié : {0}", "Veröffentlicht: {0}", "Publicado: {0}", "发布于：{0}" };
-        if (!tr.ContainsKey("פרטים")) tr["פרטים"] = new[] { "Details", "Подробнее", "التفاصيل", "Detalles", "Détails", "Details", "Detalhes", "详情" };
         if (!tr.ContainsKey("צילומי מסך וסרטונים")) tr["צילומי מסך וסרטונים"] = new[] { "Screenshots and videos", "Скриншоты и видео", "لقطات شاشة وفيديوهات", "Capturas y vídeos", "Captures et vidéos", "Screenshots und Videos", "Capturas de tela e vídeos", "截图和视频" };
         if (!tr.ContainsKey("קהילה · לא נבדק על ידי המפתח")) tr["קהילה · לא נבדק על ידי המפתח"] = new[] { "Community · not checked by the developer", "Сообщество · не проверено разработчиком", "المجتمع · لم يفحصها المطوّر", "Comunidad · no revisado por el desarrollador", "Communauté · non vérifié par le développeur", "Community · nicht vom Entwickler geprüft", "Comunidade · não verificado pelo desenvolvedor", "社区 · 未经开发者检查" };
         if (!tr.ContainsKey("רשמי ומאומת")) tr["רשמי ומאומת"] = new[] { "Official and verified", "Официальный и проверенный", "رسمية وموثّقة", "Oficial y verificado", "Officiel et vérifié", "Offiziell und geprüft", "Oficial e verificado", "官方认证" };
@@ -518,7 +489,6 @@ static class WidgetLang
         if (!tr.ContainsKey("הטקסט שבפתק יימחק.")) tr["הטקסט שבפתק יימחק."] = new[] { "The text in the note will be deleted.", "Текст заметки будет удалён.", "سيتم حذف نص الملاحظة.", "Se borrará el texto de la nota.", "Le texte de la note sera supprimé.", "Der Text der Notiz wird gelöscht.", "O texto da nota será apagado.", "便笺中的文字将被删除。" };
         if (!tr.ContainsKey("הצג ווידג'טים מהקהילה")) tr["הצג ווידג'טים מהקהילה"] = new[] { "Show community widgets", "Показать виджеты сообщества", "عرض أدوات المجتمع", "Mostrar widgets de la comunidad", "Afficher les widgets de la communauté", "Community-Widgets anzeigen", "Mostrar widgets da comunidade", "显示社区小组件" };
         if (!tr.ContainsKey("כוכבים ב-GitHub")) tr["כוכבים ב-GitHub"] = new[] { "GitHub stars", "Звёзды на GitHub", "نجوم GitHub", "Estrellas en GitHub", "Étoiles GitHub", "GitHub-Sterne", "Estrelas no GitHub", "GitHub 星标" };
-        if (!tr.ContainsKey("כל הווידג'טים")) tr["כל הווידג'טים"] = new[] { "All widgets", "Все виджеты", "كل الأدوات", "Todos los widgets", "Tous les widgets", "Alle Widgets", "Todos os widgets", "全部小组件" };
         if (!tr.ContainsKey("למחוק את הפתק?")) tr["למחוק את הפתק?"] = new[] { "Delete this note?", "Удалить заметку?", "حذف هذه الملاحظة؟", "¿Eliminar esta nota?", "Supprimer cette note ?", "Diese Notiz löschen?", "Apagar esta nota?", "删除此便笺？" };
         if (!tr.ContainsKey("מאומת ונבדק")) tr["מאומת ונבדק"] = new[] { "Verified and checked", "Проверен и одобрен", "موثّق ومفحوص", "Verificado y revisado", "Vérifié et contrôlé", "Verifiziert und geprüft", "Verificado e checado", "已验证并检查" };
         if (!tr.ContainsKey("מאומתים")) tr["מאומתים"] = new[] { "Verified", "Проверенные", "موثّقة", "Verificados", "Vérifiés", "Verifiziert", "Verificados", "已验证" };
@@ -531,7 +501,6 @@ static class WidgetLang
         if (!tr.ContainsKey("נשמר לבד תוך כדי כתיבה. אפשר גם ללחוץ פעמיים על פתק בשולחן העבודה ולכתוב בו ישירות.")) tr["נשמר לבד תוך כדי כתיבה. אפשר גם ללחוץ פעמיים על פתק בשולחן העבודה ולכתוב בו ישירות."] = new[] { "Saved as you type. You can also double-click a note on the desktop and write in it directly.", "Сохраняется по мере ввода. Можно также дважды щёлкнуть заметку на рабочем столе и писать прямо в ней.", "يُحفظ أثناء الكتابة. يمكنك أيضًا النقر نقرًا مزدوجًا على ملاحظة في سطح المكتب والكتابة فيها مباشرة.", "Se guarda mientras escribes. También puedes hacer doble clic en una nota del escritorio y escribir en ella.", "Enregistré pendant la saisie. Vous pouvez aussi double-cliquer sur une note du bureau et écrire directement dedans.", "Wird beim Tippen gespeichert. Du kannst auch auf eine Notiz auf dem Desktop doppelklicken und direkt hineinschreiben.", "Salvo enquanto você digita. Você também pode clicar duas vezes numa nota na área de trabalho e escrever nela.", "输入时自动保存。也可以双击桌面上的便笺直接书写。" };
         if (!tr.ContainsKey("סדר אקראי")) tr["סדר אקראי"] = new[] { "Random order", "Случайный порядок", "ترتيب عشوائي", "Orden aleatorio", "Ordre aléatoire", "Zufällige Reihenfolge", "Ordem aleatória", "随机顺序" };
         if (!tr.ContainsKey("עוד לא הוספת ווידג'טים")) tr["עוד לא הוספת ווידג'טים"] = new[] { "No widgets added yet", "Виджеты ещё не добавлены", "لم تُضف أي أدوات بعد", "Aún no has añadido widgets", "Aucun widget ajouté", "Noch keine Widgets hinzugefügt", "Nenhum widget adicionado ainda", "还没有添加小组件" };
-        if (!tr.ContainsKey("עודכן {0}")) tr["עודכן {0}"] = new[] { "Updated {0}", "Обновлено {0}", "تم التحديث {0}", "Actualizado {0}", "Mis à jour le {0}", "Aktualisiert {0}", "Atualizado {0}", "更新于 {0}" };
         if (!tr.ContainsKey("עודכן לאחרונה")) tr["עודכן לאחרונה"] = new[] { "Recently updated", "Недавно обновлённые", "المحدّثة مؤخرًا", "Actualizados recientemente", "Mis à jour récemment", "Kürzlich aktualisiert", "Atualizados recentemente", "最近更新" };
         if (!tr.ContainsKey("ערוך פתק")) tr["ערוך פתק"] = new[] { "Edit note", "Изменить заметку", "تعديل الملاحظة", "Editar nota", "Modifier la note", "Notiz bearbeiten", "Editar nota", "编辑便笺" };
         if (!tr.ContainsKey("פתח את החנות")) tr["פתח את החנות"] = new[] { "Open the store", "Открыть магазин", "فتح المتجر", "Abrir la tienda", "Ouvrir la boutique", "Store öffnen", "Abrir a loja", "打开商店" };
@@ -568,6 +537,5 @@ static class WidgetLang
         if (!tr.ContainsKey("מופיעות בווידג'ט לפי הסדר הזה (עד {0}).")) tr["מופיעות בווידג'ט לפי הסדר הזה (עד {0})."] = new[] { "Shown in the widget in this order (up to {0}).", "Показываются в виджете в этом порядке (до {0}).", "تظهر في الأداة بهذا الترتيب (حتى {0}).", "Se muestran en el widget en este orden (hasta {0}).", "Affichées dans le widget dans cet ordre (jusqu'à {0}).", "Werden im Widget in dieser Reihenfolge gezeigt (bis zu {0}).", "Aparecem no widget nesta ordem (até {0}).", "按此顺序显示在小组件中（最多 {0} 个）。" };
         if (!tr.ContainsKey("הוסף עיר")) tr["הוסף עיר"] = new[] { "Add a city", "Добавить город", "إضافة مدينة", "Añadir ciudad", "Ajouter une ville", "Stadt hinzufügen", "Adicionar cidade", "添加城市" };
         if (!tr.ContainsKey("חפש עיר בכל שפה.")) tr["חפש עיר בכל שפה."] = new[] { "Search for a city in any language.", "Ищите город на любом языке.", "ابحث عن مدينة بأي لغة.", "Busca una ciudad en cualquier idioma.", "Cherchez une ville dans n'importe quelle langue.", "Suche eine Stadt in jeder Sprache.", "Pesquise uma cidade em qualquer idioma.", "用任何语言搜索城市。" };
-        if (!tr.ContainsKey("סל המיחזור כבר נמצא בתיקייה הזאת.")) tr["סל המיחזור כבר נמצא בתיקייה הזאת."] = new[] { "The Recycle Bin is already in this folder.", "Корзина уже в этой папке.", "سلة المحذوفات موجودة بالفعل في هذا المجلد.", "La Papelera ya está en esta carpeta.", "La Corbeille est déjà dans ce dossier.", "Der Papierkorb ist bereits in diesem Ordner.", "A Lixeira já está nesta pasta.", "回收站已在此文件夹中。" };
     }
 }

@@ -42,7 +42,7 @@ class StocksWindow : Window
     readonly StackPanel rangeBar = new StackPanel { Orientation = Orientation.Horizontal };
     readonly Canvas chart = new Canvas { ClipToBounds = true, Background = Brushes.Transparent };
     readonly Button pinBtn, watchBtn, cmpBtn;
-    readonly DispatcherTimer searchT, liveT;
+    readonly DispatcherTimer searchT;
     Color Acc = Color.FromRgb(0x0A, 0x84, 0xFF);
     readonly Dictionary<string, Series> shown = new Dictionary<string, Series>();
     int reqId, chartId;
@@ -323,7 +323,6 @@ class StocksWindow : Window
             });
         }
     }
-    bool PctMode { get { return shown.Count > 1; } }
     double x0, x1, y0, y1; long t0, t1; readonly List<UIElement> hoverEls = new List<UIElement>();
     void Draw()
     {

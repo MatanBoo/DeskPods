@@ -186,7 +186,6 @@ static class Native
     [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventDelegate cb, uint pid, uint tid, uint flags);
     [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr h);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-    [DllImport("user32.dll")] public static extern IntPtr SetParent(IntPtr child, IntPtr parent);
     [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
     [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO mi);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder sb, int n);
@@ -1015,7 +1014,6 @@ class FolderWindow : Window
     readonly List<Action> pressAnim = new List<Action>();
     readonly List<FrameworkElement> cellEls = new List<FrameworkElement>();
     public ScrollViewer AppsScroll; public SmoothScroll Scroller;
-    public IList<FrameworkElement> Cells { get { return cellEls; } }
     public static FolderWindow Visible;
     public bool IsOpen { get { return visibleNow; } }   // the folder that is open right now (typing that lands on the desktop / a folder icon is passed to it)
     public bool ForwardText(string t) { if (!visibleNow || closing || string.IsNullOrEmpty(t)) return false; bool ok = TypeSearch(t); if (!TestOffscreen) Grab(); return ok; }   // smooth wheel scrolling when a folder holds more than fits
@@ -1032,7 +1030,7 @@ class FolderWindow : Window
     public const int OpenZoomMs = 170, OpenFadeMs = 150, CloseMs = 120;
     // selftest / benchmark hooks: place the popup far off-screen (it is still composed by the GPU at full size) and never grab the mouse
     public static bool TestOffscreen;
-    public static double TCaptureMs, TBuildMs, TShowMs, TCopyMs, TSrcMs, TBlurMs;   // last Present(): screen capture + blur, content build, Show()
+    public static double TCaptureMs, TBuildMs, TShowMs, TCopyMs, TBlurMs;   // last Present(): screen capture + blur, content build, Show()
     public FolderWindow(FolderCfg cfg, bool hosted)
     {
         Cfg = cfg; this.hosted = hosted;
@@ -1407,7 +1405,6 @@ class FolderWindow : Window
     [DllImport("user32.dll", EntryPoint = "WindowFromPoint")] static extern IntPtr HwndWinFromPoint(Native.POINT p);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
-    void HoverUnderCursor() { HoverTick(true); }
     void StartHoverTrack()
     {
         if (hoverT == null) { hoverT = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(15) }; hoverT.Tick += (s, e) => HoverTick(false); }
@@ -2396,24 +2393,6 @@ class Widget : Window
         hover.CornerRadius = new CornerRadius(6); hover.Margin = new Thickness(1);
         Apply();
     }
-    // sit directly above the desktop layer, below every app (re-run after Show Desktop raises the desktop)
-    public void PlaceBehind()
-    {
-        try
-        {
-            var h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-            IntPtr dl = Native.DesktopLayer(); IntPtr after = new IntPtr(-2);   // HWND_NOTOPMOST
-            if (dl != IntPtr.Zero)
-            {
-                IntPtr prev = Native.GetWindow(dl, 3);   // GW_HWNDPREV
-                while (prev != IntPtr.Zero && prev != h && (Native.GetWindowLong(prev, -20) & 0x8) != 0) prev = Native.GetWindow(prev, 3);
-                if (prev == h) return;
-                if (prev != IntPtr.Zero) after = prev;
-            }
-            Native.SetWindowPos(h, after, 0, 0, 0, 0, 0x1 | 0x2 | 0x10);
-        }
-        catch { }
-    }
         public void Flash()
     {
         var acc = Gfx.Parse(host.Settings.accent);
@@ -2643,7 +2622,6 @@ class HostApp
         try { deb.Stop(); deb.Start(); rdeb.Stop(); rdeb.Start(); } catch { }        // folder files / Desktop changes made during the game
     }
     public void ScheduleTrim() { if (trimT != null) { trimT.Stop(); trimT.Start(); } }
-    public int PopupCount { get { return popups.Count; } }
     // the popup window of a folder, created on first use (idempotent). null when the folder has no widget (anymore)
     public FolderWindow EnsurePopup(string id) { return popups.Ensure(id); }
     FolderWindow MakePopup(string id)
@@ -3788,7 +3766,6 @@ partial class ManagerWindow : Window
 
     // ---- v0.9.5: folder appearance + smart sort in the folder view
     Border lookHost;
-    public FolderCfg CurrentFolder { get { return cur; } }
     FrameworkElement LookCard()
     {
         var card = new Border { Background = new SolidColorBrush(W(0x12)), CornerRadius = new CornerRadius(18), Padding = new Thickness(20, 14, 20, 16), Tag = "folder-look" };
@@ -3837,7 +3814,6 @@ partial class ManagerWindow : Window
     Border cpPreview; TextBox cpHex; TextBlock cpHexErr;
     Border cpHueFill, cpSatFill, cpValFill; Border cpHueKnob, cpSatKnob, cpValKnob; Grid cpHue, cpSat, cpVal;
     public string CustomPickerHex { get { return ColorMath.Hex(ColorMath.FromHsv(cpH, cpS, cpV)); } }
-    public void SetCustomHsv(double h, double sat, double v) { cpH = h; cpS = sat; cpV = v; PaintPicker(); }
     public bool ApplyCustomHex(string text)
     {
         string hx = ColorMath.ParseHex(text);
@@ -4140,22 +4116,6 @@ partial class ManagerWindow : Window
         }
         paint(); outer.Child = sp; return outer;
     }
-    FrameworkElement MiniSlider(int min, int max, int val, Action<int> cb)
-    {
-        double W0 = 200; var host = new Grid { Width = W0 + 30, Height = 30, Background = Brushes.Transparent, Cursor = Cursors.Hand, FlowDirection = FlowDirection.LeftToRight, VerticalAlignment = VerticalAlignment.Center };
-        var track = new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(W(0x30)), Margin = new Thickness(15, 0, 15, 0), VerticalAlignment = VerticalAlignment.Center };
-        var fill = new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(Accent), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(15, 0, 0, 0) };
-        var knob = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Effect = new DropShadowEffect { BlurRadius = 4, ShadowDepth = 1, Opacity = 0.4 } };
-        host.Children.Add(track); host.Children.Add(fill); host.Children.Add(knob);
-        Action<int> set = v => { double x = (v - min) / (double)(max - min) * W0; fill.Width = x; knob.Margin = new Thickness(x + 3, 0, 0, 0); };
-        set(val);
-        bool drag = false; int last = val;
-        Action<Point> move = p => { double x = Math.Max(0, Math.Min(W0, p.X - 15)); last = (int)Math.Round(min + x / W0 * (max - min)); set(last); };
-        host.MouseLeftButtonDown += (s, e) => { drag = true; host.CaptureMouse(); move(e.GetPosition(host)); };
-        host.MouseMove += (s, e) => { if (drag) move(e.GetPosition(host)); };
-        host.MouseLeftButtonUp += (s, e) => { if (!drag) return; drag = false; host.ReleaseMouseCapture(); cb(last); };
-        return host;
-    }
     FrameworkElement Swatches()
     {
         string[] cols = WelcomeWindow.Accents;
@@ -4211,35 +4171,6 @@ partial class ManagerWindow : Window
     string backupNote = ""; bool backupErr; TextBlock backupStatus;
     public Button exportBtn, importBtn;
     public TextBlock BackupStatus { get { return backupStatus; } }
-    // ---- v0.10: the Recycle Bin, which is hidden with the desktop icons: a tile on DeskPods' desktop, or a shortcut inside a folder
-    string recycleNote = "";
-    List<FrameworkElement> RecycleRows()
-    {
-        var rows = new List<FrameworkElement>();
-        var t = Toggle(st.recycleTile, v => { st.recycleTile = v; SaveSt(); var hc = HostApp.Current; if (hc != null) { hc.Settings.recycleTile = v; try { hc.Desk.ApplyRecycle(v); } catch { } } }); t.Tag = "toggle";
-        rows.Add(SRow(L.T("סל מיחזור על שולחן העבודה"), L.T("מציג את סל המיחזור כאריח על שולחן העבודה של DeskPods, עם הסמל החי (ריק או מלא). גוררים אליו קבצים כדי להעביר אותם לסל. ההגדרות של Windows לא משתנות."), t, false));
-        var wp = new WrapPanel { Orientation = Orientation.Horizontal, Tag = "recycle-add" };
-        foreach (var f in folders.Where(x => !GamesHost.IsGames(x) && !string.IsNullOrEmpty(x.dir) && Directory.Exists(x.dir)).OrderBy(x => x.name, StringComparer.CurrentCultureIgnoreCase))
-        {
-            var ff = f; var b = UI.Btn(rd, "＋ " + f.name, W(0x2E), Colors.White); b.Margin = new Thickness(0, 6, 8, 0); b.Padding = new Thickness(14, 7, 14, 7);
-            b.Click += (s0, e0) => { recycleNote = AddRecycleTo(ff) ? string.Format(L.T("סל המיחזור נוסף לתיקייה \"{0}\" ✓"), ff.name) : L.T("לא הצלחתי להוסיף את סל המיחזור"); BuildMain(); };
-            wp.Children.Add(b);
-        }
-        string d2 = L.T("מוסיף לתיקייה קיצור דרך אמיתי לסל המיחזור. אפשר להסיר אותו כמו כל פריט אחר.") + (recycleNote.Length > 0 ? "\n" + recycleNote : "");
-        rows.Add(SRow(L.T("הוסף את סל המיחזור לתיקייה"), d2, wp, true));
-        return rows;
-    }
-    public bool AddRecycleTo(FolderCfg f)
-    {
-        try
-        {
-            if (!RecycleBin.AddToFolder(f)) return false;
-            var hc = HostApp.Current; if (hc != null) hc.ReloadNow();
-            RefreshFromStore(false);
-            return true;
-        }
-        catch (Exception ex) { Crash.Log("AddRecycleTo", ex); return false; }
-    }
     FrameworkElement BackupRow()
     {
         var col = new StackPanel();

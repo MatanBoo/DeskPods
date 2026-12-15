@@ -356,7 +356,7 @@ class TimerState
 class TimerWidget : DeskCard
 {
     readonly DispatcherTimer t; TimerState st; string cfgKey = "";
-    TextBlock big, phase; Border ringHost; System.Windows.Shapes.Path arc; Border playBtn;
+    TextBlock big, phase; System.Windows.Shapes.Path arc; Border playBtn;
     public TimerWidget(WCfg c) : base("timer", c)
     {
         t = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(250) };

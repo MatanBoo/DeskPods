@@ -11,7 +11,6 @@ using System.Web.Script.Serialization;
 static class LockedSelfTest
 {
     static string Hex(byte[] b) { return VaultCrypto.Hex(b); }
-    static byte[] FromHex(string h) { var b = new byte[h.Length / 2]; for (int i = 0; i < b.Length; i++) b[i] = Convert.ToByte(h.Substring(i * 2, 2), 16); return b; }
     static bool Throws(Action a) { try { a(); return false; } catch (Exception) { return true; } }
     static string Blob(string id, AppCfg a) { var e = LockedVault.EntryOf(id, a); return e == null ? null : LockedVault.BlobPath(id, e.id); }
     static void Flip(string path, long at) { var b = File.ReadAllBytes(path); b[(int)Math.Min(at, b.Length - 1)] ^= 0x5A; File.WriteAllBytes(path, b); }

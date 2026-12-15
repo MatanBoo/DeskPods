@@ -420,7 +420,7 @@ static class SelfTest
                     var lyr = (UIElement)typeof(FolderWindow).GetField("layers", bf2).GetValue(hw); lyr.Opacity = 1;
                     hw.Show(); hw.UpdateLayout();
                     var cells = (System.Collections.Generic.List<FrameworkElement>)typeof(FolderWindow).GetField("cellEls", bf2).GetValue(hw);
-                    int hitOk = 0, animOk = 0; string miss = "";
+                    int hitOk = 0; string miss = "";
                     for (int ci = 0; ci < cells.Count; ci++)
                     {
                         var cell = cells[ci];
@@ -950,13 +950,12 @@ static class SelfTest
                 var srMw = new ManagerWindow(true); srMw.ShowActivated = false; srMw.Left = -20000; srMw.Top = 0;
                 chk("settings layout: ManagerWindow has a sensible minimum size (MinWidth " + srMw.MinWidth + " >= 960, MinHeight " + srMw.MinHeight + " >= 620) and a default width >= 1040", srMw.MinWidth >= 960 && srMw.MinHeight >= 620 && srMw.Width >= 1040);
                 srMw.Width = srMw.MinWidth; srMw.Height = srMw.MinHeight; srMw.Show(); srMw.UpdateLayout(); Pump(80);
-                Func<DependencyObject, List<FrameworkElement>> rowsOf = null; var srRows = new List<FrameworkElement>();
+                var srRows = new List<FrameworkElement>();
                 Action<DependencyObject> walk = null;
                 walk = d => { if (d == null) return; var fe = d as FrameworkElement; if (fe != null && fe.Tag is string && ((string)fe.Tag).StartsWith("srow:")) srRows.Add(fe); int n = VisualTreeHelper.GetChildrenCount(d); for (int i = 0; i < n; i++) walk(VisualTreeHelper.GetChild(d, i)); };
                 walk(srMw.Content as DependencyObject);
                 int side = srRows.Count(x => (string)x.Tag == "srow:side"), stacked = srRows.Count(x => (string)x.Tag == "srow:stacked");
                 chk("settings layout: rows found in Settings at minimum size (side-by-side switches " + side + ", stacked wide controls " + stacked + ")", side >= 5 && stacked >= 5);
-                Func<DependencyObject, List<TextBlock>> texts = null; 
                 double minText = 9999; int crushed = 0, tall = 0; double maxH = 0;
                 foreach (var r in srRows)
                 {
@@ -1215,7 +1214,7 @@ static class SelfTest
                     bw.Show(); bw.UpdateLayout(); Pump(30); scanFx(bw);
                     chk("folder popup: no live BlurEffect in the visual tree (backdrop blur is pre-rendered once on the CPU), found " + liveBlur, liveBlur == 0);
                     try { bw.Hide(); } catch { }
-                    var withPre = new List<double>(); var noPre = new List<double>(); int hitsBefore = FolderWindow.PrefetchHits; double bestFirst = 1e9; int framesBest = 0; double gapBest = 1e9; double closeFramesBest = 0;
+                    var withPre = new List<double>(); var noPre = new List<double>(); int hitsBefore = FolderWindow.PrefetchHits; int framesBest = 0; double gapBest = 1e9; double closeFramesBest = 0;
                     for (int round = 0; round < 4; round++)
                     {
                         foreach (bool pre in new[] { false, true })

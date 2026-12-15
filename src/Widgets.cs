@@ -383,7 +383,6 @@ abstract class DeskCard : Window
     }
 
     // ---- look
-    public bool LightText { get { return C.style != "light"; } }
     protected Brush Fg(double a)
     {
         var c = C.style == "light" && string.IsNullOrEmpty(C.color) ? Color.FromRgb(0x1A, 0x1A, 0x22) : Colors.White;

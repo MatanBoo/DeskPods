@@ -1,6 +1,6 @@
 # Code signing policy
 
-DeskPods is free, open-source software (GPL-3.0) that adds modern frosted glass folders for Windows 11. This page describes how the Windows release binaries of DeskPods are built and signed.
+DeskPods is free, open-source software (GPL-3.0) that adds modern frosted glass folders for Windows 11. Your desktop, finally clean. This page describes how the Windows release binaries of DeskPods are built and signed.
 
 Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 

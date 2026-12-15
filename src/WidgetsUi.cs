@@ -13,7 +13,7 @@ partial class ManagerWindow
     public static string StartWidget;
     string widgetPage = StartWidget; bool foldersOpen = true, widgetsOpen = true;
     WidgetsCfg wcfg;
-    string weatherNote = ""; List<GeoHit> geoHits;
+    string weatherNote = "";
 
     public void OpenWidget(string kind)
     {
@@ -21,7 +21,6 @@ partial class ManagerWindow
         if (kind == "store" && !(OnWidgetPage && (widgetPage ?? "").StartsWith("store"))) { try { wcfg = WidgetStore.Update(c => { c.storeFilter = "official"; c.storeSort = "stars"; }); } catch { } }   // entering the store: official only, by GitHub stars
         widgetPage = kind; showSettings = false; showAll = false; cur = null; BuildSide(); BuildMain();
     }
-    bool WidgetSel(string k) { return widgetPage == k && cur == null && !showAll && !showSettings; }
     bool OnWidgetPage { get { return widgetPage != null && cur == null && !showAll && !showSettings; } }
 
     // "My folders" title with a fold arrow
@@ -53,28 +52,6 @@ partial class ManagerWindow
         sideList.Children.Add(h);
         if (!widgetsOpen) return;
         AddWidgetNav();   // v0.13.1 "My widgets" + "Widget store" pages in the main window
-    }
-    FrameworkElement WidgetSideRow(string kind)
-    {
-        var w = wcfg.Get(kind); bool sel = WidgetSel(kind);
-        var row = new Border { CornerRadius = new CornerRadius(16), Padding = new Thickness(10), Margin = new Thickness(0, 0, 0, 6), Cursor = Cursors.Hand, Tag = "widget-row:" + kind,
-            Background = sel ? new SolidColorBrush(W(0x2A)) : Brushes.Transparent };
-        var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var ic = new Border { Width = 52, Height = 52, CornerRadius = new CornerRadius(14),
-            Background = w.on ? new LinearGradientBrush(Color.FromArgb(0xCC, Accent.R, Accent.G, Accent.B), Color.FromArgb(0x77, Accent.R, Accent.G, Accent.B), 90) : (Brush)new SolidColorBrush(W(0x1E)),
-            Child = new TextBlock { Text = WidgetStore.GlyphOf(kind), FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 22, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
-        g.Children.Add(ic);
-        var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-        sp.Children.Add(UI.Lbl(WidgetStore.NameOf(kind), 15.5, true, 1));
-        string st = w.on ? L.T("מוצג על שולחן העבודה") : L.T("כבוי");
-        if (kind == "stocks" && wcfg.pins.Count > 0) st += " · " + string.Format(L.T("{0} מוצמדות"), wcfg.pins.Count);
-        sp.Children.Add(UI.Lbl(st, 12.5, false, 0.55));
-        Grid.SetColumn(sp, 1); g.Children.Add(sp);
-        row.Child = g;
-        row.MouseEnter += (s, e) => { if (!WidgetSel(kind)) row.Background = new SolidColorBrush(W(0x16)); };
-        row.MouseLeave += (s, e) => { row.Background = WidgetSel(kind) ? new SolidColorBrush(W(0x2A)) : Brushes.Transparent; };
-        row.MouseLeftButtonUp += (s, e) => { if (WidgetSel(kind)) return; OpenWidget(kind); };
-        return row;
     }
 
     void Wupd(string kind, Action<WCfg> change, bool rebuildMain)

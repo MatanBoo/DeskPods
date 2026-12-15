@@ -45,7 +45,6 @@ class DeskWidget : Window
     readonly ScaleTransform sc = new ScaleTransform(1, 1); readonly TranslateTransform lift = new TranslateTransform(); readonly TranslateTransform slide = new TranslateTransform();
     public double CurL, CurT; public bool HasPos;
     bool down, dragging, glowOn; Native.POINT sp; IDropTargetCom dt; bool dtEntered; int dtEff;
-    double dpi = 1;
 
     public DeskWidget(DeskHost dh, DeskItem it)
     {
@@ -262,7 +261,6 @@ class DesktopSurface : Window
         catch { }
     }
     public static bool Catching { get { try { var s = Current; if (s == null) return false; var h = new WindowInteropHelper(s).Handle; return h != IntPtr.Zero && (Native.GetWindowLong(h, -20) & 0x20) == 0; } catch { return false; } } }
-    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
     public DesktopSurface(DeskHost dh)
     {
         PreviewTextInput += (s, e) => { var fw = FolderWindow.Visible; if (fw != null && fw.ForwardText(e.Text)) e.Handled = true; };
@@ -288,7 +286,6 @@ class DesktopSurface : Window
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
     // exact fit to the whole virtual screen (all monitors) in physical pixels; re-run on every display change
     bool fitting; public bool parked = true;
-    public bool Parked { get { return parked; } }
     public bool Fits()
     {
         if (parked) return true;
@@ -418,14 +415,6 @@ class SnapPreview : Window
         Width = 100; Height = 100; Left = -20000; Top = 0;
         Content = new Border { CornerRadius = new CornerRadius(12), Margin = new Thickness(3), BorderThickness = new Thickness(2), BorderBrush = new SolidColorBrush(Color.FromArgb(0xB0, acc.R, acc.G, acc.B)), Background = new SolidColorBrush(Color.FromArgb(0x26, acc.R, acc.G, acc.B)) };
         SourceInitialized += (s, e) => { var h = new WindowInteropHelper(this).Handle; Native.SetWindowLong(h, -20, Native.GetWindowLong(h, -20) | 0x20 | 0x80 | 0x08000000); };
-    }
-    public void SetRect(double l, double t, double w, double h) { Width = w; Height = h; Left = l; Top = t; }
-    // drag path: move only (the size never changes during a drag), straight through SetWindowPos so the frame is where the folder is on this very frame
-    public void MoveFast(double l, double t)
-    {
-        var h = new WindowInteropHelper(this).Handle; if (h == IntPtr.Zero) { Left = l; Top = t; return; }
-        double s = Glass.Dpi();
-        Native.SetWindowPos(h, IntPtr.Zero, (int)Math.Round(l * s), (int)Math.Round(t * s), 0, 0, 0x1 | 0x4 | 0x10 | 0x200);
     }
 }
 
@@ -860,20 +849,6 @@ class DeskHost
         foreach (var d in items.Values) occ.Add(new Rect(d.CurL, d.CurT, m.CellW, m.CellH));
         return g.Pick(want, occ);
     }
-    // drag end for a folder widget: snap to a free grid cell
-    public void SnapFolder(Widget w)
-    {
-        try
-        {
-            ReadLv(); var g = Grid(); var m = Metrics.M; var occ = Occupied();
-            foreach (var o in Host.Widgets) if (o != w) occ.Add(new Rect(o.curL, o.curT, m.CellW, m.CellH));
-            foreach (var d in items.Values) occ.Add(new Rect(d.CurL, d.CurT, m.CellW, m.CellH));
-            Point p = g.Pick(new Rect(w.curL, w.curT, m.CellW, m.CellH), occ);
-            w.SmoothTo(p.X, p.Y);
-            w.Cfg.hasPos = true; w.Cfg.px = p.X; w.Cfg.py = p.Y; try { Store.SaveJson(w.Cfg); } catch { }
-        }
-        catch { }
-    }
     public void ApplyMetrics(bool force)
     {
         bool ch = Metrics.Refresh(Host.Settings);
@@ -883,11 +858,6 @@ class DeskHost
         foreach (var d in items.Values) d.ApplyMetrics();
         if (surface != null) surface.Fit(); Reflow(!Active);
         PlaceAll();
-    }
-    public void ApplyRecycle(bool on)
-    {
-        if (DeskItems.ForceRecycle == on) return; DeskItems.ForceRecycle = on;
-        if (Active) { try { Sync(); Reflow(false); PlaceAll(); } catch { } }
     }
     void ApplySettings()
     {
@@ -1051,7 +1021,6 @@ class DeskHost
         DeskMouse.SelActive = sel.Count > 0;
     }
     public void ClearSel() { if (sel.Count == 0) return; sel.Clear(); ApplySel(); }
-    public int SelCount { get { return sel.Count; } }
     List<DeskWidget> SelectedWidgets()
     {
         return sel.Keys.Where(k => items.ContainsKey(k)).Select(k => items[k]).OrderBy(x => x.CurL).ThenBy(x => x.CurT).ToList();

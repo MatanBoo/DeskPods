@@ -143,5 +143,4 @@ static class DeskMouse
         var sb = new StringBuilder(32); GetClassName(root, sb, 32); string c = sb.ToString();
         return c == "Progman" || c == "WorkerW";
     }
-    public static bool IsDesktopAt(int x, int y) { return IsDesktop(new PT { x = x, y = y }); }
 }

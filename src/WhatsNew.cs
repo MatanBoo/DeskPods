@@ -27,7 +27,7 @@ static class UpdateNotice
         "מה חדש ב-v{0}",
         "פתח ב-GitHub",
         "סגור",
-        "DeskPods הופך את שולחן העבודה של Windows 11 לתיקיות זכוכית מודרניות. כל תיקייה היא תיקייה אמיתית עם הקבצים שלך, ואפשר לגרור סמלים פנימה, החוצה או מתיקייה לתיקייה.",
+        "שולחן העבודה שלך, סוף סוף נקי. כל תיקייה היא תיקייה אמיתית עם הקבצים שלך, ואפשר לגרור סמלים פנימה, החוצה או מתיקייה לתיקייה.",
         "צבע הדגשה",
         "הצבע של הכפתורים, הבחירה וההדגשות.",
         "הודעת \"העדכון עבר בהצלחה\" בצבע ההדגשה שלך, עם חלון \"מה חדש\" וכפתור מעבר ל-GitHub.",
@@ -72,13 +72,6 @@ static class UpdateNotice
         Store.PendingNotice = pending;
         if (existed && s != null && (s.lastSeenVersion != Updater.Current || (s.pendingUpdateNotice ?? "") != pending)) { try { Store.SaveSettings(Store.LoadSettings()); } catch { } }
         return show;
-    }
-    public static void ScheduleBanner(Dispatcher d, double delaySec)
-    {
-        if (Glass.Offscreen) return;
-        var t = new DispatcherTimer(DispatcherPriority.Background, d) { Interval = TimeSpan.FromSeconds(delaySec) };
-        t.Tick += (s, e) => { t.Stop(); try { new UpdateBanner(Updater.Current).Present(); } catch (Exception ex) { Crash.Log("UpdateBanner", ex); } };
-        t.Start();
     }
     public static void OpenUrl(string url)
     {

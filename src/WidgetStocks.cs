@@ -17,7 +17,6 @@ class Quote
     public double[] Spark = new double[0];
     public string State = "live";                       // live | delayed | closed | stale
     public int DelayMin;
-    public bool IsCrypto { get { return Type == "CRYPTOCURRENCY"; } }
 }
 class SearchHit { public string Sym, Name, Type, Exch; }
 class Series { public string Sym, Range; public long[] T = new long[0]; public double[] V = new double[0]; public Quote Q; public DateTime Got; }
@@ -232,7 +231,6 @@ static class Market
         { "קרן סל", "ETF" }, { "קרנות סל", "ETF" }, { "מחקה", "" }, { "מדד", "" }, { "קרן", "" }
     };
     static readonly string[] Issuers = { "Yelin Lapidot", "Harel", "Kesem", "Tachlit", "Migdal", "IBI", "Psagot", "More", "Analyst", "Meitav", "Altshuler", "Ayalon", "Sigma" };
-    public static bool HasHebrew(string s) { return s != null && s.Any(ch => ch >= '\u0590' && ch <= '\u05FF'); }
     public static string Translate(string text)
     {
         string q = " " + (text ?? "").Trim() + " ";

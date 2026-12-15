@@ -176,29 +176,6 @@ partial class ManagerWindow
         else { string err; if (!CommunityStore.Install(it.Entry, out err)) communityErr = L.T("לא ניתן להוסיף את הווידג'ט") + ": " + err; }
         wcfg = WidgetStore.Load(); BuildSide(); BuildMain();
     }
-    FrameworkElement StoreTile(StoreItem it, double width)
-    {
-        var b = new Border { Width = width, CornerRadius = new CornerRadius(18), Background = new SolidColorBrush(W(0x14)), Padding = new Thickness(14), Margin = new Thickness(0, 0, 12, 12), Cursor = Cursors.Hand, Tag = "store-item:" + it.Key };
-        var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        g.Children.Add(ItemLogo(it, 56));
-        var sp = new StackPanel { Margin = new Thickness(12, 0, 0, 0) };
-        var nr = new StackPanel { Orientation = Orientation.Horizontal }; var nm = UI.Lbl(it.Name, 15, true, 1); nm.TextTrimming = TextTrimming.CharacterEllipsis; nm.MaxWidth = 150; nm.VerticalAlignment = VerticalAlignment.Center;   // (old medium tile, unused)
-        nr.Children.Add(nm); nr.Children.Add(BadgeIcons(it.Recommended, it.ByDeveloper, it.Verified, 14)); sp.Children.Add(nr);
-        sp.Children.Add(UI.Lbl(it.Author, 11.5, false, 0.5));
-        sp.Children.Add(Badges(it));
-        var d = UI.Lbl(it.Desc, 12, false, 0.65); d.TextWrapping = TextWrapping.Wrap; d.TextTrimming = TextTrimming.CharacterEllipsis; d.MaxHeight = 34; d.Margin = new Thickness(0, 6, 0, 0); sp.Children.Add(d);
-        int st = it.Repo == "" ? -1 : StarCache.Get(it.Repo);
-        var facts = new List<string>(); if (st >= 0) facts.Add("\u2605 " + st); if (it.Updated != DateTime.MinValue) facts.Add(string.Format(L.T("עודכן {0}"), it.Updated.ToString("d", System.Globalization.CultureInfo.CurrentCulture)));
-        if (facts.Count > 0) { var fl = UI.Lbl(string.Join(" · ", facts), 11.5, false, 0.5); fl.Margin = new Thickness(0, 4, 0, 0); sp.Children.Add(fl); }
-        var bt = new WrapPanel();
-        if (it.Official || it.Entry == null || it.Entry.Pkg != null) bt.Children.Add(SmallBtn(it.Added ? L.T("הסר") : L.T("הוסף"), !it.Added, () => AddRemove(it)));
-        else bt.Children.Add(UI.Lbl(L.T("החבילה לא תקינה ולא ניתן להוסיף אותה."), 11, false, 0.5));
-        sp.Children.Add(bt);
-        Grid.SetColumn(sp, 1); g.Children.Add(sp); b.Child = g;
-        b.MouseEnter += (s, e) => b.Background = new SolidColorBrush(W(0x1C)); b.MouseLeave += (s, e) => b.Background = new SolidColorBrush(W(0x14));
-        b.MouseLeftButtonUp += (s, e) => { if (e.OriginalSource is DependencyObject && FindParentButton((DependencyObject)e.OriginalSource)) return; OpenWidget("store:" + it.Key); };
-        return b;
-    }
     static bool FindParentButton(DependencyObject d) { while (d != null) { if (d is ButtonBase) return true; d = VisualTreeHelper.GetParent(d); } return false; }
     FrameworkElement Chip(string label, bool on, Action click, string tag)
     {
