@@ -38,7 +38,7 @@ static class UpdateNotice
     // v0.9.5-beta highlights (Welcome button in Settings, live refresh) + the faster startup from v0.9.4 + the always-true "featherweight" line
     // v0.9.5: type-to-search, smart sort, folder color + symbol, settings backup, smooth mixed-refresh-rate animations
     // v0.10.0: Games folder, Game Mode, All folders view, smoothness, safe folder delete, Recycle Bin
-    public static readonly string[] Highlights = Release0140.LangKeys;   // v0.14.0
+    public static readonly string[] Highlights = Release0141.LangKeys;   // v0.14.1
 
     // pure decision (self-tested):
     //  * same lastSeenVersion as this build            -> no notice
@@ -322,5 +322,19 @@ static class Release0140
         "חזרה לגרסה קודמת: בהגדרות > עדכונים בוחרים כל גרסה שפורסמה, והיא מותקנת אוטומטית.",
         "ווידג'טים חדשים מסומנים \"נוצר על ידי היוצר\" עד שייבדקו לעומק.",
         "רשימת \"מה חדש\" באפליקציה מציגה עכשיו את השינויים של הגרסה הנוכחית.",
+    };
+}
+
+// ---------------------------------------------------------------- v0.14.1-beta: built-in "What's new" lines (all 9 languages, self-tested)
+static class Release0141
+{
+    // the version these lines describe: the self-test fails if the app version moves on without new lines
+    public const string Version = "0.14.1-beta";
+    public static readonly string[] LangKeys = {
+        "חנות ווידג'טים חדשה בתוך האפליקציה, ומשם גם מורידים ווידג'טים של הקהילה.",
+        "בהתקנה חדשה שמונה ווידג'טים מובנים כבר מותקנים: מניות, מוזיקה, שעון, מזג אוויר, ביצועים, טיימר, לוח שנה והאזנה. רק השעון ולוח השנה מופיעים על המסך.",
+        "אפשר להוסיף או למחוק כל ווידג'ט בכל רגע, ומחיקה שואלת קודם.",
+        "הסימונים \"מאומת\" ו\"מומלץ\" מופיעים רק על ווידג'טים שנבדקו באמת, כולל בדיקת אבטחה.",
+        "חברים מחוברים ב-Steam עובדים עכשיו בלי מפתח API ובלי התחברות.",
     };
 }
