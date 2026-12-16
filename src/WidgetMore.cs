@@ -156,7 +156,6 @@ static class GpuInfo
         if (System.Threading.Interlocked.Exchange(ref busy, 1) == 1) return;
         try
         {
-            bool stop; lock (typeof(GpuInfo)) stop = users == 0; if (stop) { DropCounters(); return; }
             if (SmiPath() != "")
             {
                 var psi = new System.Diagnostics.ProcessStartInfo(SmiPath(), "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu --format=csv,noheader,nounits")
