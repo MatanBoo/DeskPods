@@ -11,6 +11,7 @@ using System.Windows.Media.Imaging;
 partial class ManagerWindow
 {
     int storeSeed = Environment.TickCount; bool starsBusy;
+    public static Func<string, string, bool> TestConfirmDelete;   // selftest: (title, message) -> user confirmed. Null shows the real dialog.
     bool CommunityVisible { get { return Pkg.CommunityAllowed && (communityOpen || (wcfg != null && wcfg.communityWarnSkip)); } }
     bool OnMinePage { get { return OnWidgetPage && (widgetPage == "mine" || WidgetStore.Kinds.Contains(widgetPage) || (widgetPage ?? "").StartsWith("cw:")); } }
     bool OnStorePage { get { return OnWidgetPage && (widgetPage == "store" || (widgetPage ?? "").StartsWith("store:")); } }
@@ -115,7 +116,7 @@ partial class ManagerWindow
         var sub = new List<string> { it.Author }; int st = it.Repo == "" ? -1 : StarCache.Get(it.Repo); if (st >= 0) sub.Add("\u2605 " + st); if (!it.Official) sub.Add(L.T("קהילה"));
         body.Children.Add(UI.Lbl(string.Join(" · ", sub), 11.5, false, 0.5));
         var d = UI.Lbl(it.Desc, 12, false, 0.65); d.TextWrapping = TextWrapping.Wrap; d.TextTrimming = TextTrimming.CharacterEllipsis; d.Height = 34; d.Margin = new Thickness(0, 6, 0, 8); body.Children.Add(d);
-        if (it.Official || it.Entry == null || it.Entry.Pkg != null) { var ab = SmallBtn(it.Added ? L.T("הסר") : L.T("הוסף"), !it.Added, () => AddRemove(it)); ab.HorizontalAlignment = HorizontalAlignment.Left; body.Children.Add(ab); }
+        if (it.Official || it.Entry == null || it.Entry.Pkg != null) { var ab = SmallBtn(StoreQuery.ActionText(it.Official, it.Added), !it.Added, () => AddRemove(it)); ab.Tag = it.Added ? "store-remove:" + it.Key : it.Official ? "store-add:" + it.Key : "store-download:" + it.Key; ab.HorizontalAlignment = HorizontalAlignment.Left; body.Children.Add(ab); }
         sp.Children.Add(body); b.Child = sp;
         b.MouseEnter += (s, e) => b.Background = new SolidColorBrush(W(0x1C)); b.MouseLeave += (s, e) => b.Background = new SolidColorBrush(W(0x14));
         b.MouseLeftButtonUp += (s, e) => { if (e.OriginalSource is DependencyObject && FindParentButton((DependencyObject)e.OriginalSource)) return; OpenWidget("store:" + it.Key); };
@@ -133,7 +134,7 @@ partial class ManagerWindow
         sp.Children.Add(NameRow(nm, bdg));
         var d = UI.Lbl(it.Desc, 12, false, 0.6); d.TextTrimming = TextTrimming.CharacterEllipsis; d.TextWrapping = TextWrapping.NoWrap; sp.Children.Add(d);
         Grid.SetColumn(sp, 1); g.Children.Add(sp);
-        if (it.Official || it.Entry == null || it.Entry.Pkg != null) { var ab = SmallBtn(it.Added ? L.T("הסר") : L.T("הוסף"), !it.Added, () => AddRemove(it)); ab.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(ab, 2); g.Children.Add(ab); }
+        if (it.Official || it.Entry == null || it.Entry.Pkg != null) { var ab = SmallBtn(StoreQuery.ActionText(it.Official, it.Added), !it.Added, () => AddRemove(it)); ab.Tag = it.Added ? "store-remove:" + it.Key : it.Official ? "store-add:" + it.Key : "store-download:" + it.Key; ab.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(ab, 2); g.Children.Add(ab); }
         b.Child = g;
         b.MouseEnter += (s, e) => b.Background = new SolidColorBrush(W(0x1C)); b.MouseLeave += (s, e) => b.Background = new SolidColorBrush(W(0x14));
         b.MouseLeftButtonUp += (s, e) => { if (e.OriginalSource is DependencyObject && FindParentButton((DependencyObject)e.OriginalSource)) return; OpenWidget("store:" + it.Key); };
@@ -172,9 +173,25 @@ partial class ManagerWindow
     }
     void AddRemove(StoreItem it)
     {
-        if (it.Official) { Wupd(it.Key, x => { bool add = !x.added; x.added = add; x.on = add; }, false); }
-        else if (it.Added) CommunityStore.Remove(it.Key.Substring(3));
+        if (it.Added) { DeleteWidget(it.Key); return; }
+        if (it.Official) Wupd(it.Key, x => { x.added = true; x.on = true; }, false);
         else { string err; if (!CommunityStore.Install(it.Entry, out err)) communityErr = L.T("לא ניתן להוסיף את הווידג'ט") + ": " + err; }
+        wcfg = WidgetStore.Load(); BuildSide(); BuildMain();
+    }
+    // full delete, after a confirmation: a community widget loses its files, settings and cached images; a built-in one leaves My widgets and its settings reset
+    public void DeleteWidget(string key)
+    {
+        if (string.IsNullOrEmpty(key)) return;
+        bool community = key.StartsWith("cw:");
+        string name = WidgetStore.NameOf(key); if (string.IsNullOrEmpty(name)) name = key;
+        string title = L.T("מחיקת ווידג'ט");
+        string msg = string.Format(community
+            ? L.T("למחוק את \"{0}\"? הוא יימחק מהמחשב, כולל הקבצים שהורדו וההגדרות שלו. אפשר להוריד אותו שוב מהחנות.")
+            : L.T("למחוק את \"{0}\"? הוא יוסר מהווידג'טים שלך וההגדרות שלו יתאפסו. אפשר להוסיף אותו שוב מהחנות."), name);
+        bool yes = TestConfirmDelete != null ? TestConfirmDelete(title, msg) : Dlg.Confirm(this, title, msg, L.T("מחק"), L.T("ביטול"), true);
+        if (!yes) return;
+        if (community) CommunityStore.Remove(key.Substring(3)); else WidgetStore.DeleteBuiltin(key);
+        if (widgetPage == key) widgetPage = "mine";
         wcfg = WidgetStore.Load(); BuildSide(); BuildMain();
     }
     static bool FindParentButton(DependencyObject d) { while (d != null) { if (d is ButtonBase) return true; d = VisualTreeHelper.GetParent(d); } return false; }
@@ -328,7 +345,7 @@ partial class ManagerWindow
             var stl = UI.Lbl(st, 12, false, 0.55); stl.TextWrapping = TextWrapping.NoWrap; stl.TextTrimming = TextTrimming.CharacterEllipsis; sp.Children.Add(stl);
             var bt = new WrapPanel { Tag = "mine-buttons", VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(12, 10, 0, 0) }; bt.Children.Add(SmallBtn(L.T("הגדרות"), false, () => OpenWidget(kk)));
             if (k == "note") { var nb = SmallBtn("\uFF0B", true, () => { wcfg = WidgetStore.Update(c => { c.note.added = true; NoteWidget.Add(c, c.note, false, 0, 0); }); BuildSide(); BuildMain(); }); nb.Tag = "mine-new-note"; nb.ToolTip = L.T("פתק חדש"); /* v0.13.3 a compact + keeps the buttons on one line in every language */ bt.Children.Add(nb); }
-            bt.Children.Add(SmallBtn(L.T("הסר"), false, () => { if (kk.StartsWith("cw:")) CommunityStore.Remove(kk.Substring(3)); else wcfg = WidgetStore.Update(c => { var x = c.Get(kk); x.added = false; x.on = false; }); wcfg = WidgetStore.Load(); BuildSide(); BuildMain(); }));
+            bt.Children.Add(SmallBtn(L.T("הסר"), false, () => DeleteWidget(kk)));
             foreach (FrameworkElement x in bt.Children) x.Margin = new Thickness(0, 0, 6, 0);
             Grid.SetRow(bt, 2); Grid.SetColumn(bt, 1); Grid.SetColumnSpan(bt, 2); g.Children.Add(bt);
             Grid.SetColumn(sp, 1); g.Children.Add(sp);

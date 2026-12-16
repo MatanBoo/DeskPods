@@ -66,7 +66,7 @@ partial class ManagerWindow
     {
         var p = CommunityStore.Load(id);
         string net = p == null ? "" : p.Network.Count == 0 ? L.T("לא מתחבר לאינטרנט") : L.T("מתחבר אל: ") + string.Join(", ", p.Network);
-        var rm = new WrapPanel(); rm.Children.Add(SmallBtn(L.T("הסר מהמחשב"), false, () => { CommunityStore.Remove(id); widgetPage = "store"; wcfg = WidgetStore.Load(); BuildSide(); BuildMain(); }));
+        var rm = new WrapPanel(); rm.Children.Add(SmallBtn(L.T("הסר מהמחשב"), false, () => DeleteWidget("cw:" + id)));
         return Card(SRow(L.T("ווידג'ט מהקהילה"), L.T("לא רשמי ולא נבדק על ידי המפתח. לא מריץ קוד ולא ניגש לקבצים או למחשב.") + (p == null ? "" : "\n" + string.Format(L.T("מאת {0} · גרסה {1}"), p.Author, p.Version) + "\n" + net), new Border(), false),
             SRow(L.T("הסר"), L.T("מוחק את הווידג'ט מהמחשב."), rm, true));
     }
@@ -148,14 +148,14 @@ partial class ManagerWindow
         if (d.Official)
         {
             var w = wcfg.Get(key);
-            bt.Children.Add(SmallBtn(w.added ? L.T("הסר") : L.T("הוסף"), !w.added, () => Wupd(key, x => { bool add = !x.added; x.added = add; x.on = add; }, true)));
+            bt.Children.Add(SmallBtn(StoreQuery.ActionText(true, w.added), !w.added, () => { if (w.added) DeleteWidget(key); else Wupd(key, x => { x.added = true; x.on = true; }, true); }));
             if (w.added) bt.Children.Add(SmallBtn(L.T("הגדרות"), false, () => OpenWidget(key)));
         }
         else
         {
             string id = key.Substring(3); bool inst = CommunityStore.Installed(id) && wcfg.community.Any(x => x.id == id);
-            if (inst) { bt.Children.Add(SmallBtn(L.T("הסר"), false, () => { CommunityStore.Remove(id); wcfg = WidgetStore.Load(); BuildSide(); BuildMain(); })); bt.Children.Add(SmallBtn(L.T("הגדרות"), false, () => OpenWidget(key))); }
-            else if (d.Entry != null) bt.Children.Add(SmallBtn(L.T("הוסף"), true, () => { string err; if (!CommunityStore.Install(d.Entry, out err)) communityErr = L.T("לא ניתן להוסיף את הווידג'ט") + ": " + err; wcfg = WidgetStore.Load(); BuildSide(); BuildMain(); }));
+            if (inst) { bt.Children.Add(SmallBtn(L.T("הסר"), false, () => DeleteWidget(key))); bt.Children.Add(SmallBtn(L.T("הגדרות"), false, () => OpenWidget(key))); }
+            else if (d.Entry != null) bt.Children.Add(SmallBtn(L.T("הורד"), true, () => { string err; if (!CommunityStore.Install(d.Entry, out err)) communityErr = L.T("לא ניתן להוסיף את הווידג'ט") + ": " + err; wcfg = WidgetStore.Load(); BuildSide(); BuildMain(); }));
         }
         root.Children.Add(bt);
         // description + facts

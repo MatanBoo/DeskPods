@@ -463,6 +463,7 @@ static class CommunityStore
     public static string[] Source(string id) { try { var f = FileOf(id); var s = f == null ? null : System.IO.Path.ChangeExtension(f, ".src"); return s != null && File.Exists(s) ? File.ReadAllLines(s) : new[] { "", "" }; } catch { return new[] { "", "" }; } }
     public static void Remove(string id)
     {
+        try { var p = Load(id); var src = Source(id); if (p != null) StoreMedia.ForgetPackage(src.Length > 0 ? src[0] : "", p); } catch { }   // cached logo / screenshots of this widget
         WidgetStore.Update(c => c.community.RemoveAll(x => x.id == id));
         var f = FileOf(id); try { if (f != null && File.Exists(f)) File.Delete(f); if (f != null && File.Exists(System.IO.Path.ChangeExtension(f, ".src"))) File.Delete(System.IO.Path.ChangeExtension(f, ".src")); } catch { }
     }
@@ -677,6 +678,23 @@ static class StoreMedia
             File.WriteAllBytes(f, b); Prune(); return f;
         }
         catch { return null; }
+    }
+    public static void Forget(string loc)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(loc) || IsVideo(loc)) return;
+            string f = System.IO.Path.Combine(Dir, Key(loc) + ".img"); if (File.Exists(f)) File.Delete(f);
+        }
+        catch { }
+    }
+    // drops the cached logo, screenshots and creator avatar of one community widget (videos are not cached)
+    public static void ForgetPackage(string packageLoc, CwPackage p)
+    {
+        if (p == null) return;
+        if (p.Logo != "") Forget(Resolve(packageLoc, p.Logo));
+        foreach (var m in p.Media) { Forget(Resolve(packageLoc, m.Url)); if (m.Poster != "") Forget(Resolve(packageLoc, m.Poster)); }
+        if (p.AuthorGithub != "") Forget(Avatar(p.AuthorGithub));
     }
     public static void Prune()
     {
