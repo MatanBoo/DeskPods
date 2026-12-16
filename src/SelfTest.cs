@@ -253,9 +253,9 @@ static class SelfTest
                     chk("i18n: every v0.9.4 string (faster startup, multi-core JIT, background sync) translated in all 9 languages (missing " + miss4 + ")", miss4 == 0 && StartupBoost.LangKeys.Length == 3);
                     int missAll = 0; foreach (var k in L.Keys) foreach (var c in L.Codes) { if (string.IsNullOrEmpty(L.In(c, k))) missAll++; }
                     chk("i18n: all " + lk4.Count + " keys have a non-empty text in all 9 languages (missing " + missAll + ")", missAll == 0 && lk4.Count > 200);
-                    chk("what's new: v0.10.0 highlights (games folder, game mode, all folders, smoothness, safe delete, recycle bin)", UpdateNotice.Highlights.Length == 6 && UpdateNotice.Highlights[0] == Release010.LangKeys[0] && UpdateNotice.Highlights[5] == Release010.LangKeys[5]);
-                    int miss10 = 0; foreach (var k in Release010.LangKeys) { if (!lk4.Contains(k)) { miss10 += 9; continue; } foreach (var c in L.Codes) { string v = L.In(c, k); if (string.IsNullOrEmpty(v) || (c != "he" && v == k)) miss10++; } }
-                    chk("i18n: every v0.10.0 what's-new line translated in all 9 languages (missing " + miss10 + ")", miss10 == 0);
+                    chk("what's new: the highlights are the current version's (v" + Updater.Current + ") and are the v0.13.7 lines", Release0137.Version == Updater.Current && UpdateNotice.Highlights.Length == Release0137.LangKeys.Length && UpdateNotice.Highlights.SequenceEqual(Release0137.LangKeys) && UpdateNotice.Highlights.All(h => !Release010.LangKeys.Contains(h)));
+                    int miss10 = 0; foreach (var k in UpdateNotice.Highlights) { if (!lk4.Contains(k)) { miss10 += 9; continue; } foreach (var c in L.Codes) { string v = L.In(c, k); if (string.IsNullOrEmpty(v) || (c != "he" && v == k)) miss10++; } }
+                    chk("i18n: every current what's-new line translated in all 9 languages (missing " + miss10 + ")", miss10 == 0);
                 }
                 {
                     string vdir = System.IO.Path.Combine(tmp, "upd"); Directory.CreateDirectory(vdir); string why;
