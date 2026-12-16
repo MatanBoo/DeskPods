@@ -799,8 +799,14 @@ static class WidgetSelfTest
                     ManagerWindow.TestConfirmDelete = (ti, m) => { asks++; askedMsg = m; return m == wantBuiltin; };
                     mwLife.DeleteWidget("clock");
                     var cleared = WidgetStore.Load();
-                    bool deleted = asks == 2 && askedMsg == wantBuiltin && !cleared.clock.added && !cleared.clock.on && cleared.clock.style == "glass" && cleared.clock.design == "digital" && !cleared.clock.placed && cleared.clock.x == 0
-                        && !StoreQuery.Mine(cleared).Contains("clock") && !cleared.watch.Contains("NVDA") && cleared.watch.Contains("AAPL") && cleared.compare.Count == 0 && cleared.Get("pin:p9") != null && cleared.Get("pin:p9").on && cleared.calendar.added && cleared.calendar.on;
+                    bool clockReset = asks == 2 && askedMsg == wantBuiltin && !cleared.clock.added && !cleared.clock.on && cleared.clock.style == "glass" && cleared.clock.design == "digital" && !cleared.clock.placed && cleared.clock.x == 0
+                        && !StoreQuery.Mine(cleared).Contains("clock") && cleared.watch.Contains("NVDA") && cleared.calendar.added && cleared.calendar.on && cleared.Get("pin:p9") != null && cleared.Get("pin:p9").on;
+                    string wantStocks = string.Format(L.T("למחוק את \"{0}\"? הוא יוסר מהווידג'טים שלך וההגדרות שלו יתאפסו. אפשר להוסיף אותו שוב מהחנות."), WidgetStore.NameOf("stocks"));
+                    ManagerWindow.TestConfirmDelete = (ti, m) => { asks++; askedMsg = m; return m == wantStocks; };
+                    mwLife.DeleteWidget("stocks");
+                    var afterStocks = WidgetStore.Load();
+                    bool stocksReset = askedMsg == wantStocks && !afterStocks.stocks.added && !afterStocks.stocks.on && afterStocks.stocks.style == "glass" && !afterStocks.watch.Contains("NVDA") && afterStocks.watch.Contains("AAPL") && afterStocks.compare.Count == 0 && afterStocks.Get("pin:p9") != null && afterStocks.Get("pin:p9").on;
+                    bool deleted = clockReset && stocksReset;
                     WidgetStore.Update(c => { c.clock.added = true; c.clock.on = true; });
                     var again = WidgetStore.Load().clock;
                     bool freshAgain = again.added && again.on && again.style == "glass" && again.design == "digital" && !again.placed;
@@ -828,7 +834,7 @@ static class WidgetSelfTest
                     ManagerWindow.TestConfirmDelete = (ti, m) => { asks++; askedMsg = m; return m == wantCw; };
                     mwLife.DeleteWidget("cw:test.hello");
                     bool cwGone = askedMsg == wantCw && !CommunityStore.Installed("test.hello") && WidgetStore.Load().Get("cw:test.hello") == null && !File.Exists(Path.Combine(CommunityStore.DirOverride, "test.hello.json")) && !File.Exists(Path.Combine(CommunityStore.DirOverride, "test.hello.src")) && cached != null && !File.Exists(cached) && cachedShot != null && !File.Exists(cachedShot);
-                    chk("widgets: toggle off keeps a widget and its settings, toggle on brings the same settings back, and full delete asks first (cancel keeps it; confirming removes a built-in and resets it, and deletes a community widget's files, settings and cached images)" + (freshOk && togOff && togOn && cancelOk && deleted && freshAgain && cwToggle && cwBack && cwCancel && cwGone ? "" : " (fresh " + freshOk + ", off " + togOff + ", on " + togOn + ", cancel " + cancelOk + ", delete " + deleted + ", again " + freshAgain + ", cw off " + cwToggle + ", cw on " + cwBack + ", cw cancel " + cwCancel + ", cw gone " + cwGone + ", asks " + asks + ")"),
+                    chk("widgets: toggle off keeps a widget and its settings, toggle on brings the same settings back, and full delete asks first (cancel keeps it; confirming removes a built-in and resets it, and deletes a community widget's files, settings and cached images)" + (freshOk && togOff && togOn && cancelOk && deleted && freshAgain && cwToggle && cwBack && cwCancel && cwGone ? "" : " (fresh " + freshOk + ", off " + togOff + ", on " + togOn + ", cancel " + cancelOk + ", clock " + clockReset + ", stocks " + stocksReset + ", again " + freshAgain + ", cw off " + cwToggle + ", cw on " + cwBack + ", cw cancel " + cwCancel + ", cw gone " + cwGone + ", asks " + asks + ")"),
                         freshOk && togOff && togOn && cancelOk && deleted && freshAgain && cwToggle && cwBack && cwCancel && cwGone);
                 }
                 finally { ManagerWindow.TestConfirmDelete = null; try { if (mwLife != null) mwLife.Close(); } catch { } WidgetStore.PathOverride = lifePo; CommunityStore.DirOverride = lifeCd; StoreMedia.DirOverride = lifeMd; }
