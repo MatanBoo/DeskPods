@@ -17,6 +17,14 @@ static class Glass
     public static bool Offscreen;
     public static readonly FontFamily Icons = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
     public static readonly FontFamily Ui = new FontFamily("Segoe UI");
+    static readonly Dictionary<string, FontFamily> faces = new Dictionary<string, FontFamily>(StringComparer.Ordinal);
+    // one FontFamily per face for the life of the process. Constructing one per tile / per glyph walks the font list again.
+    public static FontFamily Face(string name)
+    {
+        if (string.IsNullOrEmpty(name) || name == "Segoe UI") return Ui;
+        if (name == "Segoe Fluent Icons, Segoe MDL2 Assets") return Icons;
+        FontFamily f; lock (faces) { if (faces.TryGetValue(name, out f)) return f; f = new FontFamily(name); faces[name] = f; return f; }
+    }
     public static readonly Color Red = Color.FromRgb(0xFF, 0x45, 0x3A);
     public static double Dpi() { using (var g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero)) return g.DpiX / 96.0; }
     public static BitmapSource Capture(int x, int y, int w, int h)

@@ -79,15 +79,24 @@ static class WorldCities
 
 class WorldClockWidget : DeskCard
 {
-    readonly DispatcherTimer t;
+    readonly DispatcherTimer t; string drawn;
     public WorldClockWidget(WCfg c) : base("worldclock", c)
     {
-        t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(15) }; t.Tick += (s, e) => Build(); t.Start();
+        t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(15) }; t.Tick += (s, e) => { if (drawn != null && drawn == ClockKey()) return; Build(); }; t.Start();
     }
     public override void Stop() { t.Stop(); }
     protected override void OnBodyClick() { }
+    // hours and minutes only: three of every four 15 s ticks would draw the same card
+    string ClockKey()
+    {
+        var ids = WorldCities.Fix(C.cities); var utc = DateTime.UtcNow; var local = DateTime.Now;
+        string k = (C.orient ?? "") + "|" + C.h24 + "|" + (L.Code ?? "") + "|" + local.Date.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        foreach (var id in ids) { var tm = WorldCities.TimeIn(id, utc); k += "|" + id + tm.ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture) + (tm.Date - local.Date).Days; }
+        return k;
+    }
     protected override void Build()
     {
+        drawn = ClockKey();
         var ids = WorldCities.Fix(C.cities); var utc = DateTime.UtcNow; var local = DateTime.Now; bool h = C.orient == "h";
         var root = new StackPanel();
         var hd = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };

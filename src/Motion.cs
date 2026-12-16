@@ -401,22 +401,22 @@ static class VsyncPump
     [DllImport("dwmapi.dll")] static extern int DwmFlush();
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
     public const uint MoveFlags = 0x1 | 0x4 | 0x10 | 0x200 | 0x4000;   // NOSIZE | NOZORDER | NOACTIVATE | NOOWNERZORDER | ASYNCWINDOWPOS
-    static readonly object gate = new object(); static readonly List<Action> movers = new List<Action>(); static Thread th;
+    static readonly object gate = new object(); static readonly List<Action> movers = new List<Action>(); static Action[] snap = new Action[0]; static Thread th;
     public static void Add(Action a)
     {
         lock (gate)
         {
-            movers.Add(a);
+            movers.Add(a); snap = movers.ToArray();
             if (th == null) { th = new Thread(Loop) { IsBackground = true, Name = "DeskPods vsync pump", Priority = ThreadPriority.AboveNormal }; th.Start(); }
         }
     }
-    public static void Remove(Action a) { lock (gate) movers.Remove(a); }
+    public static void Remove(Action a) { lock (gate) { movers.Remove(a); snap = movers.ToArray(); } }
     static void Loop()
     {
         while (true)
         {
             Action[] now;
-            lock (gate) { if (movers.Count == 0) { th = null; return; } now = movers.ToArray(); }
+            lock (gate) { if (movers.Count == 0) { th = null; return; } now = snap; }
             bool ok = false; try { ok = DwmFlush() == 0; } catch { }
             if (!ok) Thread.Sleep(4);
             foreach (var a in now) { try { a(); } catch { } }

@@ -54,7 +54,7 @@ class StocksWindow : Window
         try { Acc = Gfx.Parse(Store.LoadSettings().accent); } catch { }
         Title = L.T("מניות וקריפטו") + " — DeskPods"; try { var ic = AppIcon.Wpf(); if (ic != null) Icon = ic; } catch { }
         Width = 1120; Height = 720; MinWidth = 900; MinHeight = 560; WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        FlowDirection = L.Flow; FontFamily = new FontFamily("Segoe UI"); UseLayoutRounding = true;
+        FlowDirection = L.Flow; FontFamily = Glass.Face("Segoe UI"); UseLayoutRounding = true;
         Background = new LinearGradientBrush(Color.FromRgb(0x1F, 0x1F, 0x28), Color.FromRgb(0x14, 0x14, 0x19), 90);
         Resources.MergedDictionaries.Add(rd); UI.DarkTitle(this);
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
@@ -210,7 +210,7 @@ class StocksWindow : Window
             row.ToolTip = Market.StateText(q);
         }
         Grid.SetColumn(b, 1); g.Children.Add(b);
-        var x = new TextBlock { Text = "\uE711", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 11, Foreground = new SolidColorBrush(Wc(0x80)), VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(6), Cursor = Cursors.Hand, ToolTip = L.T("הסר מהרשימה") };
+        var x = new TextBlock { Text = "\uE711", FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 11, Foreground = new SolidColorBrush(Wc(0x80)), VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(6), Cursor = Cursors.Hand, ToolTip = L.T("הסר מהרשימה") };
         x.MouseLeftButtonUp += (s, e) => { e.Handled = true; ToggleWatch(sym); };
         Grid.SetColumn(x, 2); g.Children.Add(x);
         row.Child = g;

@@ -69,7 +69,7 @@ class DeskWidget : Window
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
         iconHost.Children.Add(img);
         arrow = new TextBlock { Text = "\u2197", Foreground = new SolidColorBrush(Color.FromRgb(0x1F, 0x6F, 0xE0)), FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
-            Background = Brushes.White, Padding = new Thickness(2, 0, 2, 0), Visibility = it.IsLnk ? Visibility.Visible : Visibility.Collapsed, IsHitTestVisible = false, FontFamily = new FontFamily("Segoe UI Symbol") };
+            Background = Brushes.White, Padding = new Thickness(2, 0, 2, 0), Visibility = it.IsLnk ? Visibility.Visible : Visibility.Collapsed, IsHitTestVisible = false, FontFamily = Glass.Face("Segoe UI Symbol") };
         iconHost.Children.Add(arrow);
         lbl = new TextBlock { Foreground = Brushes.White, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, Text = it.Name };
         col.Children.Add(iconHost); col.Children.Add(lbl); grid.Children.Add(col);
@@ -121,7 +121,7 @@ class DeskWidget : Window
         iconHost.Width = m.Icon; iconHost.Height = m.Icon; img.Width = m.Icon; img.Height = m.Icon;
         arrow.FontSize = Math.Max(8, m.Icon * 0.26);
         col.Margin = new Thickness(0, m.IconTop, 0, 0);
-        lbl.FontFamily = new FontFamily(m.Face); lbl.FontSize = m.FontSize; lbl.FontWeight = m.Bold ? FontWeights.Bold : FontWeights.Normal;
+        lbl.FontFamily = Glass.Face(m.Face); lbl.FontSize = m.FontSize; lbl.FontWeight = m.Bold ? FontWeights.Bold : FontWeights.Normal;
         lbl.MaxWidth = Math.Max(30, m.CellW - 6); lbl.MaxHeight = m.FontSize * 1.4 * 2 + 2; lbl.Margin = new Thickness(0, 5, 0, 0);
         lbl.Effect = m.Shadow ? new DropShadowEffect { BlurRadius = 3, ShadowDepth = 1, Direction = 315, Opacity = 0.95, Color = Colors.Black } : null;
         Apply();
@@ -648,13 +648,14 @@ class DeskHost
     {
         try { RegisterRawInputDevices(new[] { new RAWINPUTDEVICE { page = 1, usage = 2, flags = 0x100, target = h } }, 1, (uint)Marshal.SizeOf(typeof(RAWINPUTDEVICE))); } catch { }
     }
+    static readonly byte[] rawBuf = new byte[64];
     static bool RawTrigger(IntPtr hRaw)
     {
         try
         {
-            var buf = new byte[64]; uint sz = 64;
-            if (GetRawInputData(hRaw, 0x10000003, buf, ref sz, 24) == 0xFFFFFFFF) return false;
-            ushort bf = BitConverter.ToUInt16(buf, 28);
+            uint sz = 64;
+            if (GetRawInputData(hRaw, 0x10000003, rawBuf, ref sz, 24) == 0xFFFFFFFF) return false;
+            ushort bf = BitConverter.ToUInt16(rawBuf, 28);
             if ((bf & 0x400) != 0) return (GetAsyncKeyState(0x11) & 0x8000) != 0;   // wheel with Ctrl
             return (bf & (0x2 | 0x8 | 0x20)) != 0;                                  // a button was released (menu choices)
         }

@@ -1225,7 +1225,7 @@ class FolderWindow : Window
         stackScale = new ScaleTransform(1, 1); stack.RenderTransform = stackScale;
         titleTb = new TextBlock
         {
-            Foreground = Brushes.White, FontFamily = new FontFamily("Segoe UI"), FontWeight = FontWeights.SemiBold, FontSize = 36,
+            Foreground = Brushes.White, FontFamily = Glass.Face("Segoe UI"), FontWeight = FontWeights.SemiBold, FontSize = 36,
             HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 0, 0, 26),
             TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = Math.Max(pw, 560),
             Effect = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 2, Direction = 270, Opacity = 0.55 }
@@ -1285,12 +1285,12 @@ class FolderWindow : Window
         }
         if (cnt == 0)
         {
-            var hint = new TextBlock { Text = L.T("גרור לכאן קבצים, קיצורים או אפליקציות"), Foreground = new SolidColorBrush(Color.FromArgb(0x99, 255, 255, 255)), FontFamily = new FontFamily("Segoe UI"), FontSize = 15, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = pw - 80, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            var hint = new TextBlock { Text = L.T("גרור לכאן קבצים, קיצורים או אפליקציות"), Foreground = new SolidColorBrush(Color.FromArgb(0x99, 255, 255, 255)), FontFamily = Glass.Face("Segoe UI"), FontSize = 15, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = pw - 80, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             panel.Children.Add(hint);
         }
         else if (view.Count == 0)
         {   // v0.9.5: nothing matches the typed search
-            var nm = new TextBlock { Text = L.T("אין תוצאות"), Foreground = new SolidColorBrush(Color.FromArgb(0x99, 255, 255, 255)), FontFamily = new FontFamily("Segoe UI"), FontSize = 16, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Tag = "search-empty" };
+            var nm = new TextBlock { Text = L.T("אין תוצאות"), Foreground = new SolidColorBrush(Color.FromArgb(0x99, 255, 255, 255)), FontFamily = Glass.Face("Segoe UI"), FontSize = 16, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Tag = "search-empty" };
             panel.Children.Add(nm);
         }
         var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = grid, Margin = new Thickness(Pad, Pad - 4, Pad, Pad - 4), VerticalAlignment = VerticalAlignment.Top };
@@ -1324,7 +1324,7 @@ class FolderWindow : Window
     {
         var sym = FolderLook.Symbols;
         var glyph = new TextBlock { Text = "\uE721", FontFamily = sym, FontSize = 15, Foreground = Brushes.White, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center };
-        searchTb = new TextBlock { Foreground = Brushes.White, FontFamily = new FontFamily("Segoe UI"), FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+        searchTb = new TextBlock { Foreground = Brushes.White, FontFamily = Glass.Face("Segoe UI"), FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(10, 0, 4, 1), MaxWidth = 520, TextTrimming = TextTrimming.CharacterEllipsis };
         searchClear = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Background = new SolidColorBrush(Color.FromArgb(0x38, 255, 255, 255)), Cursor = Cursors.Hand,
             Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Tag = "search-clear",
@@ -1543,7 +1543,7 @@ class FolderWindow : Window
         sp.Children.Add(img);
         var lblBrush = new SolidColorBrush(Colors.White) { Opacity = 0.8 };
         var nameTb = new TextBlock {
-                Text = app.name, Foreground = lblBrush, FontFamily = new FontFamily("Segoe UI"), FontSize = 13.5,
+                Text = app.name, Foreground = lblBrush, FontFamily = Glass.Face("Segoe UI"), FontSize = 13.5,
                 Margin = new Thickness(4, 10, 4, 0), TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = cellW - 16
             };
@@ -2035,7 +2035,7 @@ class FolderWindow : Window
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x55, 255, 255, 255)), BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 90),
             RenderTransformOrigin = new Point(0.5, 0.5), IsHitTestVisible = false,
-            Child = new TextBlock { Text = text, Foreground = Brushes.White, FontFamily = new FontFamily("Segoe UI"), FontSize = 16, FontWeight = FontWeights.SemiBold }
+            Child = new TextBlock { Text = text, Foreground = Brushes.White, FontFamily = Glass.Face("Segoe UI"), FontSize = 16, FontWeight = FontWeights.SemiBold }
         };
         var sc = new ScaleTransform(0.5, 0.5); pill.RenderTransform = sc;
         layers.Children.Add(pill);
@@ -2129,7 +2129,7 @@ class ToastWindow : Window
         WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false; Topmost = true;
         ResizeMode = ResizeMode.NoResize; ShowActivated = false; SizeToContent = SizeToContent.WidthAndHeight; FlowDirection = L.Flow;
         var acc = Gfx.Parse(Store.LoadSettings().accent);
-        var tb = new TextBlock { Text = text, Foreground = Brushes.White, FontFamily = new FontFamily("Segoe UI"), FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        var tb = new TextBlock { Text = text, Foreground = Brushes.White, FontFamily = Glass.Face("Segoe UI"), FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         var chk = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Background = new SolidColorBrush(acc), Margin = new Thickness(0, 0, 12, 0),
             Child = new TextBlock { Text = "✓", Foreground = Brushes.White, FontSize = 15, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         var sp = new StackPanel { Orientation = Orientation.Horizontal }; sp.Children.Add(chk); sp.Children.Add(tb);
@@ -2209,7 +2209,7 @@ class Widget : Window
             Effect = new DropShadowEffect { BlurRadius = 10, ShadowDepth = 3, Direction = 270, Opacity = 0.45 } };
         Motion.Cache(img);
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-        lbl = new TextBlock { Foreground = Brushes.White, FontFamily = new FontFamily("Segoe UI"), FontSize = 12.5, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
+        lbl = new TextBlock { Foreground = Brushes.White, FontFamily = Glass.Face("Segoe UI"), FontSize = 12.5, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
             MaxHeight = 36, Margin = new Thickness(4, 6, 4, 0), TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center,
             Effect = new DropShadowEffect { BlurRadius = 5, ShadowDepth = 1, Direction = 270, Opacity = 0.95 } };
         badgeTb = new TextBlock { FontFamily = FolderLook.Symbols, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 5, 5, 0), Visibility = Visibility.Collapsed, Tag = "widget-badge" };
@@ -2386,7 +2386,7 @@ class Widget : Window
     {
         var m = Metrics.M; Width = m.CellW; Height = m.CellH;
         img.Width = m.Icon; img.Height = m.Icon; stp.Margin = new Thickness(0, m.IconTop, 0, 0);
-        lbl.FontFamily = new FontFamily(m.Face); lbl.FontSize = m.FontSize; lbl.FontWeight = m.Bold ? FontWeights.Bold : FontWeights.Normal;
+        lbl.FontFamily = Glass.Face(m.Face); lbl.FontSize = m.FontSize; lbl.FontWeight = m.Bold ? FontWeights.Bold : FontWeights.Normal;
         badgeTb.FontSize = Math.Max(9, m.FontSize);
         lbl.MaxWidth = Math.Max(30, m.CellW - 6 - (badgeTb.Visibility == Visibility.Visible ? m.FontSize + 6 : 0)); lbl.MaxHeight = m.FontSize * 1.4 * 2 + 2; lbl.Margin = new Thickness(0, 5, 0, 0);
         lbl.Effect = m.Shadow ? new DropShadowEffect { BlurRadius = 3, ShadowDepth = 1, Direction = 315, Opacity = 0.95, Color = Colors.Black } : null;
@@ -2991,7 +2991,7 @@ static class UI
     {
         return new TextBlock
         {
-            Text = t, FontSize = size, FontFamily = new FontFamily("Segoe UI"), FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
+            Text = t, FontSize = size, FontFamily = Glass.Face("Segoe UI"), FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
             Foreground = new SolidColorBrush(Color.FromArgb((byte)(alpha * 255), 255, 255, 255)), TextWrapping = TextWrapping.Wrap
         };
     }
@@ -3012,7 +3012,7 @@ class PickerWindow : Window
     public PickerWindow(Window owner, Settings st, string title, string search, string add, string cancel)
     {
         Owner = owner; Title = title; Width = 560; Height = 700; WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        FlowDirection = L.Flow; FontFamily = new FontFamily("Segoe UI");
+        FlowDirection = L.Flow; FontFamily = Glass.Face("Segoe UI");
         Background = new LinearGradientBrush(Color.FromRgb(0x1E, 0x1E, 0x26), Color.FromRgb(0x14, 0x14, 0x19), 90);
         var rd = UI.Dict(); Resources.MergedDictionaries.Add(rd);
         UI.DarkTitle(this);
@@ -3110,7 +3110,7 @@ partial class ManagerWindow : Window
         Title = L.T("DeskPods"); try { var ic = AppIcon.Wpf(); if (ic != null) Icon = ic; } catch { } Width = 1060; Height = 700; MinWidth = 980; MinHeight = 620;   // v0.9.5: never squeeze the 3-column Settings layout into unreadable text
         WindowStartupLocation = WindowStartupLocation.Manual;
         { var wa = SystemParameters.WorkArea; Left = wa.Left + Math.Max(0, (wa.Width - Width) / 2); Top = wa.Top + Math.Max(0, (wa.Height - Height) / 2); } FlowDirection = L.Flow;
-        FontFamily = new FontFamily("Segoe UI"); UseLayoutRounding = true;
+        FontFamily = Glass.Face("Segoe UI"); UseLayoutRounding = true;
         Background = new LinearGradientBrush(Color.FromRgb(0x1F, 0x1F, 0x28), Color.FromRgb(0x14, 0x14, 0x19), 90);
         Resources.MergedDictionaries.Add(rd);
         UI.DarkTitle(this);
@@ -3547,7 +3547,7 @@ partial class ManagerWindow : Window
         var hg = new Grid(); hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); hg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         hg.Children.Add(title);
         var rot = new RotateTransform(0);
-        var chev = new TextBlock { Text = "\uE70D", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 13, Foreground = Brushes.White, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center,
+        var chev = new TextBlock { Text = "\uE70D", FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 13, Foreground = Brushes.White, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center,
             RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = rot };
         Grid.SetColumn(chev, 1); hg.Children.Add(chev);
         hdr.Child = hg;
@@ -3599,7 +3599,7 @@ partial class ManagerWindow : Window
             Background = sel ? new SolidColorBrush(W(0x2A)) : new SolidColorBrush(W(0x0E)) };
         var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var ic = new Border { Width = 52, Height = 52, CornerRadius = new CornerRadius(14), Background = new SolidColorBrush(W(0x22)),
-            Child = new TextBlock { Text = "\uF0E2", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 22, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+            Child = new TextBlock { Text = "\uF0E2", FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 22, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         g.Children.Add(ic);
         var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
         sp.Children.Add(UI.Lbl(L.T("כל התיקיות"), 15.5, true, 1));
@@ -3880,7 +3880,7 @@ partial class ManagerWindow : Window
         cpPreview = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(17), BorderBrush = Brushes.White, BorderThickness = new Thickness(2), Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, Tag = "custom-preview" };
         row.Children.Add(cpPreview);
         cpHex = new TextBox { Width = 110, MaxLength = 7, FontSize = 14, Padding = new Thickness(8, 5, 8, 5), VerticalAlignment = VerticalAlignment.Center, FlowDirection = FlowDirection.LeftToRight, Tag = "custom-hex",
-            FontFamily = new FontFamily("Consolas, Segoe UI") };
+            FontFamily = Glass.Face("Consolas, Segoe UI") };
         cpHex.Text = CustomPickerHex;
         cpHex.KeyDown += (s, e) => { if (e.Key == Key.Enter) { e.Handled = true; ApplyCustomHex(cpHex.Text); } };
         row.Children.Add(cpHex);
@@ -3959,7 +3959,7 @@ partial class ManagerWindow : Window
             Grid.SetColumn(nb, 1); g.Children.Add(nb);
             Func<string, int, bool, Action, bool, Button> Mk = (glyph, col, enabled, act, danger) =>
             {
-                var b = new Button { Content = new TextBlock { Text = glyph, FontFamily = new FontFamily(sym), FontSize = 14 }, Style = (Style)rd["Btn"],
+                var b = new Button { Content = new TextBlock { Text = glyph, FontFamily = Glass.Face(sym), FontSize = 14 }, Style = (Style)rd["Btn"],
                     Padding = new Thickness(11, 9, 11, 9), Margin = new Thickness(4, 0, 0, 0), IsEnabled = enabled,
                     Background = new SolidColorBrush(danger ? Color.FromArgb(0x30, 0xFF, 0x45, 0x3A) : W(0x24)), Foreground = new SolidColorBrush(danger ? Color.FromRgb(0xFF, 0x7A, 0x70) : Colors.White) };
                 b.Click += (s, e) => act(); Grid.SetColumn(b, col); g.Children.Add(b); return b;
@@ -4316,7 +4316,7 @@ partial class ManagerWindow : Window
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
         var ic = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center,
             Background = new SolidColorBrush(on ? acc : W(0x1C)),
-            Child = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 16, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+            Child = new TextBlock { Text = glyph, FontFamily = Glass.Face("Segoe MDL2 Assets"), FontSize = 16, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         g.Children.Add(ic);
         var tx = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         tx.Children.Add(UI.Lbl(title, 15, true, on ? 1 : 0.85));

@@ -422,11 +422,14 @@ static class WJ
 
 static class WCulture
 {
+    static readonly object gate = new object(); static string cachedFor; static CultureInfo cached;
     public static CultureInfo Get()
     {
         string c = L.Code ?? "en";
+        lock (gate) { if (cached != null && cachedFor == c) return cached; }
         string n = c == "he" ? "he-IL" : c == "ru" ? "ru-RU" : c == "ar" ? "ar-EG" : c == "es" ? "es-ES" : c == "fr" ? "fr-FR" : c == "de" ? "de-DE" : c == "pt" ? "pt-BR" : c == "zh" ? "zh-CN" : "en-US";
-        try { var ci = (CultureInfo)CultureInfo.GetCultureInfo(n).Clone(); if (!(ci.Calendar is GregorianCalendar)) ci.DateTimeFormat.Calendar = new GregorianCalendar(); return ci; } catch { return CultureInfo.InvariantCulture; }
+        CultureInfo ci; try { ci = (CultureInfo)CultureInfo.GetCultureInfo(n).Clone(); if (!(ci.Calendar is GregorianCalendar)) ci.DateTimeFormat.Calendar = new GregorianCalendar(); } catch { ci = CultureInfo.InvariantCulture; }
+        lock (gate) { cachedFor = c; cached = ci; return ci; }
     }
 }
 
@@ -450,7 +453,7 @@ abstract class DeskCard : Window
         Kind = kind; C = c;
         WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false; ResizeMode = ResizeMode.NoResize;
         ShowActivated = false; Topmost = false; SizeToContent = SizeToContent.WidthAndHeight; UseLayoutRounding = true; Title = "DeskPods widget";
-        FontFamily = new FontFamily("Segoe UI");
+        FontFamily = Glass.Face("Segoe UI");
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
         try { var hs = HostApp.Current; if (hs != null) AccentC = Gfx.Parse(hs.Settings.accent); else AccentC = Gfx.Parse(Store.LoadSettings().accent); } catch { }
         Card.LayoutTransform = Zoom; Card.Margin = new Thickness(14); Card.SnapsToDevicePixels = true;
@@ -530,7 +533,7 @@ abstract class DeskCard : Window
     }
     protected TextBlock Icon(string glyph, double size, double a)
     {
-        var t = T(glyph, size, false, a); t.FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"); t.TextTrimming = TextTrimming.None; return t;
+        var t = T(glyph, size, false, a); t.FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"); t.TextTrimming = TextTrimming.None; return t;
     }
     protected Border IconBtn(string glyph, double size, Action click)
     {

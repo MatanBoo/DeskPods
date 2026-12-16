@@ -122,7 +122,7 @@ class UpdateBanner : Window
         Version = version; Accent = Gfx.Parse(Store.LoadSettings().accent);
         Title = "DeskPods"; WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false; Topmost = true;
         ResizeMode = ResizeMode.NoResize; ShowActivated = false; SizeToContent = SizeToContent.WidthAndHeight; FlowDirection = L.Flow; UseLayoutRounding = true;
-        FontFamily = new FontFamily("Segoe UI"); TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        FontFamily = Glass.Face("Segoe UI"); TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
         var rd = UI.Dict(); Resources.MergedDictionaries.Add(rd);
 
         var g = new Grid();
@@ -196,7 +196,7 @@ class WhatsNewWindow : Window
         Title = string.Format(L.T("מה חדש ב-v{0}"), version); try { var ic = AppIcon.Wpf(); if (ic != null) Icon = ic; } catch { }
         WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ResizeMode = ResizeMode.NoResize; Topmost = true;
         Width = 520; SizeToContent = SizeToContent.Height; WindowStartupLocation = WindowStartupLocation.CenterScreen; UseLayoutRounding = true;
-        FontFamily = new FontFamily("Segoe UI"); FlowDirection = L.Flow; TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        FontFamily = Glass.Face("Segoe UI"); FlowDirection = L.Flow; TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
         var rd = UI.Dict(); Resources.MergedDictionaries.Add(rd);
         var card = new Border { CornerRadius = new CornerRadius(22), Margin = new Thickness(24), BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(W(0x22)),
             Background = new LinearGradientBrush(Color.FromArgb(0xF5, 0x26, 0x26, 0x30), Color.FromArgb(0xF7, 0x14, 0x14, 0x19), 90),

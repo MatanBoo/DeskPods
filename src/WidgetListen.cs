@@ -150,11 +150,23 @@ class ListenWidget : DeskCard
         };
         poll.Start();
         redraw = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(1) };
-        redraw.Tick += (s, e) => Build(); redraw.Start();
+        redraw.Tick += (s, e) => { if (shown != null && shown == ListenKey()) return; Build(); }; redraw.Start();
         onChange = () => Dispatcher.BeginInvoke(new Action(Build));
         ListenLog.Changed += onChange;
     }
     public override void Stop() { poll.Stop(); redraw.Stop(); ListenLog.Changed -= onChange; ListenLog.Finish(); }
+    string shown;
+    // the minute timer only exists so a play can age out of the week. The rows usually do not change.
+    string ListenKey()
+    {
+        var now = DateTime.Now; var from = ListenLog.From(C.period, now);
+        var plays = ListenLog.All().Where(p => p.At >= from).ToList();
+        var sb = new StringBuilder();
+        sb.Append(C.period).Append('|').Append(C.orient).Append('|').Append(L.Code).Append('|').Append(plays.Count).Append('|').Append(plays.Sum(p => p.Sec));
+        foreach (var s in ListenLog.TopSongs(plays, 5)) sb.Append('|').Append(s.Name).Append('\u0001').Append(s.Sub).Append(':').Append(s.Plays);
+        foreach (var a in ListenLog.TopArtists(plays, 3)) sb.Append('|').Append(a.Name).Append(':').Append(a.Sec);
+        return sb.ToString();
+    }
     FrameworkElement Seg(string label, string val)
     {
         bool on = (C.period ?? "week") == val;
@@ -165,6 +177,7 @@ class ListenWidget : DeskCard
     }
     protected override void Build()
     {
+        shown = ListenKey();
         bool h = C.orient == "h"; double W = 240;
         var root = new StackPanel { Width = h ? 470 : W };
         var hd = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };

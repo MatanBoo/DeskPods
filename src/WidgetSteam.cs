@@ -338,7 +338,7 @@ class SteamWidget : DeskCard
     Border PlayBtn(GameInfo g, double size)
     {
         var b = new Border { Tag = "ia", Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = new SolidColorBrush(Color.FromArgb(0xF0, AccentC.R, AccentC.G, AccentC.B)), Cursor = Cursors.Hand, ToolTip = L.T("שחק") + " · " + g.Name };
-        var ic = new TextBlock { Text = "\uE768", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = size * 0.42, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FlowDirection = FlowDirection.LeftToRight };
+        var ic = new TextBlock { Text = "\uE768", FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = size * 0.42, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FlowDirection = FlowDirection.LeftToRight };
         b.Child = ic; var gg = g;
         b.MouseLeftButtonUp += (s, e) => { e.Handled = true; try { SteamData.Play(gg); } catch (Exception ex) { Crash.Log("steam-play", ex); } };
         return b;

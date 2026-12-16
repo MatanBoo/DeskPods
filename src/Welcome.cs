@@ -69,7 +69,7 @@ class WelcomeWindow : Window
         Title = "DeskPods"; try { var ic = AppIcon.Wpf(); if (ic != null) Icon = ic; } catch { }
         WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ResizeMode = ResizeMode.NoResize;
         Width = 560; SizeToContent = SizeToContent.Height; WindowStartupLocation = WindowStartupLocation.CenterScreen; UseLayoutRounding = true;
-        FontFamily = new FontFamily("Segoe UI"); ShowInTaskbar = true;
+        FontFamily = Glass.Face("Segoe UI"); ShowInTaskbar = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
         Resources.MergedDictionaries.Add(rd);
         card.CornerRadius = new CornerRadius(22); card.Margin = new Thickness(24); card.BorderThickness = new Thickness(1);
