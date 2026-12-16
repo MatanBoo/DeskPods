@@ -40,8 +40,17 @@ static class WidgetSelfTest
         try
         {
             string f = Path.Combine(tmp, "wt_widgets.json"); WidgetStore.PathOverride = f;
+            try { if (File.Exists(f)) File.Delete(f); } catch { }
             var d = WidgetStore.Load();
-            chk("widgets: everything is OFF by default (nothing runs, nothing goes online)", !d.stocks.on && !d.music.on && !d.clock.on && !d.weather.on && d.pins.Count == 0);
+            chk("widgets: a fresh install adds stocks, music, clock, weather, perf, timer, calendar and listen, and turns on only the clock and the calendar",
+                File.Exists(f) && WidgetStore.DefaultAdded.SequenceEqual(new[] { "stocks", "music", "clock", "weather", "perf", "timer", "calendar", "listen" }) && WidgetStore.DefaultOn.SequenceEqual(new[] { "clock", "calendar" })
+                && WidgetStore.DefaultAdded.All(k => d.Get(k).added) && d.clock.on && d.calendar.on
+                && new[] { "stocks", "music", "weather", "perf", "timer", "listen" }.All(k => d.Get(k).added && !d.Get(k).on)
+                && WidgetStore.Kinds.Except(WidgetStore.DefaultAdded).All(k => !d.Get(k).added && !d.Get(k).on) && d.pins.Count == 0);
+            string keepF = Path.Combine(tmp, "wt_keep.json"); WidgetStore.PathOverride = keepF; WidgetStore.Save(new WidgetsCfg());
+            var kept = WidgetStore.Load(); WidgetStore.PathOverride = f;
+            chk("widgets: an existing setup is kept (fresh-install defaults are not applied again, and the other widgets stay off so nothing extra goes online)",
+                WidgetStore.DefaultAdded.All(k => !kept.Get(k).added && !kept.Get(k).on) && !d.stocks.on && !d.music.on && !d.weather.on);
             chk("widgets: a broken settings file falls back to defaults", WidgetStore.Parse("{not json").watch.Count > 0 && WidgetStore.Parse("").clock != null);
             WidgetStore.Update(c => { c.clock.on = true; c.clock.design = "analog"; c.watch.Add("NVDA"); c.pins.Add(new WCfg { id = "p1", sym = "BTC-USD", on = true }); });
             var r = WidgetStore.Load();
@@ -89,7 +98,7 @@ static class WidgetSelfTest
             var tr = (Dictionary<string, string[]>)typeof(L).GetField("Tr", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
             var miss = WidgetLang.KeysForTest.Where(k => { string[] v; return !(tr.TryGetValue(k, out v) && v.Length == 8 && v.All(x => !string.IsNullOrEmpty(x))); }).ToList();
             chk("widgets: all widget texts exist in all 9 languages" + (miss.Count > 0 ? " (missing: " + string.Join(" | ", miss.Take(3)) + ")" : ""), miss.Count == 0 && WidgetLang.KeysForTest.Length > 50);
-            chk("more widgets: PC performance, note, timer and calendar exist and are OFF by default", WidgetStore.Kinds.Length == 24 && !d.steam.on && !d.cammic.on && !d.perf.on && !d.worldclock.on && !d.note.on && !d.timer.on && !d.calendar.on && d.timer.minutes == 25 && d.calendar.hebrew);
+            chk("more widgets: PC performance, note, timer and the newer widgets are off on a fresh install; the calendar is on", WidgetStore.Kinds.Length == 24 && !d.steam.on && !d.cammic.on && !d.perf.on && !d.worldclock.on && !d.note.on && !d.timer.on && d.calendar.on && d.calendar.added && d.timer.minutes == 25 && d.calendar.hebrew);
             var oldJson = WidgetStore.Parse("{\"clock\":{\"on\":true}}");
             chk("more widgets: an older settings file gets the new widgets (off) with sane values", oldJson.clock.on && oldJson.perf != null && !oldJson.perf.on && oldJson.timer.minutes == 25 && oldJson.note.text == "");
             PerfInfo.Cpu(); System.Threading.Thread.Sleep(150); double cpu = PerfInfo.Cpu(); double mu, mt, mp; PerfInfo.Mem(out mu, out mt, out mp);
@@ -225,7 +234,7 @@ static class WidgetSelfTest
             try { chk("store build flag: in the Microsoft Store (MSIX) build the Community column and community widgets are hidden", !Pkg.CommunityAllowed && WidgetHost.MakeForTest("cw:test.hello", new WCfg { id = "test.hello" }) == null); }
             finally { Pkg.ForceForTest = null; }
             var fresh = new WidgetsCfg(); WidgetStore.Fix(fresh);
-            chk("store: a new install starts with no widgets added (everything comes from the store)", WidgetStore.Kinds.All(k => !fresh.Get(k).added && !fresh.Get(k).on) && fresh.community.Count == 0 && fresh.version == 2);
+            chk("store: a blank config has nothing added (the fresh-install defaults are applied only when widgets.json is missing)", WidgetStore.Kinds.All(k => !fresh.Get(k).added && !fresh.Get(k).on) && fresh.community.Count == 0 && fresh.version == 2);
             var mig = WidgetStore.Parse("{\"version\":1,\"stocks\":{\"on\":true},\"music\":{\"on\":true},\"clock\":{\"on\":true},\"weather\":{\"on\":true},\"perf\":{\"on\":true},\"timer\":{\"on\":true},\"note\":{\"on\":false}}");
             chk("store: an existing setup keeps every widget that was on (added and still running)", new[] { "stocks", "music", "clock", "weather", "perf", "timer" }.All(k => mig.Get(k).added && mig.Get(k).on) && !mig.Get("note").added && !mig.Get("calendar").added && mig.version == 2);
             var v2 = WidgetStore.Parse("{\"version\":2,\"clock\":{\"on\":false,\"added\":true},\"note\":{\"on\":false,\"added\":false}}");
@@ -309,6 +318,11 @@ static class WidgetSelfTest
                 var ents = new List<CwEntry> { new CwEntry { Id = "test.one", Name = "One", Recommended = true, ByDeveloper = true, Verified = true, Repo = "a/b" } };
                 chk("store app: community badges are trusted only from the official catalog (another catalog can't claim them)", StoreQuery.Community(ents, CwCatalog.DefaultUrl, cfgS).Single().Verified
                     && !StoreQuery.Community(ents, "https://evil.example/index.json", cfgS).Single().Verified && !StoreQuery.Community(ents, "https://evil.example/index.json", cfgS).Single().Recommended);
+                var uncheckedW = StoreQuery.Community(new[] { new CwEntry { Id = "test.unchecked", Name = "Unchecked" } }, CwCatalog.DefaultUrl, cfgS).Single();
+                chk("store app: a community widget that was not checked is not verified and not recommended (those badges mean it was downloaded and checked)", !uncheckedW.Verified && !uncheckedW.Recommended && !uncheckedW.ByDeveloper);
+                int missStore = 0; foreach (var ks in StoreLang.KeysForTest) foreach (var cs in L.Codes) { string vs = L.In(cs, ks); if (string.IsNullOrEmpty(vs) || (cs != "he" && vs == ks)) missStore++; if (ks.Contains("{0}") && (vs == null || !vs.Contains("{0}"))) missStore++; }
+                chk("store: Download and the delete confirmation exist in all 9 languages", missStore == 0 && StoreLang.KeysForTest.Length == 4 && L.In("en", "הורד") == "Download" && L.In("zh", "מחיקת ווידג'ט") == "删除小组件"
+                    && StoreQuery.ActionText(false, false) == L.T("הורד") && StoreQuery.ActionText(true, false) == L.T("הוסף") && StoreQuery.ActionText(true, true) == L.T("הסר") && StoreQuery.ActionText(false, true) == L.T("הסר"));
                 string cperr; var parsedE = CwCatalog.Parse("{\"format\":1,\"widgets\":[{\"id\":\"test.one\",\"repo\":\"MatanBoo/DeskPods-Widgets\",\"recommended\":true,\"verified\":true},{\"id\":\"test.two\",\"repo\":\"not a repo\"}]}", out cperr);
                 chk("store app: the catalog's optional repo / badge fields are read (bad repo ignored)", parsedE.Count == 2 && parsedE[0].Repo == "MatanBoo/DeskPods-Widgets" && parsedE[0].Recommended && parsedE[0].Verified && !parsedE[0].ByDeveloper && parsedE[1].Repo == "");
                 List<string> pre; var rp = CwPackage.Parse(goodPkg.Replace("\"author\":\"t\"", "\"author\":\"t\",\"repo\":\"bad repo\""), out pre);
@@ -756,6 +770,74 @@ static class WidgetSelfTest
                 string ap = Path.Combine(tmp, "atomic-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".json");
                 Store.WriteAtomic(ap, "{\"a\":1}"); bool first = File.ReadAllText(ap) == "{\"a\":1}"; Store.WriteAtomic(ap, "{\"a\":2}");
                 chk("fix: folders and settings are saved in one step (a crash mid-save can't leave a broken file), no temp file left", first && File.ReadAllText(ap) == "{\"a\":2}" && !File.Exists(ap.Substring(0, ap.Length - 5) + ".tmp~"));
+            }
+            // ---- fresh-install defaults, full delete (with confirmation) and toggle off / on
+            {
+                string lifeF = Path.Combine(tmp, "wt-life-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".json");
+                string lifePo = WidgetStore.PathOverride; string lifeCd = CommunityStore.DirOverride; string lifeMd = StoreMedia.DirOverride;
+                WidgetStore.PathOverride = lifeF; CommunityStore.DirOverride = Path.Combine(tmp, "wt-life-cw"); StoreMedia.DirOverride = Path.Combine(tmp, "wt-life-media");
+                ManagerWindow mwLife = null;
+                try
+                {
+                    var freshLife = WidgetStore.Load();
+                    bool freshOk = freshLife.clock.on && freshLife.calendar.on && freshLife.clock.added && freshLife.calendar.added && !freshLife.stocks.on && freshLife.stocks.added && !freshLife.listen.on && freshLife.listen.added;
+                    WidgetStore.Update(c => { c.clock.style = "dark"; c.clock.design = "analog"; c.clock.placed = true; c.clock.x = 77; c.clock.on = true; c.stocks.added = true; c.watch.Clear(); c.watch.Add("NVDA"); c.compare.Add("NVDA"); c.pins.Add(new WCfg { id = "p9", sym = "AAPL", on = true, added = true }); });
+                    WidgetStore.Update(c => { c.clock.on = false; });
+                    var tog = WidgetStore.Load();
+                    bool togOff = tog.clock.added && !tog.clock.on && tog.clock.style == "dark" && tog.clock.design == "analog" && tog.clock.placed && tog.clock.x == 77 && File.Exists(lifeF);
+                    WidgetStore.Update(c => { c.clock.on = true; });
+                    var tog2 = WidgetStore.Load().clock;
+                    bool togOn = tog2.on && tog2.added && tog2.style == "dark" && tog2.design == "analog" && tog2.x == 77;
+                    mwLife = new ManagerWindow(true); mwLife.ShowActivated = false; mwLife.Left = -20000; mwLife.Top = 0; mwLife.Show(); mwLife.UpdateLayout();
+                    int asks = 0; string askedTitle = "", askedMsg = "";
+                    ManagerWindow.TestConfirmDelete = (ti, m) => { asks++; askedTitle = ti; askedMsg = m; return false; };
+                    mwLife.DeleteWidget("clock");
+                    var cancelled = WidgetStore.Load().clock;
+                    bool cancelOk = asks == 1 && askedTitle == L.T("מחיקת ווידג'ט") && cancelled.added && cancelled.on && cancelled.style == "dark" && cancelled.design == "analog" && cancelled.x == 77;
+                    string clockName = WidgetStore.NameOf("clock");
+                    string wantBuiltin = string.Format(L.T("למחוק את \"{0}\"? הוא יוסר מהווידג'טים שלך וההגדרות שלו יתאפסו. אפשר להוסיף אותו שוב מהחנות."), clockName);
+                    ManagerWindow.TestConfirmDelete = (ti, m) => { asks++; askedMsg = m; return m == wantBuiltin; };
+                    mwLife.DeleteWidget("clock");
+                    var cleared = WidgetStore.Load();
+                    bool clockReset = asks == 2 && askedMsg == wantBuiltin && !cleared.clock.added && !cleared.clock.on && cleared.clock.style == "glass" && cleared.clock.design == "digital" && !cleared.clock.placed && cleared.clock.x == 0
+                        && !StoreQuery.Mine(cleared).Contains("clock") && cleared.watch.Contains("NVDA") && cleared.calendar.added && cleared.calendar.on && cleared.Get("pin:p9") != null && cleared.Get("pin:p9").on;
+                    string wantStocks = string.Format(L.T("למחוק את \"{0}\"? הוא יוסר מהווידג'טים שלך וההגדרות שלו יתאפסו. אפשר להוסיף אותו שוב מהחנות."), WidgetStore.NameOf("stocks"));
+                    ManagerWindow.TestConfirmDelete = (ti, m) => { asks++; askedMsg = m; return m == wantStocks; };
+                    mwLife.DeleteWidget("stocks");
+                    var afterStocks = WidgetStore.Load();
+                    bool stocksReset = askedMsg == wantStocks && !afterStocks.stocks.added && !afterStocks.stocks.on && afterStocks.stocks.style == "glass" && !afterStocks.watch.Contains("NVDA") && afterStocks.watch.Contains("AAPL") && afterStocks.compare.Count == 0 && afterStocks.Get("pin:p9") != null && afterStocks.Get("pin:p9").on;
+                    bool deleted = clockReset && stocksReset;
+                    WidgetStore.Update(c => { c.clock.added = true; c.clock.on = true; });
+                    var again = WidgetStore.Load().clock;
+                    bool freshAgain = again.added && again.on && again.style == "glass" && again.design == "digital" && !again.placed;
+                    // community: download, toggle off keeps the file and the settings, cancel keeps it, confirm deletes the file, the settings and the cached image
+                    string pkgDir = Path.Combine(tmp, "wt-life-pkg"); Directory.CreateDirectory(pkgDir);
+                    byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+                    File.WriteAllBytes(Path.Combine(pkgDir, "logo.png"), png); File.WriteAllBytes(Path.Combine(pkgDir, "shot.png"), png);
+                    string delPkg = goodPkg.Replace("\"author\":\"t\",\"version\"", "\"author\":\"t\",\"author_github\":\"MatanBoo\",\"logo\":\"logo.png\",\"media\":[{\"type\":\"image\",\"url\":\"shot.png\"}],\"version\"");
+                    List<string> delErr; var delParsed = CwPackage.Parse(delPkg, out delErr);
+                    var delEntry = new CwEntry { Id = "test.hello", Version = "1.0.0", Bytes = System.Text.Encoding.UTF8.GetBytes(delPkg), Pkg = delParsed, Loc = Path.Combine(pkgDir, "widget.json") };
+                    string delIe; bool delInst = CommunityStore.Install(delEntry, out delIe);
+                    string logoLoc = StoreMedia.Resolve(delEntry.Loc, "logo.png"); string shotLoc = StoreMedia.Resolve(delEntry.Loc, "shot.png");
+                    string cached = StoreMedia.Image(logoLoc, null); string cachedShot = StoreMedia.Image(shotLoc, null);
+                    WidgetStore.Update(c => { var cw = c.Get("cw:test.hello"); cw.on = false; cw.style = "dark"; cw.placed = true; cw.x = 40; });
+                    var cwOff = WidgetStore.Load().Get("cw:test.hello");
+                    bool cwToggle = delInst && delParsed != null && cwOff != null && cwOff.added && !cwOff.on && cwOff.style == "dark" && cwOff.x == 40 && CommunityStore.Installed("test.hello") && cached != null && File.Exists(cached);
+                    WidgetStore.Update(c => { c.Get("cw:test.hello").on = true; });
+                    var cwOn = WidgetStore.Load().Get("cw:test.hello");
+                    bool cwBack = cwOn != null && cwOn.on && cwOn.style == "dark" && cwOn.x == 40 && CommunityStore.Installed("test.hello") && File.Exists(cached);
+                    string cwName = WidgetStore.NameOf("cw:test.hello");
+                    string wantCw = string.Format(L.T("למחוק את \"{0}\"? הוא יימחק מהמחשב, כולל הקבצים שהורדו וההגדרות שלו. אפשר להוריד אותו שוב מהחנות."), cwName);
+                    ManagerWindow.TestConfirmDelete = (ti, m) => { asks++; return false; };
+                    mwLife.DeleteWidget("cw:test.hello");
+                    bool cwCancel = CommunityStore.Installed("test.hello") && WidgetStore.Load().Get("cw:test.hello") != null && File.Exists(cached);
+                    ManagerWindow.TestConfirmDelete = (ti, m) => { asks++; askedMsg = m; return m == wantCw; };
+                    mwLife.DeleteWidget("cw:test.hello");
+                    bool cwGone = askedMsg == wantCw && !CommunityStore.Installed("test.hello") && WidgetStore.Load().Get("cw:test.hello") == null && !File.Exists(Path.Combine(CommunityStore.DirOverride, "test.hello.json")) && !File.Exists(Path.Combine(CommunityStore.DirOverride, "test.hello.src")) && cached != null && !File.Exists(cached) && cachedShot != null && !File.Exists(cachedShot);
+                    chk("widgets: toggle off keeps a widget and its settings, toggle on brings the same settings back, and full delete asks first (cancel keeps it; confirming removes a built-in and resets it, and deletes a community widget's files, settings and cached images)" + (freshOk && togOff && togOn && cancelOk && deleted && freshAgain && cwToggle && cwBack && cwCancel && cwGone ? "" : " (fresh " + freshOk + ", off " + togOff + ", on " + togOn + ", cancel " + cancelOk + ", clock " + clockReset + ", stocks " + stocksReset + ", again " + freshAgain + ", cw off " + cwToggle + ", cw on " + cwBack + ", cw cancel " + cwCancel + ", cw gone " + cwGone + ", asks " + asks + ")"),
+                        freshOk && togOff && togOn && cancelOk && deleted && freshAgain && cwToggle && cwBack && cwCancel && cwGone);
+                }
+                finally { ManagerWindow.TestConfirmDelete = null; try { if (mwLife != null) mwLife.Close(); } catch { } WidgetStore.PathOverride = lifePo; CommunityStore.DirOverride = lifeCd; StoreMedia.DirOverride = lifeMd; }
             }
             // ---- v0.13.2 the Recycle Bin goes into folders by dragging (read-only: nothing is emptied or deleted)
             {

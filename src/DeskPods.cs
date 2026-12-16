@@ -23,9 +23,9 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("DeskPods")]
 [assembly: AssemblyProduct("DeskPods")]
-[assembly: AssemblyVersion("0.14.0.0")]
-[assembly: AssemblyFileVersion("0.14.0.0")]
-[assembly: AssemblyInformationalVersion("0.14.0-beta")]
+[assembly: AssemblyVersion("0.14.1.0")]
+[assembly: AssemblyFileVersion("0.14.1.0")]
+[assembly: AssemblyInformationalVersion("0.14.1-beta")]
 [assembly: AssemblyDescription("Modern frosted glass desktop folders for Windows 11")]
 [assembly: AssemblyCopyright("Copyright \u00A9 2026 Matan Agai")]
 
@@ -4704,7 +4704,7 @@ static class Program
             LockedVault.Install(app.Dispatcher);   // v0.11: idle timeout + Windows lock
             LockedVault.AutoLock += lid => { try { var hp = HostApp.Current; if (hp != null && hp.HasPopup(lid)) { var pw = hp.EnsurePopup(lid); if (pw != null && pw.IsOpen) pw.Quit(); } } catch { } };
             app.Exit += (s0, e0) => LockedVault.Shutdown();
-            try { WidgetHost.Start(app.Dispatcher); app.Exit += (s0, e0) => WidgetHost.Stop(); } catch (Exception ex) { Crash.Log("widgets", ex); }   // desktop widgets (all off until turned on in settings)
+            try { WidgetHost.Start(app.Dispatcher); app.Exit += (s0, e0) => WidgetHost.Stop(); } catch (Exception ex) { Crash.Log("widgets", ex); }   // desktop widgets (fresh install: clock and calendar on; an existing setup is kept)
             Updater.OnAutoFound = u => { if (!GameMode.Active) Ipc.UpdateBalloon(u); };   // never a popup while a game runs
             Updater.StartAuto(app.Dispatcher);   // does nothing (no network) unless Settings.autoUpdate is on
             // v0.9.5: no floating corner popup any more; Decide stored the notice and the DeskPods window shows it as an in-app banner

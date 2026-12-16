@@ -18,13 +18,14 @@ using System.Windows.Threading;
 // ======================================================================= v0.12 desktop widgets (local build only)
 // widgets.json (next to settings.json) holds every widget's on/off, look and position. Both the DeskPods window and the host
 // read-modify-write it (WidgetStore.Update); the host follows the file and shows / updates / closes the desktop widgets.
-// Every widget is OFF by default: with all of them off nothing is created, no timer runs and nothing goes online.
+// A fresh install (no widgets.json yet) adds eight widgets and turns on only the clock and the calendar. Anything else stays
+// off, so it is not created, no timer runs and nothing goes online. An existing widgets.json is never rewritten with those defaults.
 
 public class WCfg
 {
     public string id { get; set; }        // pins: own id
     public bool on { get; set; }
-    public bool added { get; set; }       // v0.13 added from the store (shown in the Widgets list); nothing is pre-installed
+    public bool added { get; set; }       // v0.13 in My widgets. A fresh install adds the default set; an existing widgets.json keeps the user's own choices
     public string style { get; set; }     // glass | light | dark | accent | clear
     public int opacity { get; set; }      // 20 - 100 %
     public int scale { get; set; }        // 70 - 160 %
@@ -138,12 +139,62 @@ public class WidgetsCfg
         if (kind != null && kind.StartsWith("cw:") && community != null) { string id = kind.Substring(3); return community.FirstOrDefault(p => p.id == id); }
         return null;
     }
+    public void Set(string kind, WCfg w)
+    {
+        switch (kind)
+        {
+            case "stocks": stocks = w; return; case "music": music = w; return; case "clock": clock = w; return; case "weather": weather = w; return;
+            case "perf": perf = w; return; case "note": note = w; return; case "timer": timer = w; return; case "calendar": calendar = w; return;
+            case "listen": listen = w; return; case "worldclock": worldclock = w; return; case "cammic": cammic = w; return; case "steam": steam = w; return;
+            case "ping": ping = w; return; case "downloads": downloads = w; return; case "battery": battery = w; return; case "capture": capture = w; return;
+            case "alerts": alerts = w; return; case "water": water = w; return; case "daily": daily = w; return; case "habits": habits = w; return;
+            case "radio": radio = w; return; case "news": news = w; return; case "cooking": cooking = w; return; case "discord": discord = w; return;
+        }
+    }
 }
 
 static class WidgetStore
 {
     // v0.13 "Recommended by the developer" in the official store (the widgets Matan himself uses)
     public static readonly string[] Recommended = { "stocks", "music", "clock", "weather", "perf", "timer", "calendar", "listen" };   // from his widgets.json, 15.12.2026
+    // fresh install only (no widgets.json yet): these eight are already in My widgets. Only the clock and the calendar are on.
+    public static readonly string[] DefaultAdded = { "stocks", "music", "clock", "weather", "perf", "timer", "calendar", "listen" };
+    public static readonly string[] DefaultOn = { "clock", "calendar" };
+    public static void ApplyFreshDefaults(WidgetsCfg c)
+    {
+        if (c == null) return;
+        foreach (var k in DefaultAdded)
+        {
+            var w = c.Get(k); if (w == null) continue;
+            w.added = true; w.on = Array.IndexOf(DefaultOn, k) >= 0;
+        }
+    }
+    // creates widgets.json the first time, and never again: an existing file (even one with everything removed) is the user's own setup
+    public static void EnsureFreshDefaults()
+    {
+        lock (gate)
+        {
+            try
+            {
+                if (File.Exists(F)) return;
+                var dir = Path.GetDirectoryName(F); if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                var c = Fix(new WidgetsCfg()); ApplyFreshDefaults(c); Save(c);
+            }
+            catch { }
+        }
+    }
+    // full delete of a built-in widget: it leaves My widgets and its own settings go back to the defaults (the code stays in the exe).
+    // Pinned symbols and extra notes are their own widgets, so they stay. The stocks list is part of the stocks widget, so it starts fresh.
+    public static void DeleteBuiltin(string kind)
+    {
+        if (Array.IndexOf(Kinds, kind) < 0) return;
+        Update(c =>
+        {
+            var blank = new WidgetsCfg(); var fresh = blank.Get(kind); if (fresh == null) return;
+            fresh.added = false; fresh.on = false; c.Set(kind, fresh);
+            if (kind == "stocks") { c.watch = new List<string>(blank.watch); c.compare = new List<string>(); }
+        });
+    }
     public static readonly string[] Kinds = { "stocks", "music", "clock", "weather", "perf", "note", "timer", "calendar", "listen", "worldclock", "cammic", "steam", "ping", "downloads", "battery", "capture", "alerts", "water", "daily", "habits", "radio", "news", "cooking", "discord" };
     // v0.14.0 new widgets Matan hasn't tested or used yet: the store marks them only "created by the creator" (not recommended, not verified)
     public static readonly string[] CreatorOnly = { "cammic", "steam", "ping", "downloads", "battery", "capture", "alerts", "water", "daily", "habits", "radio", "news", "cooking", "discord" };
@@ -207,6 +258,7 @@ static class WidgetStore
 
     public static WidgetsCfg Load()
     {
+        EnsureFreshDefaults();
         lock (gate)
         {
             try { if (File.Exists(F)) return Parse(File.ReadAllText(F, Encoding.UTF8)); } catch { }
@@ -574,6 +626,7 @@ static class WidgetHost
     {
         disp = d;
         try { Directory.CreateDirectory(Store.Dir); } catch { }
+        try { WidgetStore.EnsureFreshDefaults(); } catch (Exception ex) { Crash.Log("widgets-defaults", ex); }   // fresh install: clock + calendar on, six more installed but off
         deb = new DispatcherTimer(DispatcherPriority.Background, d) { Interval = TimeSpan.FromMilliseconds(300) };
         deb.Tick += (s, e) => { deb.Stop(); Reload(false); };
         try

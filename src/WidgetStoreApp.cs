@@ -47,6 +47,7 @@ static class StoreQuery
         foreach (var e in list)
         {
             var p = e.Pkg; string id = e.Id;
+            // verified / recommended are only the official catalog's curation flags, set after someone downloaded the widget and checked it (including a security check). Listing a widget never grants them.
             var it = new StoreItem { Key = "cw:" + id, Name = p != null ? p.Name : e.NameHere(), Desc = p != null ? p.Desc : e.DescHere(), Author = p != null ? p.Author : e.Author, Github = p != null ? p.AuthorGithub : "", Repo = p != null && p.Repo != "" ? p.Repo : e.Repo,
                 Glyph = "\uE7B8", Entry = e, Host = StoreMedia.CatalogHost(catalogUrl), Recommended = trust && e.Recommended, ByDeveloper = trust && e.ByDeveloper, Verified = trust && e.Verified,
                 Added = CommunityStore.Installed(id) && c.community.Any(x => x.id == id), Updated = p == null ? DateTime.MinValue : (p.Updated != DateTime.MinValue ? p.Updated : p.Published) };
@@ -76,6 +77,12 @@ static class StoreQuery
         if (sort == "name") return l.OrderBy(x => x.Name, cmp).ToList();
         // GitHub stars: unknown / no repo last
         return l.OrderByDescending(x => stars == null || x.Repo == "" ? -1 : stars(x.Repo)).ThenBy(x => x.Name, cmp).ToList();
+    }
+    // community widgets are downloaded; official ones already ship inside the app, so they are added. An installed widget is removed.
+    public static string ActionText(bool official, bool added)
+    {
+        if (added) return L.T("הסר");
+        return official ? L.T("הוסף") : L.T("הורד");
     }
     // the user's own widgets: official ones added from the store + installed community ones (none in the Store build)
     public static List<string> Mine(WidgetsCfg c)
