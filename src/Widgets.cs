@@ -79,6 +79,7 @@ public class WidgetsCfg
     public WCfg calendar { get; set; }
     public WCfg listen { get; set; }      // v0.12.4 listening summary
     public WCfg worldclock { get; set; }  // v0.13.2 world clocks (cities chosen by the user)
+    public WCfg cammic { get; set; }      // v0.13.8 camera + microphone (mute the mic, see what uses the camera / mic)
     public List<WCfg> community { get; set; }   // v0.13 installed community widgets (id = package id)
     public string storeUrl { get; set; }        // v0.13 community catalog (https, or a local file for testing)
     public bool communityWarnSkip { get; set; } // v0.13 "don't show this warning again"
@@ -95,14 +96,14 @@ public class WidgetsCfg
     {
         version = 2;   // v2: widgets are added from the store (older files: whatever was on stays added)
         stocks = new WCfg { anchor = "tr" }; music = new WCfg { anchor = "br", orient = "h" }; clock = new WCfg { anchor = "tl" }; weather = new WCfg { anchor = "bl" };
-        perf = new WCfg { anchor = "tr" }; note = new WCfg { anchor = "tl" }; timer = new WCfg { anchor = "c" }; calendar = new WCfg { anchor = "tr" }; listen = new WCfg { anchor = "bl", period = "week" }; worldclock = new WCfg { anchor = "tl" };
+        perf = new WCfg { anchor = "tr" }; note = new WCfg { anchor = "tl" }; timer = new WCfg { anchor = "c" }; calendar = new WCfg { anchor = "tr" }; listen = new WCfg { anchor = "bl", period = "week" }; worldclock = new WCfg { anchor = "tl" }; cammic = new WCfg { anchor = "br" };
         community = new List<WCfg>(); storeUrl = CwCatalog.DefaultUrl;
         watch = new List<string> { "^GSPC", "AAPL", "TSLA", "BTC-USD", "ETH-USD", "USDILS=X" };
         compare = new List<string>(); range = "1mo"; pins = new List<WCfg>(); notes = new List<WCfg>(); storeFilter = "official"; storeSort = "stars"; storeView = "grid"; storeChips = new List<string>();
     }
     public WCfg Get(string kind)
     {
-        switch (kind) { case "stocks": return stocks; case "music": return music; case "clock": return clock; case "weather": return weather; case "perf": return perf; case "note": return note; case "timer": return timer; case "calendar": return calendar; case "listen": return listen; case "worldclock": return worldclock; }
+        switch (kind) { case "stocks": return stocks; case "music": return music; case "clock": return clock; case "weather": return weather; case "perf": return perf; case "note": return note; case "timer": return timer; case "calendar": return calendar; case "listen": return listen; case "worldclock": return worldclock; case "cammic": return cammic; }
         if (kind != null && kind.StartsWith("pin:")) { string id = kind.Substring(4); return pins.FirstOrDefault(p => p.id == id); }
         if (kind != null && kind.StartsWith("note:") && notes != null) { string id = kind.Substring(5); return notes.FirstOrDefault(p => p.id == id); }
         if (kind != null && kind.StartsWith("cw:") && community != null) { string id = kind.Substring(3); return community.FirstOrDefault(p => p.id == id); }
@@ -114,7 +115,7 @@ static class WidgetStore
 {
     // v0.13 "Recommended by the developer" in the official store (the widgets Matan himself uses)
     public static readonly string[] Recommended = { "stocks", "music", "clock", "weather", "perf", "timer", "calendar", "listen" };   // from his widgets.json, 15.12.2026
-    public static readonly string[] Kinds = { "stocks", "music", "clock", "weather", "perf", "note", "timer", "calendar", "listen", "worldclock" };
+    public static readonly string[] Kinds = { "stocks", "music", "clock", "weather", "perf", "note", "timer", "calendar", "listen", "worldclock", "cammic" };
     public static string FilePath { get { return Path.Combine(Store.Dir, "widgets.json"); } }
     static readonly JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
     static readonly object gate = new object();
@@ -131,7 +132,7 @@ static class WidgetStore
     {
         var d = new WidgetsCfg();
         if (c.stocks == null) c.stocks = d.stocks; if (c.music == null) c.music = d.music; if (c.clock == null) c.clock = d.clock; if (c.weather == null) c.weather = d.weather;
-        if (c.perf == null) c.perf = d.perf; if (c.note == null) c.note = d.note; if (c.timer == null) c.timer = d.timer; if (c.calendar == null) c.calendar = d.calendar; if (c.listen == null) c.listen = d.listen; if (c.worldclock == null) c.worldclock = d.worldclock;
+        if (c.perf == null) c.perf = d.perf; if (c.note == null) c.note = d.note; if (c.timer == null) c.timer = d.timer; if (c.calendar == null) c.calendar = d.calendar; if (c.listen == null) c.listen = d.listen; if (c.worldclock == null) c.worldclock = d.worldclock; if (c.cammic == null) c.cammic = d.cammic;
         if (c.community == null) c.community = new List<WCfg>(); if (string.IsNullOrWhiteSpace(c.storeUrl)) c.storeUrl = CwCatalog.DefaultUrl;
         c.community = c.community.Where(x => x != null && CwPackage.IdRx.IsMatch(x.id ?? "")).GroupBy(x => x.id).Select(g => g.First()).ToList();
         if (c.watch == null) c.watch = d.watch; if (c.compare == null) c.compare = new List<string>(); if (c.pins == null) c.pins = new List<WCfg>(); if (c.notes == null) c.notes = new List<WCfg>();
@@ -141,7 +142,7 @@ static class WidgetStore
         if (string.IsNullOrEmpty(c.range)) c.range = "1mo";
         c.watch = c.watch.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim().ToUpperInvariant()).Distinct().ToList();
         c.compare = c.compare.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim().ToUpperInvariant()).Distinct().Take(8).ToList();
-        foreach (var w in new[] { c.stocks, c.music, c.clock, c.weather, c.perf, c.note, c.timer, c.calendar, c.listen, c.worldclock }.Concat(c.pins).Concat(c.notes).Concat(c.community)) FixOne(w);
+        foreach (var w in new[] { c.stocks, c.music, c.clock, c.weather, c.perf, c.note, c.timer, c.calendar, c.listen, c.worldclock, c.cammic }.Concat(c.pins).Concat(c.notes).Concat(c.community)) FixOne(w);
         if (c.version < 2) { foreach (var k in Kinds) { var w = c.Get(k); if (w != null && w.on) w.added = true; } c.version = 2; }   // keep the user's own setup
         foreach (var k in Kinds) { var w = c.Get(k); if (w != null && w.on) w.added = true; }
         foreach (var w in c.community) w.added = true;
@@ -223,6 +224,7 @@ static class WidgetStore
             case "calendar": return L.T("לוח שנה");
             case "listen": return L.T("סיכום האזנה");
             case "worldclock": return L.T("שעונים בעולם");
+            case "cammic": return L.T("מצלמה ומיקרופון");
         }
         return kind;
     }
@@ -230,6 +232,7 @@ static class WidgetStore
     {
         if (kind == "listen") return "\uE93C";
         if (kind == "worldclock") return "\uE12B";
+        if (kind == "cammic") return "\uE8B8";
         if (kind == "store") return "\uE719";
         if (kind != null && kind.StartsWith("cw:")) return "\uE7B8";
         switch (kind) { case "stocks": return "\uE9D2"; case "music": return "\uE8D6"; case "clock": return "\uE823"; case "weather": return "\uE753"; case "perf": return "\uE9D9"; case "note": return "\uE70B"; case "timer": return "\uE916"; case "calendar": return "\uE787"; }
@@ -590,6 +593,7 @@ static class WidgetHost
             case "calendar": return new CalendarWidget(c);
             case "listen": return new ListenWidget(c);
             case "worldclock": return new WorldClockWidget(c);
+            case "cammic": return new CamMicWidget(c);
         }
         if (kind.StartsWith("pin:")) return new PinWidget(kind, c);
         if (kind.StartsWith("note:")) return new NoteWidget(kind, c);

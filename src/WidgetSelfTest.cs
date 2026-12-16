@@ -89,7 +89,7 @@ static class WidgetSelfTest
             var tr = (Dictionary<string, string[]>)typeof(L).GetField("Tr", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
             var miss = WidgetLang.KeysForTest.Where(k => { string[] v; return !(tr.TryGetValue(k, out v) && v.Length == 8 && v.All(x => !string.IsNullOrEmpty(x))); }).ToList();
             chk("widgets: all widget texts exist in all 9 languages" + (miss.Count > 0 ? " (missing: " + string.Join(" | ", miss.Take(3)) + ")" : ""), miss.Count == 0 && WidgetLang.KeysForTest.Length > 50);
-            chk("more widgets: PC performance, note, timer and calendar exist and are OFF by default", WidgetStore.Kinds.Length == 10 && !d.perf.on && !d.worldclock.on && !d.note.on && !d.timer.on && !d.calendar.on && d.timer.minutes == 25 && d.calendar.hebrew);
+            chk("more widgets: PC performance, note, timer and calendar exist and are OFF by default", WidgetStore.Kinds.Length == 11 && !d.cammic.on && !d.perf.on && !d.worldclock.on && !d.note.on && !d.timer.on && !d.calendar.on && d.timer.minutes == 25 && d.calendar.hebrew);
             var oldJson = WidgetStore.Parse("{\"clock\":{\"on\":true}}");
             chk("more widgets: an older settings file gets the new widgets (off) with sane values", oldJson.clock.on && oldJson.perf != null && !oldJson.perf.on && oldJson.timer.minutes == 25 && oldJson.note.text == "");
             PerfInfo.Cpu(); System.Threading.Thread.Sleep(150); double cpu = PerfInfo.Cpu(); double mu, mt, mp; PerfInfo.Mem(out mu, out mt, out mp);
@@ -230,7 +230,7 @@ static class WidgetSelfTest
             chk("store: an existing setup keeps every widget that was on (added and still running)", new[] { "stocks", "music", "clock", "weather", "perf", "timer" }.All(k => mig.Get(k).added && mig.Get(k).on) && !mig.Get("note").added && !mig.Get("calendar").added && mig.version == 2);
             var v2 = WidgetStore.Parse("{\"version\":2,\"clock\":{\"on\":false,\"added\":true},\"note\":{\"on\":false,\"added\":false}}");
             chk("store: added / removed is remembered (a hidden widget stays in the list)", v2.clock.added && !v2.clock.on && !v2.note.added);
-            chk("store: 'Recommended by the developer' = the widgets Matan uses (stocks, music, clock, weather, PC performance, timer, calendar, listening summary); the rest are regular official widgets", WidgetStore.Recommended.SequenceEqual(new[] { "stocks", "music", "clock", "weather", "perf", "timer", "calendar", "listen" }) && WidgetStore.Recommended.All(k => WidgetStore.Kinds.Contains(k)) && WidgetStore.Kinds.Where(k => !WidgetStore.Recommended.Contains(k)).SequenceEqual(new[] { "note", "worldclock" }));
+            chk("store: 'Recommended by the developer' = the widgets Matan uses (stocks, music, clock, weather, PC performance, timer, calendar, listening summary); the rest are regular official widgets", WidgetStore.Recommended.SequenceEqual(new[] { "stocks", "music", "clock", "weather", "perf", "timer", "calendar", "listen" }) && WidgetStore.Recommended.All(k => WidgetStore.Kinds.Contains(k)) && WidgetStore.Kinds.Where(k => !WidgetStore.Recommended.Contains(k)).SequenceEqual(new[] { "note", "worldclock", "cammic" }));
             bool more = true; string whyM = ""; bool npM = DeskCard.NoPlace; DeskCard.NoPlace = true;
             try
             {
@@ -488,6 +488,95 @@ static class WidgetSelfTest
                 finally { try { if (mwH8 != null) mwH8.Close(); } catch { } WidgetStore.PathOverride = wpoH8; }
                 chk("calendar settings: choose groups and single holidays; add, edit and remove own days (a wrong date is refused)" + pH8, pH8 == "");
             }
+            // ---- v0.13.8 camera + microphone widget (dummy microphone + made-up privacy records: the real mic / camera are never touched)
+            {
+                var d_9 = new WidgetsCfg(); var s_9 = new WidgetsCfg(); s_9.cammic.on = true; s_9.cammic.added = true; s_9.cammic.style = "light"; s_9.cammic.placed = true; s_9.cammic.x = 120; s_9.cammic.y = 80; s_9.cammic.orient = "h";
+                var sb_9 = WidgetStore.Parse(WidgetStore.Serialize(s_9)); var old_9 = WidgetStore.Parse("{\"version\":2,\"clock\":{\"on\":true,\"added\":true}}");
+                chk("camera + mic widget: OFF by default, one of the official widgets (name, icon, store text), on / off + look + position are saved; older setups read as before",
+                    !d_9.cammic.on && !d_9.cammic.added && WidgetStore.Kinds.Contains("cammic") && !WidgetStore.Recommended.Contains("cammic") && WidgetStore.NameOf("cammic") == L.T("מצלמה ומיקרופון") && WidgetStore.GlyphOf("cammic") == "\uE8B8"
+                    && ManagerWindow.DescOf("cammic") == L.T("השתק את המיקרופון בלחיצה, וראה אם המצלמה או המיקרופון בשימוש עכשיו, ובאיזו אפליקציה.")
+                    && sb_9.cammic.on && sb_9.cammic.style == "light" && sb_9.cammic.placed && sb_9.cammic.x == 120 && sb_9.cammic.y == 80 && sb_9.cammic.orient == "h"
+                    && old_9.cammic != null && !old_9.cammic.on && old_9.clock.on);
+
+                var boot_9 = new DateTime(2026, 12, 16, 6, 0, 0, DateTimeKind.Utc); Func<DateTime, long> ft_9 = dt9 => dt9.ToFileTimeUtc();
+                var ents_9 = new List<UseEntry> {
+                    new UseEntry { Key = "C:#Apps#Discord.exe", Start = ft_9(boot_9.AddHours(1)), Stop = 0 },
+                    new UseEntry { Key = "C:#Apps#Old.exe", Start = ft_9(boot_9.AddDays(-2)), Stop = 0 },
+                    new UseEntry { Key = "C:#Apps#Closed.exe", Start = ft_9(boot_9.AddHours(1)), Stop = 0 },
+                    new UseEntry { Key = "C:#Apps#Done.exe", Start = ft_9(boot_9.AddHours(1)), Stop = ft_9(boot_9.AddHours(2)) },
+                    new UseEntry { Key = "Microsoft.WindowsCamera_8wekyb3d8bbwe", Packaged = true, Start = ft_9(boot_9.AddHours(2)), Stop = 0 },
+                    new UseEntry { Key = "D:#Other#Discord.exe", Start = ft_9(boot_9.AddHours(3)), Stop = 0 },
+                    new UseEntry { Key = "Never.Used_123", Packaged = true, Start = 0, Stop = 0 } };
+                var use_9 = PrivacyUse.InUse(ents_9, boot_9, pp9 => pp9 != @"C:\Apps\Closed.exe");
+                chk("camera + mic: 'in use now' = started and not stopped, since Windows started, by a program that is still running (old / closed / finished records ignored), one name per app (" + string.Join(", ", use_9) + ")",
+                    use_9.SequenceEqual(new[] { "Discord", "WindowsCamera" }) && PrivacyUse.PackagedName("Files_1y0xx7n9077q4") == "Files" && PrivacyUse.InUse(new List<UseEntry>(), boot_9, null).Count == 0);
+
+                // Windows' privacy records, read from a temporary key of our own (deleted right after)
+                string rk_9 = @"Software\DeskPodsSelfTest\cm" + Guid.NewGuid().ToString("N").Substring(0, 8); string rErr_9 = "";
+                try
+                {
+                    using (var k9 = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(rk_9 + @"\microphone\NonPackaged\C:#DeskPodsTest#nothere.exe"))
+                    { k9.SetValue("LastUsedTimeStart", DateTime.UtcNow.ToFileTimeUtc(), Microsoft.Win32.RegistryValueKind.QWord); k9.SetValue("LastUsedTimeStop", 0L, Microsoft.Win32.RegistryValueKind.QWord); }
+                    using (var k9 = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(rk_9 + @"\webcam\Some.CameraApp_abc123"))
+                    { k9.SetValue("LastUsedTimeStart", DateTime.UtcNow.AddMinutes(-5).ToFileTimeUtc(), Microsoft.Win32.RegistryValueKind.QWord); k9.SetValue("LastUsedTimeStop", 0L, Microsoft.Win32.RegistryValueKind.QWord); }
+                    PrivacyUse.BaseOverride = rk_9;
+                    var rm_9 = PrivacyUse.Read("microphone"); var rw_9 = PrivacyUse.Read("webcam");
+                    var nm_9 = PrivacyUse.Now("microphone"); var nw_9 = PrivacyUse.Now("webcam");
+                    if (!(rm_9.Count == 1 && !rm_9[0].Packaged && rm_9[0].Key == "C:#DeskPodsTest#nothere.exe" && rm_9[0].Start > 0 && rm_9[0].Stop == 0)) rErr_9 += " mic-read";
+                    if (!(rw_9.Count == 1 && rw_9[0].Packaged && rw_9[0].Key == "Some.CameraApp_abc123")) rErr_9 += " cam-read";
+                    if (nm_9.Count != 0) rErr_9 += " closed-program-counted";
+                    if (!nw_9.SequenceEqual(new[] { "CameraApp" })) rErr_9 += " cam-now(" + string.Join(",", nw_9) + ")";
+                }
+                catch (Exception ex) { rErr_9 += " " + ex.GetType().Name + ": " + ex.Message; }
+                finally
+                {
+                    PrivacyUse.BaseOverride = null;
+                    try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(rk_9, false); } catch { }
+                    try { using (var pk9 = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\DeskPodsSelfTest")) if (pk9 != null && pk9.SubKeyCount == 0 && pk9.ValueCount == 0) { pk9.Close(); Microsoft.Win32.Registry.CurrentUser.DeleteSubKey(@"Software\DeskPodsSelfTest", false); } } catch { }
+                }
+                bool gone_9 = true; using (var k9 = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(rk_9)) gone_9 = k9 == null;
+                var real_9 = PrivacyUse.Now("webcam");   // the real records: read only, must not throw
+                chk("camera + mic: Windows' privacy records are read (desktop apps + Store apps, microphone + camera); the test key is removed" + rErr_9, rErr_9 == "" && gone_9 && real_9 != null);
+
+                // the widget, with a made-up microphone and made-up apps
+                bool npC9 = DeskCard.NoPlace; DeskCard.NoPlace = true; string wC9 = ""; CamMicWidget w_9 = null;
+                bool? fake_9 = false; int sets_9 = 0; var micUse_9 = new List<string> { "Discord", "Zoom" }; var camUse_9 = new List<string>();
+                MicMute.TestGet = () => fake_9; MicMute.TestSet = v9 => { fake_9 = v9; sets_9++; };
+                PrivacyUse.TestUse = cap9 => cap9 == "microphone" ? new List<string>(micUse_9) : new List<string>(camUse_9);
+                try
+                {
+                    var wc_9 = new WCfg { on = true }; WidgetStore.FixOne(wc_9); w_9 = new CamMicWidget(wc_9); w_9.Apply(wc_9); w_9.PollForTest();
+                    var t1_9 = Texts9(w_9);
+                    bool a_9 = t1_9.Contains(L.T("המיקרופון פועל")) && t1_9.Contains(string.Format(L.T("בשימוש עכשיו: {0}"), "Discord, Zoom")) && t1_9.Contains(L.T("לא בשימוש")) && w_9.MicButton != null && (w_9.MicButton.Tag as string) == "ia";
+                    w_9.ClickMic(); var t2_9 = Texts9(w_9); bool b_9 = fake_9 == true && w_9.MutedNow == true && t2_9.Contains(L.T("המיקרופון מושתק")) && t2_9.Contains(L.T("לחץ כדי לבטל השתקה"));
+                    w_9.ClickMic(); bool c_9 = fake_9 == false && w_9.MutedNow == false && sets_9 == 2;
+                    camUse_9.Add("WindowsCamera"); micUse_9.Clear(); w_9.PollForTest(); var t3_9 = Texts9(w_9);
+                    bool d9 = t3_9.Contains(string.Format(L.T("בשימוש עכשיו: {0}"), "WindowsCamera")) && t3_9.Contains(L.T("לא בשימוש")) && w_9.CamApps.Count == 1 && w_9.MicApps.Count == 0;
+                    MicMute.TestGet = () => null; w_9.PollForTest(); w_9.ClickMic(); var t4_9 = Texts9(w_9);
+                    bool e_9 = w_9.MutedNow == null && t4_9.Contains(L.T("לא נמצא מיקרופון")) && sets_9 == 2;
+                    wc_9.orient = "h"; w_9.Apply(wc_9); bool f_9 = Texts9(w_9).Contains(L.T("מצלמה ומיקרופון"));
+                    if (!(a_9 && b_9 && c_9 && d9 && e_9 && f_9)) wC9 = " (shows " + a_9 + ", mute " + b_9 + ", unmute " + c_9 + ", camera " + d9 + ", no mic " + e_9 + ", wide " + f_9 + ")";
+                }
+                catch (Exception ex) { wC9 = " (" + ex.GetType().Name + ": " + ex.Message + ")"; }
+                finally { MicMute.TestGet = null; MicMute.TestSet = null; PrivacyUse.TestUse = null; try { if (w_9 != null) { w_9.Stop(); w_9.Close(); } } catch { } DeskCard.NoPlace = npC9; }
+                chk("camera + mic widget: shows mic on / muted / no microphone, a click mutes and unmutes, and which apps use the mic or the camera" + wC9, wC9 == "");
+
+                int miss_9 = 0; foreach (var k9 in CamMicLang.KeysForTest) foreach (var c9 in L.Codes) { string v9 = L.In(c9, k9); if (string.IsNullOrEmpty(v9) || (c9 != "he" && v9 == k9)) miss_9++; }
+                chk("camera + mic widget: every new text in all 9 languages (missing " + miss_9 + ")", miss_9 == 0 && CamMicLang.KeysForTest.Length == 19 && L.In("en", "מצלמה ומיקרופון") == "Camera & microphone" && L.In("zh", "מצלמה") == "摄像头");
+
+                // its settings page
+                ManagerWindow mw_9 = null; string pC9 = ""; string wpo_9 = WidgetStore.PathOverride; WidgetStore.PathOverride = Path.Combine(tmp, "widgets-cammic-test-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".json");
+                try
+                {
+                    mw_9 = new ManagerWindow(true); mw_9.ShowActivated = false; mw_9.Left = -20000; mw_9.Top = 0; mw_9.Show(); mw_9.OpenWidget("cammic"); mw_9.UpdateLayout(); PumpW(40);
+                    var tp_9 = Texts9(mw_9);
+                    foreach (var need9 in new[] { "מצלמה ומיקרופון", "השתקת המיקרופון", "מה בשימוש עכשיו", "כיבוי המצלמה", "הגדרות פרטיות של המצלמה", "הגדרות פרטיות של המיקרופון", "הצג על שולחן העבודה", "מיקום על המסך" })
+                        if (!tp_9.Contains(L.T(need9))) pC9 += " missing '" + need9 + "'";
+                }
+                catch (Exception ex) { pC9 = " (" + ex.GetType().Name + ": " + ex.Message + ")"; }
+                finally { try { if (mw_9 != null) mw_9.Close(); } catch { } WidgetStore.PathOverride = wpo_9; }
+                chk("camera + mic settings page: on / off, look, position, and how it works + buttons to Windows' camera / microphone privacy settings" + pC9, pC9 == "");
+            }
             // ---- v0.13.2 layout: badges never clipped, grids follow the window width
             {
                 Func<FlowDirection, double, bool> fits = (fd, ww) =>
@@ -586,6 +675,20 @@ static class WidgetSelfTest
         for (int i = 0; i < n; i++) { var r = FindFirst<T>(VisualTreeHelper.GetChild(d, i)); if (r != null) return r; }
         if (n == 0) foreach (var c in LogicalTreeHelper.GetChildren(d)) { var dc = c as DependencyObject; if (dc != null) { var r = FindFirst<T>(dc); if (r != null) return r; } }
         return null;
+    }
+    static HashSet<string> Texts9(DependencyObject d)
+    {
+        var r = new HashSet<string>(); var seen = new HashSet<DependencyObject>(); var st = new Stack<DependencyObject>(); st.Push(d);
+        while (st.Count > 0)
+        {
+            var x = st.Pop(); if (x == null || !seen.Add(x)) continue;
+            var tb = x as TextBlock; if (tb != null && !string.IsNullOrEmpty(tb.Text)) r.Add(tb.Text);
+            var cc = x as ContentControl; if (cc != null && cc.Content is string) r.Add((string)cc.Content);
+            int n = 0; try { n = (x is Visual) ? VisualTreeHelper.GetChildrenCount(x) : 0; } catch { }
+            for (int i = 0; i < n; i++) st.Push(VisualTreeHelper.GetChild(x, i));
+            foreach (var c in LogicalTreeHelper.GetChildren(x)) { var dc = c as DependencyObject; if (dc != null) st.Push(dc); }
+        }
+        return r;
     }
     static List<FrameworkElement> Tagged(DependencyObject d, Func<string, bool> want)
     {

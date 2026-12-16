@@ -71,6 +71,7 @@ static class OfficialShots
                     Tuple.Create<string, string, Action<WCfg>>("calendar", "-2", w => { w.week = true; w.style = "light"; }),
                     Tuple.Create<string, string, Action<WCfg>>("listen", "", w => { w.period = "all"; }),
                     Tuple.Create<string, string, Action<WCfg>>("worldclock", "", w => { w.cities = new List<string> { "tel-aviv", "new-york", "tokyo", "london" }; }),
+                    Tuple.Create<string, string, Action<WCfg>>("cammic", "", w => { }),
                 };
                 var cws = new List<Tuple<string, CwPackage>>();
                 if (a.Length > 3 && Directory.Exists(a[3]))
