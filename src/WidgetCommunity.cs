@@ -710,8 +710,8 @@ static class StoreMedia
 static class OfficialInfo
 {
     public const string Author = "MatanBoo";
-    public static DateTime Published(string kind) { return new DateTime(2026, 12, 15); }   // first commit of every official widget (git)
-    public static DateTime Updated(string kind) { return new DateTime(2026, 12, 15); }
+    public static DateTime Published(string kind) { return Array.IndexOf(WidgetStore.CreatorOnly, kind) >= 0 ? new DateTime(2026, 12, 16) : new DateTime(2026, 12, 15); }   // first commit of every official widget (git); v0.14.0 widgets: 16.12
+    public static DateTime Updated(string kind) { return Published(kind); }
     public static string Version { get { return Updater.Current; } }
     // v0.13.1 real screenshots of every official widget (drawn with demo data), built into DeskPods.exe as store.<kind>.png / store.<kind>-2.png
     public static string ShotDirOverride;

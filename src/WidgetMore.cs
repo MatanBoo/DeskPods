@@ -440,6 +440,8 @@ class CalendarWidget : DeskCard
         t.Start();
     }
     public override void Stop() { t.Stop(); }
+    public List<CalEvent> Events = new List<CalEvent>();   // v0.14.0 the holidays / own days of the shown month or week (self-test)
+    public void ShowForTest(DateTime d) { shown = d; Build(); }
     protected override void Build()
     {
         builtFor = DateTime.Today; var ci = WCulture.Get(); var today = DateTime.Today;
@@ -454,16 +456,40 @@ class CalendarWidget : DeskCard
         if (C.hebrew) { var hb = T(CalInfo.Hebrew(today), 13, false, 0.75); hb.FlowDirection = FlowDirection.RightToLeft; hb.HorizontalAlignment = L.Flow == FlowDirection.RightToLeft ? HorizontalAlignment.Left : HorizontalAlignment.Right; hb.Margin = new Thickness(0, 0, 0, 8); sp.Children.Add(hb); }
         var grid = new UniformGrid { Columns = 7 };
         for (int i = 0; i < 7; i++) { var dn = T(ci.DateTimeFormat.GetShortestDayName((DayOfWeek)(((int)first + i) % 7)), 11.5, true, 0.5); dn.HorizontalAlignment = HorizontalAlignment.Center; grid.Children.Add(dn); }
-        foreach (var d in C.week ? CalInfo.WeekCells(shown, first) : CalInfo.MonthCells(shown.Year, shown.Month, first))
+        var days = C.week ? CalInfo.WeekCells(shown, first) : CalInfo.MonthCells(shown.Year, shown.Month, first);
+        List<CalEvent> evs; try { evs = Holidays.Between(days[0], days[days.Count - 1], C); } catch { evs = new List<CalEvent>(); }   // v0.14.0 holidays + my days
+        var byDay = evs.GroupBy(e => e.Date).ToDictionary(g => g.Key, g => g.ToList());
+        foreach (var d in days)
         {
             bool isToday = d == today, other = !C.week && d.Month != shown.Month;
             var cell = new Border { Width = 34, Height = C.hebrew ? 38 : 30, CornerRadius = new CornerRadius(10), Margin = new Thickness(1), Background = isToday ? new SolidColorBrush(AccentC) : Brushes.Transparent };
             var cs = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             var n = T(d.Day.ToString(), 13, isToday, other ? 0.3 : 0.95); n.HorizontalAlignment = HorizontalAlignment.Center; if (isToday) n.Foreground = Brushes.White; cs.Children.Add(n);
             if (C.hebrew) { var hn = T(CalInfo.HebrewDay(d), 9, false, other ? 0.2 : 0.5); hn.HorizontalAlignment = HorizontalAlignment.Center; if (isToday) hn.Foreground = Brushes.White; cs.Children.Add(hn); }
-            cell.Child = cs; grid.Children.Add(cell);
+            List<CalEvent> de;
+            if (byDay.TryGetValue(d, out de))
+            {   // a small dot in the corner of a day with a holiday / own day; its names on hover
+                var cg = new Grid(); cg.Children.Add(cs);
+                var dot = new System.Windows.Shapes.Ellipse { Width = 5, Height = 5, Fill = isToday ? Brushes.White : (Brush)new SolidColorBrush(de.Any(e => e.Group == "mine") ? Color.FromRgb(0xFF, 0xC8, 0x3D) : AccentC),
+                    HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 3, 4, 0), Opacity = other ? 0.4 : 1, Tag = "cal-dot" };
+                cg.Children.Add(dot); cell.Child = cg; cell.ToolTip = string.Join("\n", de.Select(e => (e.Group == "mine" ? "\u2605 " : "") + e.Name));
+            }
+            else cell.Child = cs;
+            grid.Children.Add(cell);
         }
         sp.Children.Add(grid);
+        Events = evs.Where(e => C.week || (e.Date.Year == shown.Year && e.Date.Month == shown.Month)).ToList();
+        if (Events.Count > 0)
+        {   // the list under the month / week: date + name (own days with a star)
+            var lst = new StackPanel { Margin = new Thickness(4, 8, 4, 0), Tag = "cal-events", MaxWidth = 7 * 36 };
+            foreach (var e in Events.Take(5))
+            {
+                var tb = T(e.Date.ToString("d MMM", ci) + "  \u00B7  " + (e.Group == "mine" ? "\u2605 " : "") + e.Name, 12, false, 0.85);
+                tb.TextTrimming = TextTrimming.CharacterEllipsis; tb.Margin = new Thickness(0, 1, 0, 1); if (L.IsRtl) { tb.FlowDirection = FlowDirection.RightToLeft; tb.TextAlignment = TextAlignment.Left; } lst.Children.Add(tb);   // Hebrew / Arabic: right-to-left so the date and name read in order
+            }
+            if (Events.Count > 5) lst.Children.Add(T(string.Format(L.T("+{0} נוספים"), Events.Count - 5), 11.5, false, 0.55));
+            sp.Children.Add(lst);
+        }
         Card.Child = sp;
     }
 }

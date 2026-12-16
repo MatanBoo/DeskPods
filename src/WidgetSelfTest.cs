@@ -89,7 +89,7 @@ static class WidgetSelfTest
             var tr = (Dictionary<string, string[]>)typeof(L).GetField("Tr", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
             var miss = WidgetLang.KeysForTest.Where(k => { string[] v; return !(tr.TryGetValue(k, out v) && v.Length == 8 && v.All(x => !string.IsNullOrEmpty(x))); }).ToList();
             chk("widgets: all widget texts exist in all 9 languages" + (miss.Count > 0 ? " (missing: " + string.Join(" | ", miss.Take(3)) + ")" : ""), miss.Count == 0 && WidgetLang.KeysForTest.Length > 50);
-            chk("more widgets: PC performance, note, timer and calendar exist and are OFF by default", WidgetStore.Kinds.Length == 10 && !d.perf.on && !d.worldclock.on && !d.note.on && !d.timer.on && !d.calendar.on && d.timer.minutes == 25 && d.calendar.hebrew);
+            chk("more widgets: PC performance, note, timer and calendar exist and are OFF by default", WidgetStore.Kinds.Length == 24 && !d.steam.on && !d.cammic.on && !d.perf.on && !d.worldclock.on && !d.note.on && !d.timer.on && !d.calendar.on && d.timer.minutes == 25 && d.calendar.hebrew);
             var oldJson = WidgetStore.Parse("{\"clock\":{\"on\":true}}");
             chk("more widgets: an older settings file gets the new widgets (off) with sane values", oldJson.clock.on && oldJson.perf != null && !oldJson.perf.on && oldJson.timer.minutes == 25 && oldJson.note.text == "");
             PerfInfo.Cpu(); System.Threading.Thread.Sleep(150); double cpu = PerfInfo.Cpu(); double mu, mt, mp; PerfInfo.Mem(out mu, out mt, out mp);
@@ -230,7 +230,7 @@ static class WidgetSelfTest
             chk("store: an existing setup keeps every widget that was on (added and still running)", new[] { "stocks", "music", "clock", "weather", "perf", "timer" }.All(k => mig.Get(k).added && mig.Get(k).on) && !mig.Get("note").added && !mig.Get("calendar").added && mig.version == 2);
             var v2 = WidgetStore.Parse("{\"version\":2,\"clock\":{\"on\":false,\"added\":true},\"note\":{\"on\":false,\"added\":false}}");
             chk("store: added / removed is remembered (a hidden widget stays in the list)", v2.clock.added && !v2.clock.on && !v2.note.added);
-            chk("store: 'Recommended by the developer' = the widgets Matan uses (stocks, music, clock, weather, PC performance, timer, calendar, listening summary); the rest are regular official widgets", WidgetStore.Recommended.SequenceEqual(new[] { "stocks", "music", "clock", "weather", "perf", "timer", "calendar", "listen" }) && WidgetStore.Recommended.All(k => WidgetStore.Kinds.Contains(k)) && WidgetStore.Kinds.Where(k => !WidgetStore.Recommended.Contains(k)).SequenceEqual(new[] { "note", "worldclock" }));
+            chk("store: 'Recommended by the developer' = the widgets Matan uses (stocks, music, clock, weather, PC performance, timer, calendar, listening summary); the rest are regular official widgets", WidgetStore.Recommended.SequenceEqual(new[] { "stocks", "music", "clock", "weather", "perf", "timer", "calendar", "listen" }) && WidgetStore.Recommended.All(k => WidgetStore.Kinds.Contains(k)) && WidgetStore.Kinds.Where(k => !WidgetStore.Recommended.Contains(k)).SequenceEqual(new[] { "note", "worldclock", "cammic", "steam", "ping", "downloads", "battery", "capture", "alerts", "water", "daily", "habits", "radio", "news", "cooking", "discord" }));
             bool more = true; string whyM = ""; bool npM = DeskCard.NoPlace; DeskCard.NoPlace = true;
             try
             {
@@ -279,7 +279,7 @@ static class WidgetSelfTest
                     new StoreItem { Key = "cw:b.two", Name = "Zulu", Repo = "", Updated = new DateTime(2026, 12, 10), Recommended = true, ByDeveloper = true, Verified = true },
                     new StoreItem { Key = "cw:c.three", Name = "Mike", Repo = "other/mike", Updated = new DateTime(2026, 11, 1) } };
                 var all = off.Concat(com).ToList();
-                chk("store app: official widgets are ours (made by the developer + verified), the recommended ones are marked", off.Count == WidgetStore.Kinds.Length && off.All(x => x.Official && x.ByDeveloper && x.Verified && x.Author == "MatanBoo")
+                chk("store app: official widgets are ours (made by the developer + verified), the recommended ones are marked", off.Count == WidgetStore.Kinds.Length && off.All(x => x.Official && x.ByDeveloper && x.Verified == !WidgetStore.CreatorOnly.Contains(x.Key) && x.Author == "MatanBoo")
                     && off.Where(x => x.Recommended).Select(x => x.Key).SequenceEqual(WidgetStore.Recommended) && off.First(x => x.Key == "clock").Added && !off.First(x => x.Key == "timer").Added);
                 chk("store app: filter shows all / only official / only community", StoreQuery.Filter(all, "all", null).Count == all.Count && StoreQuery.Filter(all, "official", null).All(x => x.Official)
                     && StoreQuery.Filter(all, "community", null).Count == 3);
@@ -348,7 +348,7 @@ static class WidgetSelfTest
                 finally { DeskCard.NoPlace = npN; }
                 chk("notes: double-click edits the text right inside the note, a save while typing keeps the box, and the text is saved" + (inl ? "" : " (" + inlWhy + ")"), inl);
                 chk("badges: the star / check / shield tooltips exist in all 9 languages", ManagerWindow.BadgeTips.All(t => L.Codes.All(c => !string.IsNullOrEmpty(L.In(c, t)))) && L.In("en", ManagerWindow.BadgeTips[0]) == "Recommended by the developer"
-                    && L.In("en", ManagerWindow.BadgeTips[1]) == "Created by the developer" && L.In("en", ManagerWindow.BadgeTips[2]) == "Verified and checked");
+                    && L.In("en", ManagerWindow.BadgeTips[1]) == "Created by the creator" && L.In("en", ManagerWindow.BadgeTips[2]) == "Verified and checked");
             }
             ManagerWindow mw = null; string pageErr = ""; int pages = 0;
             try
@@ -396,6 +396,288 @@ static class WidgetSelfTest
                 chk("world clocks: move up / down reorders, and the ends stay put", WorldCities.Move(mv, "b", -1).SequenceEqual(new[] { "b", "a", "c" }) && WorldCities.Move(mv, "b", 1).SequenceEqual(new[] { "a", "c", "b" }) && WorldCities.Move(mv, "a", -1).SequenceEqual(mv));
                 string cur = L.Code; L.Apply("en"); string en = WorldCities.Name("tel-aviv"); L.Apply("ru"); string ru = WorldCities.Name("tel-aviv"); L.Apply(cur);
                 chk("world clocks: city names follow the app language", en == "Tel Aviv" && ru == "Тель-Авив");
+            }
+            // ---- v0.14.0 calendar: holidays of three religions + international days + the user's own days
+            {
+                Func<string, int, string> dh8 = (id, y) => string.Join(",", Holidays.Dates(id, y).Select(x => x.ToString("yyyy-MM-dd")));
+                var wantH8 = new Dictionary<string, string> {
+                    { "jw.roshhashana|2025", "2025-09-23" }, { "jw.yomkippur|2025", "2025-10-02" }, { "jw.sukkot|2025", "2025-10-07" }, { "jw.hanukkah|2025", "2025-12-15" },
+                    { "jw.purim|2025", "2025-03-14" }, { "jw.purim|2024", "2024-03-24" }, { "jw.pesach|2025", "2025-04-13" }, { "jw.pesach|2026", "2026-04-02" },
+                    { "jw.shoah|2025", "2025-04-24" }, { "jw.zikaron|2025", "2025-04-30" }, { "jw.atzmaut|2025", "2025-05-01" }, { "jw.atzmaut|2024", "2024-05-14" },
+                    { "jw.shavuot|2025", "2025-06-02" }, { "jw.tishabeav|2025", "2025-08-03" }, { "jw.lagbaomer|2025", "2025-05-16" },
+                    { "ch.easter|2024", "2024-03-31" }, { "ch.easter|2025", "2025-04-20" }, { "ch.easter|2026", "2026-04-05" }, { "ch.orthoeaster|2024", "2024-05-05" },
+                    { "ch.orthoeaster|2026", "2026-04-12" }, { "ch.goodfriday|2025", "2025-04-18" }, { "ch.pentecost|2025", "2025-06-08" }, { "ch.ashwed|2025", "2025-03-05" }, { "ch.christmas|2025", "2025-12-25" },
+                    { "is.ramadan|2025", "2025-03-01" }, { "is.fitr|2025", "2025-03-30" }, { "is.adha|2025", "2025-06-06" }, { "is.newyear|2025", "2025-06-26" },
+                    { "in.mother|2025", "2025-05-11" }, { "in.father|2025", "2025-06-15" }, { "in.beer|2025", "2025-08-01" }, { "in.beer|2026", "2026-08-07" }, { "in.women|2026", "2026-03-08" } };
+                var badH8 = wantH8.Where(kv => { var pp = kv.Key.Split('|'); return dh8(pp[0], int.Parse(pp[1])) != kv.Value; }).Select(kv => kv.Key + "=" + dh8(kv.Key.Split('|')[0], int.Parse(kv.Key.Split('|')[1]))).ToList();
+                chk("calendar holidays: known dates are right (Jewish incl. Israel's moving days, Western + Orthodox Easter, Islamic, Mother's Day, Beer Day)" + (badH8.Count == 0 ? "" : " (" + string.Join(" ", badH8.Take(4)) + ")"), badH8.Count == 0);
+                int emptyH8 = 0; foreach (var h in Holidays.All) foreach (var y in new[] { 2020, 2026, 2035, 2060 }) if (Holidays.Dates(h.Id, y).Count == 0) emptyH8++;
+                chk("calendar holidays: every holiday has a date every year (2020-2060), " + Holidays.All.Count + " holidays in 4 groups", emptyH8 == 0 && Holidays.All.Count == 54 && Holidays.All.Select(h => h.Id).Distinct().Count() == 54
+                    && Holidays.All.Count(h => h.Group == "jewish") == 15 && Holidays.All.Count(h => h.Group == "christian") == 12 && Holidays.All.Count(h => h.Group == "islamic") == 9 && Holidays.All.Count(h => h.Group == "intl") == 18);
+                var trH8 = (Dictionary<string, string[]>)typeof(L).GetField("Tr", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
+                var missH8 = HolidayLang.KeysForTest.Concat(Holidays.All.Select(h => h.He)).Where(k => { string[] v; return !trH8.TryGetValue(k, out v) || v == null || v.Length != 8 || v.Any(string.IsNullOrWhiteSpace); }).ToList();
+                string curH8 = L.Code; L.Apply("en"); string enH8 = L.T(Holidays.Def("jw.hanukkah").He) + "|" + Holidays.GroupName("islamic"); L.Apply("zh"); string zhH8 = L.T(Holidays.Def("in.beer").He); L.Apply(curH8);
+                chk("calendar holidays: every holiday name and every new text exists in all 9 languages" + (missH8.Count == 0 ? "" : " (missing: " + string.Join(" | ", missH8.Take(3)) + ")"), missH8.Count == 0 && enH8 == "Hanukkah|Islam" && zhH8 == "国际啤酒日");
+                var c0_8 = new WCfg();
+                var dec_8 = new DateTime(2025, 12, 1); var decEnd_8 = new DateTime(2025, 12, 31);
+                bool defOk_8 = c0_8.holidays == null && Holidays.GroupsOn(c0_8).SequenceEqual(new[] { "mine" }) && Holidays.Between(dec_8, decEnd_8, c0_8).Count == 0;
+                var c1_8 = new WCfg { holidays = Holidays.WithGroup(c0_8, "jewish", true) };
+                var e1_8 = Holidays.Between(dec_8, decEnd_8, c1_8);
+                c1_8.holidayOff = new List<string> { "jw.hanukkah" }; var e2_8 = Holidays.Between(dec_8, decEnd_8, c1_8);
+                var c2_8 = new WCfg { holidays = "christian,islamic,intl" }; var e3_8 = Holidays.Between(dec_8, decEnd_8, c2_8);
+                var c3_8 = new WCfg { holidays = "" };
+                chk("calendar holidays: by default nothing new shows (my days only); groups and single holidays can be turned on / off", defOk_8 && c1_8.holidays == "jewish,mine" && e1_8.Any(x => x.Id == "jw.hanukkah" && x.Date == new DateTime(2025, 12, 15))
+                    && e2_8.Count == 0 && e3_8.Any(x => x.Id == "ch.christmas") && e3_8.Any(x => x.Id == "in.nye") && !e3_8.Any(x => x.Group == "jewish") && Holidays.GroupsOn(c3_8).Count == 0 && Holidays.WithGroup(c3_8, "intl", true) == "intl");
+                var my_8 = new WCfg { myDays = new List<MyDay> { new MyDay { id = "a", name = "Mom's birthday", day = 29, month = 2, yearly = true }, new MyDay { id = "b", name = "Wedding", day = 14, month = 6, year = 2026, yearly = false } } };
+                var m25_8 = Holidays.Between(new DateTime(2025, 1, 1), new DateTime(2025, 12, 31), my_8); var m28_8 = Holidays.Between(new DateTime(2028, 2, 1), new DateTime(2028, 2, 29), my_8);
+                var m26_8 = Holidays.Between(new DateTime(2026, 6, 1), new DateTime(2026, 6, 30), my_8); var myOff_8 = new WCfg { holidays = "jewish", myDays = my_8.myDays };
+                chk("calendar my days: yearly days repeat (29 Feb -> 28 Feb in other years), one-time days show only in their year, and they follow the 'My days' choice",
+                    m25_8.Count == 1 && m25_8[0].Date == new DateTime(2025, 2, 28) && m25_8[0].Group == "mine" && m28_8.Count == 1 && m28_8[0].Date == new DateTime(2028, 2, 29) && m26_8.Count(x => x.Name == "Wedding") == 1
+                    && Holidays.Between(new DateTime(2027, 6, 1), new DateTime(2027, 6, 30), my_8).Count == 0 && Holidays.Between(new DateTime(2025, 2, 1), new DateTime(2025, 2, 28), myOff_8).Count(x => x.Group == "mine") == 0
+                    && Holidays.ValidDay(29, 2, 0, true) && !Holidays.ValidDay(29, 2, 2025, false) && !Holidays.ValidDay(31, 4, 0, true) && !Holidays.ValidDay(1, 13, 0, true) && !Holidays.ValidDay(1, 1, 1800, false));
+                var sv_8 = new WidgetsCfg(); sv_8.calendar.holidays = "jewish,mine"; sv_8.calendar.holidayOff = new List<string> { "jw.purim" }; sv_8.calendar.myDays = my_8.myDays;
+                var sb_8 = WidgetStore.Parse(WidgetStore.Serialize(sv_8)); var old_8 = WidgetStore.Parse("{\"version\":2,\"calendar\":{\"on\":true,\"added\":true,\"hebrew\":true}}");
+                chk("calendar my days: the chosen groups, hidden holidays and own days are saved and read back; an older calendar setup reads as before",
+                    sb_8.calendar.holidays == "jewish,mine" && sb_8.calendar.holidayOff.SequenceEqual(new[] { "jw.purim" }) && sb_8.calendar.myDays.Count == 2 && sb_8.calendar.myDays[1].name == "Wedding" && !sb_8.calendar.myDays[1].yearly && sb_8.calendar.myDays[1].year == 2026
+                    && old_8.calendar.holidays == null && old_8.calendar.myDays == null && old_8.calendar.on);
+                // the widget itself: no dots / list by default (looks as before), dots + list when a group is on
+                bool npH8 = DeskCard.NoPlace; DeskCard.NoPlace = true; string wH8 = "";
+                try
+                {
+                    var wc0_8 = new WCfg { on = true }; var cw0_8 = new CalendarWidget(wc0_8); cw0_8.Apply(wc0_8); cw0_8.ShowForTest(new DateTime(2025, 12, 10));
+                    bool plain_8 = cw0_8.Events.Count == 0 && Tagged(cw0_8, t => t == "cal-dot" || t == "cal-events").Count == 0;
+                    var wc1_8 = new WCfg { on = true, holidays = "jewish,christian,intl,mine", myDays = new List<MyDay> { new MyDay { id = "x", name = "Test day", day = 3, month = 12, yearly = true } } };
+                    var cw1_8 = new CalendarWidget(wc1_8); cw1_8.Apply(wc1_8); cw1_8.ShowForTest(new DateTime(2025, 12, 10));
+                    bool marked_8 = cw1_8.Events.Any(x => x.Id == "jw.hanukkah") && cw1_8.Events.Any(x => x.Name == "Test day") && Tagged(cw1_8, t => t == "cal-dot").Count >= 4 && Tagged(cw1_8, t => t == "cal-events").Count == 1;
+                    wc1_8.week = true; cw1_8.Apply(wc1_8); cw1_8.ShowForTest(new DateTime(2025, 12, 24)); bool wk_8 = cw1_8.Events.Any(x => x.Id == "ch.christmas") && cw1_8.Events.All(x => x.Date >= new DateTime(2025, 12, 20) && x.Date <= new DateTime(2025, 12, 28));
+                    if (!(plain_8 && marked_8 && wk_8)) wH8 = " (plain " + plain_8 + ", marked " + marked_8 + ", week " + wk_8 + ")";
+                    cw0_8.Stop(); cw0_8.Close(); cw1_8.Stop(); cw1_8.Close();
+                }
+                catch (Exception ex) { wH8 = " (" + ex.GetType().Name + ": " + ex.Message + ")"; }
+                finally { DeskCard.NoPlace = npH8; }
+                chk("calendar widget: unchanged by default; with holidays on, the days get a dot and the month / week lists them" + wH8, wH8 == "");
+                // the settings page: group chips, holiday chips only for chosen groups, my days list + add / edit / remove
+                ManagerWindow mwH8 = null; string pH8 = ""; string wpoH8 = WidgetStore.PathOverride; WidgetStore.PathOverride = Path.Combine(tmp, "widgets-cal-test-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".json");
+                try
+                {
+                    WidgetStore.Update(c => { c.calendar.holidays = null; c.calendar.holidayOff = null; c.calendar.myDays = null; });
+                    mwH8 = new ManagerWindow(true); mwH8.ShowActivated = false; mwH8.Left = -20000; mwH8.Top = 0; mwH8.Show(); mwH8.OpenWidget("calendar"); mwH8.UpdateLayout(); PumpW(40);
+                    bool g5_8 = Tagged(mwH8, t => t.StartsWith("cal-group:")).Count == 5 && Tagged(mwH8, t => t.StartsWith("cal-item:")).Count == 0;
+                    var gj_8 = Tagged(mwH8, t => t == "cal-group:jewish").FirstOrDefault();
+                    if (gj_8 != null) gj_8.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+                    mwH8.UpdateLayout(); PumpW(20);
+                    bool jOn_8 = WidgetStore.Load().calendar.holidays == "jewish,mine" && Tagged(mwH8, t => t.StartsWith("cal-item:jw.")).Count == 15;
+                    Func<string, TextBox> tbH8 = tag => Tagged(mwH8, t => t == tag).FirstOrDefault() as TextBox;
+                    tbH8("cal-name").Text = "Grandpa"; tbH8("cal-dd").Text = "7"; tbH8("cal-mm").Text = "11";
+                    ((Button)Tagged(mwH8, t => t == "cal-save").First()).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); PumpW(20);
+                    var addH8 = WidgetStore.Load().calendar.myDays; bool added_8 = addH8 != null && addH8.Count == 1 && addH8[0].name == "Grandpa" && addH8[0].day == 7 && addH8[0].month == 11 && addH8[0].yearly;
+                    tbH8("cal-name").Text = "Bad"; tbH8("cal-dd").Text = "31"; tbH8("cal-mm").Text = "4";
+                    ((Button)Tagged(mwH8, t => t == "cal-save").First()).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); PumpW(20);
+                    bool refused_8 = WidgetStore.Load().calendar.myDays.Count == 1 && Tagged(mwH8, t => t == "cal-msg").Count == 1;
+                    string idH8 = addH8 != null && addH8.Count > 0 ? addH8[0].id : "";
+                    ((Button)Tagged(mwH8, t => t == "cal-edit:" + idH8).First()).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); PumpW(20);
+                    bool filled_8 = tbH8("cal-name").Text == "Grandpa" && Tagged(mwH8, t => t == "cal-cancel").Count == 1;
+                    tbH8("cal-name").Text = "Grandpa Avi";
+                    ((Button)Tagged(mwH8, t => t == "cal-save").First()).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); PumpW(20);
+                    var edH8 = WidgetStore.Load().calendar.myDays; bool edited_8 = edH8.Count == 1 && edH8[0].name == "Grandpa Avi" && edH8[0].id == idH8;
+                    ((Button)Tagged(mwH8, t => t == "cal-remove:" + idH8).First()).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); PumpW(20);
+                    bool removed_8 = WidgetStore.Load().calendar.myDays.Count == 0;
+                    if (!(g5_8 && jOn_8 && added_8 && refused_8 && filled_8 && edited_8 && removed_8)) pH8 = " (groups " + g5_8 + ", jewish " + jOn_8 + ", add " + added_8 + ", refuse " + refused_8 + ", edit form " + filled_8 + ", edit " + edited_8 + ", remove " + removed_8 + ")";
+                }
+                catch (Exception ex) { pH8 = " (" + ex.GetType().Name + ": " + ex.Message + ")"; }
+                finally { try { if (mwH8 != null) mwH8.Close(); } catch { } WidgetStore.PathOverride = wpoH8; }
+                chk("calendar settings: choose groups and single holidays; add, edit and remove own days (a wrong date is refused)" + pH8, pH8 == "");
+            }
+            // ---- v0.14.0 camera + microphone widget (dummy microphone + made-up privacy records: the real mic / camera are never touched)
+            {
+                var d_9 = new WidgetsCfg(); var s_9 = new WidgetsCfg(); s_9.cammic.on = true; s_9.cammic.added = true; s_9.cammic.style = "light"; s_9.cammic.placed = true; s_9.cammic.x = 120; s_9.cammic.y = 80; s_9.cammic.orient = "h";
+                var sb_9 = WidgetStore.Parse(WidgetStore.Serialize(s_9)); var old_9 = WidgetStore.Parse("{\"version\":2,\"clock\":{\"on\":true,\"added\":true}}");
+                chk("camera + mic widget: OFF by default, one of the official widgets (name, icon, store text), on / off + look + position are saved; older setups read as before",
+                    !d_9.cammic.on && !d_9.cammic.added && WidgetStore.Kinds.Contains("cammic") && !WidgetStore.Recommended.Contains("cammic") && WidgetStore.NameOf("cammic") == L.T("מצלמה ומיקרופון") && WidgetStore.GlyphOf("cammic") == "\uE8B8"
+                    && ManagerWindow.DescOf("cammic") == L.T("השתק את המיקרופון בלחיצה, וראה אם המצלמה או המיקרופון בשימוש עכשיו, ובאיזו אפליקציה.")
+                    && sb_9.cammic.on && sb_9.cammic.style == "light" && sb_9.cammic.placed && sb_9.cammic.x == 120 && sb_9.cammic.y == 80 && sb_9.cammic.orient == "h"
+                    && old_9.cammic != null && !old_9.cammic.on && old_9.clock.on);
+
+                var boot_9 = new DateTime(2026, 12, 16, 6, 0, 0, DateTimeKind.Utc); Func<DateTime, long> ft_9 = dt9 => dt9.ToFileTimeUtc();
+                var ents_9 = new List<UseEntry> {
+                    new UseEntry { Key = "C:#Apps#Discord.exe", Start = ft_9(boot_9.AddHours(1)), Stop = 0 },
+                    new UseEntry { Key = "C:#Apps#Old.exe", Start = ft_9(boot_9.AddDays(-2)), Stop = 0 },
+                    new UseEntry { Key = "C:#Apps#Closed.exe", Start = ft_9(boot_9.AddHours(1)), Stop = 0 },
+                    new UseEntry { Key = "C:#Apps#Done.exe", Start = ft_9(boot_9.AddHours(1)), Stop = ft_9(boot_9.AddHours(2)) },
+                    new UseEntry { Key = "Microsoft.WindowsCamera_8wekyb3d8bbwe", Packaged = true, Start = ft_9(boot_9.AddHours(2)), Stop = 0 },
+                    new UseEntry { Key = "D:#Other#Discord.exe", Start = ft_9(boot_9.AddHours(3)), Stop = 0 },
+                    new UseEntry { Key = "Never.Used_123", Packaged = true, Start = 0, Stop = 0 } };
+                var use_9 = PrivacyUse.InUse(ents_9, boot_9, pp9 => pp9 != @"C:\Apps\Closed.exe");
+                chk("camera + mic: 'in use now' = started and not stopped, since Windows started, by a program that is still running (old / closed / finished records ignored), one name per app (" + string.Join(", ", use_9) + ")",
+                    use_9.SequenceEqual(new[] { "Discord", "WindowsCamera" }) && PrivacyUse.PackagedName("Files_1y0xx7n9077q4") == "Files" && PrivacyUse.InUse(new List<UseEntry>(), boot_9, null).Count == 0);
+
+                // Windows' privacy records, read from a temporary key of our own (deleted right after)
+                string rk_9 = @"Software\DeskPodsSelfTest\cm" + Guid.NewGuid().ToString("N").Substring(0, 8); string rErr_9 = "";
+                try
+                {
+                    using (var k9 = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(rk_9 + @"\microphone\NonPackaged\C:#DeskPodsTest#nothere.exe"))
+                    { k9.SetValue("LastUsedTimeStart", DateTime.UtcNow.ToFileTimeUtc(), Microsoft.Win32.RegistryValueKind.QWord); k9.SetValue("LastUsedTimeStop", 0L, Microsoft.Win32.RegistryValueKind.QWord); }
+                    using (var k9 = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(rk_9 + @"\webcam\Some.CameraApp_abc123"))
+                    { k9.SetValue("LastUsedTimeStart", DateTime.UtcNow.AddMinutes(-5).ToFileTimeUtc(), Microsoft.Win32.RegistryValueKind.QWord); k9.SetValue("LastUsedTimeStop", 0L, Microsoft.Win32.RegistryValueKind.QWord); }
+                    PrivacyUse.BaseOverride = rk_9;
+                    var rm_9 = PrivacyUse.Read("microphone"); var rw_9 = PrivacyUse.Read("webcam");
+                    var nm_9 = PrivacyUse.Now("microphone"); var nw_9 = PrivacyUse.Now("webcam");
+                    if (!(rm_9.Count == 1 && !rm_9[0].Packaged && rm_9[0].Key == "C:#DeskPodsTest#nothere.exe" && rm_9[0].Start > 0 && rm_9[0].Stop == 0)) rErr_9 += " mic-read";
+                    if (!(rw_9.Count == 1 && rw_9[0].Packaged && rw_9[0].Key == "Some.CameraApp_abc123")) rErr_9 += " cam-read";
+                    if (nm_9.Count != 0) rErr_9 += " closed-program-counted";
+                    if (!nw_9.SequenceEqual(new[] { "CameraApp" })) rErr_9 += " cam-now(" + string.Join(",", nw_9) + ")";
+                }
+                catch (Exception ex) { rErr_9 += " " + ex.GetType().Name + ": " + ex.Message; }
+                finally
+                {
+                    PrivacyUse.BaseOverride = null;
+                    try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(rk_9, false); } catch { }
+                    try { using (var pk9 = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\DeskPodsSelfTest")) if (pk9 != null && pk9.SubKeyCount == 0 && pk9.ValueCount == 0) { pk9.Close(); Microsoft.Win32.Registry.CurrentUser.DeleteSubKey(@"Software\DeskPodsSelfTest", false); } } catch { }
+                }
+                bool gone_9 = true; using (var k9 = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(rk_9)) gone_9 = k9 == null;
+                var real_9 = PrivacyUse.Now("webcam");   // the real records: read only, must not throw
+                chk("camera + mic: Windows' privacy records are read (desktop apps + Store apps, microphone + camera); the test key is removed" + rErr_9, rErr_9 == "" && gone_9 && real_9 != null);
+
+                // the widget, with a made-up microphone and made-up apps
+                bool npC9 = DeskCard.NoPlace; DeskCard.NoPlace = true; string wC9 = ""; CamMicWidget w_9 = null;
+                bool? fake_9 = false; int sets_9 = 0; var micUse_9 = new List<string> { "Discord", "Zoom" }; var camUse_9 = new List<string>();
+                MicMute.TestGet = () => fake_9; MicMute.TestSet = v9 => { fake_9 = v9; sets_9++; };
+                PrivacyUse.TestUse = cap9 => cap9 == "microphone" ? new List<string>(micUse_9) : new List<string>(camUse_9);
+                try
+                {
+                    var wc_9 = new WCfg { on = true }; WidgetStore.FixOne(wc_9); w_9 = new CamMicWidget(wc_9); w_9.Apply(wc_9); w_9.PollForTest();
+                    var t1_9 = Texts9(w_9);
+                    bool a_9 = t1_9.Contains(L.T("המיקרופון פועל")) && t1_9.Contains(string.Format(L.T("בשימוש עכשיו: {0}"), "Discord, Zoom")) && t1_9.Contains(L.T("לא בשימוש")) && w_9.MicButton != null && (w_9.MicButton.Tag as string) == "ia";
+                    w_9.ClickMic(); var t2_9 = Texts9(w_9); bool b_9 = fake_9 == true && w_9.MutedNow == true && t2_9.Contains(L.T("המיקרופון מושתק")) && t2_9.Contains(L.T("לחץ כדי לבטל השתקה"));
+                    w_9.ClickMic(); bool c_9 = fake_9 == false && w_9.MutedNow == false && sets_9 == 2;
+                    camUse_9.Add("WindowsCamera"); micUse_9.Clear(); w_9.PollForTest(); var t3_9 = Texts9(w_9);
+                    bool d9 = t3_9.Contains(string.Format(L.T("בשימוש עכשיו: {0}"), "WindowsCamera")) && t3_9.Contains(L.T("לא בשימוש")) && w_9.CamApps.Count == 1 && w_9.MicApps.Count == 0;
+                    MicMute.TestGet = () => null; w_9.PollForTest(); w_9.ClickMic(); var t4_9 = Texts9(w_9);
+                    bool e_9 = w_9.MutedNow == null && t4_9.Contains(L.T("לא נמצא מיקרופון")) && sets_9 == 2;
+                    wc_9.orient = "h"; w_9.Apply(wc_9); bool f_9 = Texts9(w_9).Contains(L.T("מצלמה ומיקרופון"));
+                    if (!(a_9 && b_9 && c_9 && d9 && e_9 && f_9)) wC9 = " (shows " + a_9 + ", mute " + b_9 + ", unmute " + c_9 + ", camera " + d9 + ", no mic " + e_9 + ", wide " + f_9 + ")";
+                }
+                catch (Exception ex) { wC9 = " (" + ex.GetType().Name + ": " + ex.Message + ")"; }
+                finally { MicMute.TestGet = null; MicMute.TestSet = null; PrivacyUse.TestUse = null; try { if (w_9 != null) { w_9.Stop(); w_9.Close(); } } catch { } DeskCard.NoPlace = npC9; }
+                chk("camera + mic widget: shows mic on / muted / no microphone, a click mutes and unmutes, and which apps use the mic or the camera" + wC9, wC9 == "");
+
+                int miss_9 = 0; foreach (var k9 in CamMicLang.KeysForTest) foreach (var c9 in L.Codes) { string v9 = L.In(c9, k9); if (string.IsNullOrEmpty(v9) || (c9 != "he" && v9 == k9)) miss_9++; }
+                chk("camera + mic widget: every new text in all 9 languages (missing " + miss_9 + ")", miss_9 == 0 && CamMicLang.KeysForTest.Length == 19 && L.In("en", "מצלמה ומיקרופון") == "Camera & microphone" && L.In("zh", "מצלמה") == "摄像头");
+
+                // its settings page
+                ManagerWindow mw_9 = null; string pC9 = ""; string wpo_9 = WidgetStore.PathOverride; WidgetStore.PathOverride = Path.Combine(tmp, "widgets-cammic-test-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".json");
+                try
+                {
+                    mw_9 = new ManagerWindow(true); mw_9.ShowActivated = false; mw_9.Left = -20000; mw_9.Top = 0; mw_9.Show(); mw_9.OpenWidget("cammic"); mw_9.UpdateLayout(); PumpW(40);
+                    var tp_9 = Texts9(mw_9);
+                    foreach (var need9 in new[] { "מצלמה ומיקרופון", "השתקת המיקרופון", "מה בשימוש עכשיו", "כיבוי המצלמה", "הגדרות פרטיות של המצלמה", "הגדרות פרטיות של המיקרופון", "הצג על שולחן העבודה", "מיקום על המסך" })
+                        if (!tp_9.Contains(L.T(need9))) pC9 += " missing '" + need9 + "'";
+                }
+                catch (Exception ex) { pC9 = " (" + ex.GetType().Name + ": " + ex.Message + ")"; }
+                finally { try { if (mw_9 != null) mw_9.Close(); } catch { } WidgetStore.PathOverride = wpo_9; }
+                chk("camera + mic settings page: on / off, look, position, and how it works + buttons to Windows' camera / microphone privacy settings" + pC9, pC9 == "");
+            }
+            // ---- v0.14.0 large Steam widget (made-up Steam files, games, friends and sales: nothing is launched, nothing goes online)
+            {
+                var d_s = new WidgetsCfg(); var s_s = new WidgetsCfg(); s_s.steam.on = true; s_s.steam.parts = "cont,ach"; s_s.steam.orient = "h";
+                var sb_s = WidgetStore.Parse(WidgetStore.Serialize(s_s)); var old_s = WidgetStore.Parse("{\"version\":2,\"clock\":{\"on\":true,\"added\":true}}");
+                chk("Steam widget: OFF by default, one of the official widgets (name, icon, store text); all 5 parts on by default; the chosen parts are saved; older setups read as before",
+                    !d_s.steam.on && !d_s.steam.added && WidgetStore.Kinds.Contains("steam") && WidgetStore.NameOf("steam") == "Steam" && WidgetStore.GlyphOf("steam") == "\uE7FC"
+                    && ManagerWindow.DescOf("steam") == L.T("ווידג'ט Steam גדול: המשך לשחק, זמן משחק, הישגים אחרונים, חברים מחוברים ומבצעים מרשימת המשאלות.")
+                    && SteamWidget.On(d_s.steam).SetEquals(SteamWidget.Parts) && SteamWidget.Parts.Length == 5 && sb_s.steam.parts == "cont,ach" && SteamWidget.On(sb_s.steam).SetEquals(new[] { "cont", "ach" })
+                    && SteamWidget.On(new WCfg { parts = "" }).Count == 0 && old_s.steam != null && !old_s.steam.on && old_s.steam.parts == null);
+
+                // achievements from Steam's own files (appcache\stats), written here with made-up values
+                string sd_s = Path.Combine(tmp, "steam-stats-" + Guid.NewGuid().ToString("N").Substring(0, 6)); Directory.CreateDirectory(sd_s);
+                long now_s = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
+                var u_s = new List<byte>(); KvN(u_s, "cache"); KvI(u_s, "crc", 1234); KvN(u_s, "1"); KvI(u_s, "data", 11); KvN(u_s, "AchievementTimes");
+                KvI(u_s, "0", (int)(now_s - 3 * 86400)); KvI(u_s, "1", (int)(now_s - 3600)); KvI(u_s, "3", (int)(now_s - 2 * 86400)); KvI(u_s, "2", (int)now_s);
+                u_s.Add(8); u_s.Add(8); u_s.Add(8); u_s.Add(8);
+                File.WriteAllBytes(Path.Combine(sd_s, "UserGameStats_123_500.bin"), u_s.ToArray());
+                File.WriteAllBytes(Path.Combine(sd_s, "UserGameStats_999_500.bin"), u_s.ToArray());
+                var sc_s = new List<byte>(); KvN(sc_s, "500"); KvN(sc_s, "stats"); KvN(sc_s, "1"); KvN(sc_s, "bits");
+                foreach (var bt in new[] { new[] { "0", "Zero", "Zéro" }, new[] { "1", "One", null }, new[] { "3", "Three", null } })
+                { KvN(sc_s, bt[0]); KvS(sc_s, "name", "ACH_" + bt[0]); KvN(sc_s, "display"); KvN(sc_s, "name"); KvS(sc_s, "english", bt[1]); if (bt[2] != null) KvS(sc_s, "french", bt[2]); sc_s.Add(8); sc_s.Add(8); sc_s.Add(8); }
+                sc_s.Add(8); KvS(sc_s, "type", "ACHIEVEMENTS"); sc_s.Add(8); sc_s.Add(8); KvS(sc_s, "gamename", "Fish Game"); sc_s.Add(8); sc_s.Add(8);
+                File.WriteAllBytes(Path.Combine(sd_s, "UserGameStatsSchema_500.bin"), sc_s.ToArray());
+                var ra_s = SteamAch.Recent(sd_s, "123", null, "english", 5); var rf_s = SteamAch.Recent(sd_s, "123", id_s => id_s == "500" ? "My Fish" : null, "french", 2);
+                chk("Steam achievements: read from Steam's own files on the PC, newest first, a re-locked one left out, names in the app language (English when missing), only this account (" + string.Join(", ", ra_s.Select(aa_s => aa_s.Name)) + ")",
+                    ra_s.Select(aa_s => aa_s.Name).SequenceEqual(new[] { "One", "Three", "Zero" }) && ra_s.All(aa_s => aa_s.Game == "Fish Game" && aa_s.AppId == "500") && ra_s[0].Unlocked == now_s - 3600
+                    && rf_s.Count == 2 && rf_s[0].Name == "One" && rf_s[0].Game == "My Fish" && SteamAch.Recent(sd_s, "123", null, "french", 5).Last().Name == "Zéro"
+                    && SteamAch.Recent(sd_s, "777", null, "english", 5).Count == 0 && SteamAch.Recent(Path.Combine(sd_s, "nope"), "123", null, "english", 5).Count == 0 && SteamAch.SteamLang("pt") == "brazilian" && SteamAch.SteamLang("he") == "english"
+                    && BinKv.Parse(new byte[] { 0, 0x41, 0 }) != null);
+
+                // wishlist sales: Steam's public answers (samples)
+                var wl_s = SteamWish.ParseWishlist("{\"response\":{\"items\":[{\"appid\":1011670,\"priority\":0},{\"appid\":2253100,\"priority\":0},{\"appid\":4200110}]}}");
+                var pr_s = SteamWish.ParsePrices("{\"1011670\":{\"success\":true,\"data\":{\"price_overview\":{\"currency\":\"ILS\",\"initial\":5595,\"final\":5595,\"discount_percent\":0,\"final_formatted\":\"₪55.95\"}}},\"2253100\":{\"success\":true,\"data\":{\"price_overview\":{\"initial\":7995,\"final\":5996,\"discount_percent\":25,\"initial_formatted\":\"₪79.95\",\"final_formatted\":\"₪59.96\"}}},\"4200110\":{\"success\":true,\"data\":[]}}");
+                chk("Steam wishlist sales: the wishlist and its prices are read, only games on sale are kept (biggest discount first); a private / empty wishlist gives nothing",
+                    wl_s.SequenceEqual(new[] { "1011670", "2253100", "4200110" }) && pr_s.Count == 1 && pr_s[0].AppId == "2253100" && pr_s[0].Pct == 25 && pr_s[0].Price == "₪59.96" && pr_s[0].Was == "₪79.95"
+                    && SteamWish.ParseWishlist("{\"response\":{}}").Count == 0 && SteamWish.ParseWishlist("oops").Count == 0 && SteamWish.ParseName("{\"9\":{\"success\":true,\"data\":{\"name\":\"Galaxy Quest\"}}}", "9") == "Galaxy Quest"
+                    && SteamData.SteamId64("1079792362") == "76561199040058090");
+
+                // continue playing / play time from the Games folder's Steam data
+                var g1_s = new GameInfo { Key = "steam:1", Id = "1", Name = "Space Raiders", Launcher = "Steam", LauncherMinutes = 2520, LauncherLastPlayed = now_s - 3600 };
+                var g2_s = new GameInfo { Key = "steam:2", Id = "2", Name = "Farm Story", Launcher = "Steam", LauncherMinutes = 860, LauncherLastPlayed = now_s - 86400 * 2 };
+                var g3_s = new GameInfo { Key = "steam:3", Id = "3", Name = "Night Racer", Launcher = "Steam", LauncherMinutes = 4100, LauncherLastPlayed = now_s - 86400 * 6 };
+                var g4_s = new GameInfo { Key = "steam:4", Id = "4", Name = "Never Played", Launcher = "Steam", LauncherMinutes = -1, LauncherLastPlayed = 0 };
+                var gl_s = new List<GameInfo> { g4_s, g2_s, g3_s, g1_s };
+                chk("Steam widget: 'continue playing' = last played first, 'play time' = total + most played (never-played games left out)",
+                    SteamData.ContinueList(gl_s, 3).Select(gg_s => gg_s.Id).SequenceEqual(new[] { "1", "2", "3" }) && SteamData.MostPlayed(gl_s, 2).Select(gg_s => gg_s.Id).SequenceEqual(new[] { "3", "1" }) && SteamData.TotalMinutes(gl_s) == 2520 + 860 + 4100 && SteamData.ContinueList(null, 3).Count == 0);
+
+                // the widget itself, with made-up data
+                bool npS = DeskCard.NoPlace; DeskCard.NoPlace = true; string wS = ""; SteamWidget w_s = null; GameInfo played_s = null; string opened_s = null;
+                string wpoS = WidgetStore.PathOverride; WidgetStore.PathOverride = Path.Combine(tmp, "widgets-steam-test-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".json");
+                var snapS = new SteamSnap { Games = gl_s, Account = "123", At = DateTime.UtcNow, Ach = ra_s }; bool noSteam_s = false; List<SteamSale> salesS = new List<SteamSale> { new SteamSale { AppId = "9", Name = "Galaxy Quest", Pct = 40, Price = "$17.99", Was = "$29.99" } };
+                SteamData.TestSnap = () => noSteam_s ? new SteamSnap { NoSteam = true, At = DateTime.UtcNow } : snapS; SteamData.TestSales = () => salesS;
+                SteamData.PlayOverride = gg_s => played_s = gg_s; SteamData.OpenOverride = uu_s => opened_s = uu_s; SteamData.FriendsSource = null; SteamWidget.ResetForTest();
+                try
+                {
+                    WidgetStore.Update(c => { c.steam.on = true; c.steam.added = true; c.steam.parts = null; });
+                    var wc_s = WidgetStore.Load().steam; w_s = new SteamWidget(wc_s); w_s.Apply(wc_s); w_s.LoadForTest();
+                    var t1_s = Texts9(w_s);
+                    bool a_s = SteamWidget.Parts.All(pp_s => t1_s.Contains(SteamWidget.PartName(pp_s))) && t1_s.Contains("Space Raiders") && t1_s.Contains("One") && t1_s.Contains("Galaxy Quest") && t1_s.Contains("-40%")
+                        && t1_s.Contains(L.T("לא מחובר")) && t1_s.Contains(GameFmt.Playtime(2520 + 860 + 4100, L.T)) && !t1_s.Contains("Never Played") && Tagged(w_s, t => t == "steam-friends-off").Count == 1;
+                    w_s.PlayForTest(0); bool b_s = played_s != null && played_s.Key == "steam:1";
+                    w_s.ToggleChips(); bool c_s = w_s.ChipsOpen && Tagged(w_s, t => t == "steam-chips").Count == 1;
+                    w_s.TogglePart("sales"); w_s.TogglePart("time");
+                    bool d_s2 = Tagged(w_s, t => t == "steam-part:sales").Count == 0 && Tagged(w_s, t => t == "steam-part:time").Count == 0 && Tagged(w_s, t => t == "steam-part:cont").Count == 1 && WidgetStore.Load().steam.parts == "cont,ach,friends";
+                    w_s.TogglePart("sales"); bool e_s = WidgetStore.Load().steam.parts == "cont,ach,friends,sales" && Tagged(w_s, t => t == "steam-part:sales").Count == 1;
+                    SteamData.FriendsSource = () => new List<SteamFriend> { new SteamFriend { Name = "Alex", Game = "Night Racer", Online = true }, new SteamFriend { Name = "Dana", Online = true }, new SteamFriend { Name = "Off", Online = false } };
+                    w_s.LoadForTest(); var t2_s = Texts9(w_s);
+                    bool f_s = t2_s.Contains("Alex") && t2_s.Contains(string.Format(L.T("משחק ב-{0}"), "Night Racer")) && t2_s.Contains(L.T("מחובר")) && !t2_s.Contains("Off") && Tagged(w_s, t => t == "steam-friends-off").Count == 0;
+                    SteamData.FriendsSource = () => new List<SteamFriend>(); salesS = null; w_s.LoadForTest(); var t3_s = Texts9(w_s);
+                    bool g_s = t3_s.Contains(L.T("אין כרגע חברים מחוברים.")) && t3_s.Contains(L.T("לא ניתן לקרוא את רשימת המשאלות. היא צריכה להיות ציבורית בהגדרות הפרטיות של Steam."));
+                    noSteam_s = true; SteamData.FriendsSource = null; w_s.LoadForTest(); var t4_s = Texts9(w_s);
+                    bool h_s = t4_s.Contains(L.T("לא נמצא Steam במחשב הזה.")) && t4_s.Contains(L.T("לא מחובר"));
+                    foreach (var pp_s in SteamWidget.Parts.ToList()) if (SteamWidget.On(w_s.C).Contains(pp_s)) w_s.TogglePart(pp_s);
+                    bool i_s = Texts9(w_s).Contains(L.T("כל החלקים כבויים. לחץ על ⋯ כדי לבחור מה להציג.")) && WidgetStore.Load().steam.parts == "";
+                    if (!(a_s && b_s && c_s && d_s2 && e_s && f_s && g_s && h_s && i_s)) wS = " (shows " + a_s + ", play " + b_s + ", chips " + c_s + ", hide " + d_s2 + ", show " + e_s + ", friends " + f_s + ", empty " + g_s + ", no steam " + h_s + ", all off " + i_s + ")";
+                }
+                catch (Exception ex) { wS = " (" + ex.GetType().Name + ": " + ex.Message + ")"; }
+                finally
+                {
+                    SteamData.TestSnap = null; SteamData.TestSales = null; SteamData.PlayOverride = null; SteamData.OpenOverride = null; SteamData.FriendsSource = null;
+                    try { if (w_s != null) { w_s.Stop(); w_s.Close(); } } catch { } SteamWidget.ResetForTest(); WidgetStore.PathOverride = wpoS; DeskCard.NoPlace = npS;
+                }
+                chk("Steam widget: continue playing (with play buttons), play time, achievements, friends ('not connected' when there is no data, never made up), wishlist sales; parts turn on / off right from the widget and are saved" + wS, wS == "");
+
+                var real_s = SteamData.Read();   // this PC's real Steam files: read only, must not throw
+                int miss_s = 0; foreach (var k9 in SteamLang.KeysForTest) foreach (var c9 in L.Codes) { string v9 = L.In(c9, k9); if (string.IsNullOrEmpty(v9) || (c9 != "he" && v9 == k9)) miss_s++; }
+                chk("Steam widget: every text in all 9 languages (missing " + miss_s + "); reading this PC's Steam data works (" + (real_s.NoSteam ? "no Steam here" : real_s.Games.Count + " games, " + real_s.Ach.Count + " recent achievements") + ")",
+                    miss_s == 0 && SteamLang.KeysForTest.Length == 31 && L.In("en", "חברים מחוברים") == "Friends online" && real_s != null);
+
+                ManagerWindow mw_s = null; string pS = ""; string wpoS2 = WidgetStore.PathOverride; WidgetStore.PathOverride = Path.Combine(tmp, "widgets-steam-page-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".json");
+                try
+                {
+                    mw_s = new ManagerWindow(true); mw_s.ShowActivated = false; mw_s.Left = -20000; mw_s.Top = 0; mw_s.Show(); mw_s.OpenWidget("steam"); mw_s.UpdateLayout(); PumpW(40);
+                    var tp_s = Texts9(mw_s);
+                    foreach (var need9 in SteamWidget.Parts.Select(SteamWidget.PartName).Concat(new[] { L.T("איך זה עובד"), L.T("הצג על שולחן העבודה"), L.T("מיקום על המסך") }))
+                        if (!tp_s.Contains(need9)) pS += " missing '" + need9 + "'";
+                    if (Tagged(mw_s, t => t == "toggle").Count < 6) pS += " toggles";
+                }
+                catch (Exception ex) { pS = " (" + ex.GetType().Name + ": " + ex.Message + ")"; }
+                finally { try { if (mw_s != null) mw_s.Close(); } catch { } WidgetStore.PathOverride = wpoS2; }
+                chk("Steam settings page: on / off, look, position, and a switch for each part + how it works" + pS, pS == "");
             }
             // ---- v0.13.2 layout: badges never clipped, grids follow the window width
             {
@@ -495,6 +777,24 @@ static class WidgetSelfTest
         for (int i = 0; i < n; i++) { var r = FindFirst<T>(VisualTreeHelper.GetChild(d, i)); if (r != null) return r; }
         if (n == 0) foreach (var c in LogicalTreeHelper.GetChildren(d)) { var dc = c as DependencyObject; if (dc != null) { var r = FindFirst<T>(dc); if (r != null) return r; } }
         return null;
+    }
+    static void KvT(List<byte> b, string s) { b.AddRange(System.Text.Encoding.UTF8.GetBytes(s)); b.Add(0); }
+    static void KvN(List<byte> b, string k) { b.Add(0); KvT(b, k); }
+    static void KvI(List<byte> b, string k, int v) { b.Add(2); KvT(b, k); b.AddRange(BitConverter.GetBytes(v)); }
+    static void KvS(List<byte> b, string k, string v) { b.Add(1); KvT(b, k); KvT(b, v); }
+    static HashSet<string> Texts9(DependencyObject d)
+    {
+        var r = new HashSet<string>(); var seen = new HashSet<DependencyObject>(); var st = new Stack<DependencyObject>(); st.Push(d);
+        while (st.Count > 0)
+        {
+            var x = st.Pop(); if (x == null || !seen.Add(x)) continue;
+            var tb = x as TextBlock; if (tb != null && !string.IsNullOrEmpty(tb.Text)) r.Add(tb.Text);
+            var cc = x as ContentControl; if (cc != null && cc.Content is string) r.Add((string)cc.Content);
+            int n = 0; try { n = (x is Visual) ? VisualTreeHelper.GetChildrenCount(x) : 0; } catch { }
+            for (int i = 0; i < n; i++) st.Push(VisualTreeHelper.GetChild(x, i));
+            foreach (var c in LogicalTreeHelper.GetChildren(x)) { var dc = c as DependencyObject; if (dc != null) st.Push(dc); }
+        }
+        return r;
     }
     static List<FrameworkElement> Tagged(DependencyObject d, Func<string, bool> want)
     {

@@ -38,7 +38,7 @@ static class UpdateNotice
     // v0.9.5-beta highlights (Welcome button in Settings, live refresh) + the faster startup from v0.9.4 + the always-true "featherweight" line
     // v0.9.5: type-to-search, smart sort, folder color + symbol, settings backup, smooth mixed-refresh-rate animations
     // v0.10.0: Games folder, Game Mode, All folders view, smoothness, safe folder delete, Recycle Bin
-    public static readonly string[] Highlights = Release010.LangKeys;
+    public static readonly string[] Highlights = Release0140.LangKeys;   // v0.14.0
 
     // pure decision (self-tested):
     //  * same lastSeenVersion as this build            -> no notice
@@ -287,5 +287,40 @@ static class Release010
         "גלילה חלקה, וכל האנימציות (כולל ריבוע הגרירה) רצות בקצב הרענון של המסך.",
         "מחיקת תיקייה מחזירה את הקבצים שלך לשולחן העבודה ושולחת את קיצורי הדרך לסל המיחזור.",
         "סל המיחזור בתפריט וגם כאריח, ופחות זיכרון בזמן מנוחה.",
+    };
+}
+
+// ---------------------------------------------------------------- v0.13.7-beta: built-in "What's new" lines (all 9 languages, self-tested)
+static class Release0137
+{
+    // the version these lines describe: the self-test fails if the app version moves on without new lines
+    public const string Version = "0.13.7-beta";
+    public static readonly string[] LangKeys = {
+        "ווידג'טים על שולחן העבודה: שעון, מזג אוויר, מניות, מוזיקה, ביצועי מחשב, טיימר, לוח שנה ופתקים.",
+        "חנות ווידג'טים: ווידג'טים רשמיים ושל הקהילה, עם סימון אימות.",
+        "תיקייה נעולה: הקבצים בה מוצפנים ונפתחים רק עם סיסמה או עם Windows Hello.",
+        "אפשר לגרור את סל המיחזור לתוך תיקיות.",
+        "שעונים בעולם: בוחרים ערים מכל העולם, בכל שפה, ומסדרים אותן.",
+        "כל הווידג'טים וכל הטקסטים החדשים ב־9 שפות.",
+        "תיקוני יציבות ובאגים: שמירה בטוחה יותר של תיקיות והגדרות, ועדכון אוטומטי של ווידג'טים מהקהילה.",
+        "הסלוגן החדש שלנו: \"שולחן העבודה שלך, סוף סוף נקי.\""
+    };
+}
+
+// ---------------------------------------------------------------- v0.14.0-beta: built-in "What's new" lines (all 9 languages, self-tested)
+static class Release0140
+{
+    // the version these lines describe: the self-test fails if the app version moves on without new lines
+    public const string Version = "0.14.0-beta";
+    public static readonly string[] LangKeys = {
+        "לוח שנה: חגים ומועדים מיהדות, מנצרות ומאסלאם, וימים בין־לאומיים כמו יום האם ויום הבירה.",
+        "בוחרים מה להציג בלוח השנה: קבוצות שלמות או חגים בודדים.",
+        "הימים שלי: מוסיפים ימים מיוחדים משלך, עורכים ומוחקים אותם, עם אפשרות לחזרה כל שנה.",
+        "ווידג'ט מצלמה ומיקרופון: משתיקים את המיקרופון בלחיצה ורואים איזו אפליקציה משתמשת במצלמה או במיקרופון.",
+        "ווידג'ט Steam גדול: המשך לשחק, זמן משחק, הישגים אחרונים, חברים מחוברים ומבצעים מרשימת המשאלות, וכל חלק נדלק ונכבה ישר מהווידג'ט.",
+        "12 ווידג'טים חדשים: פינג ורשת, הורדות אחרונות, סוללת אביזרים, צילום מסך והקלטה, התרעות חירום, מעקב מים, מילה וציטוט יומי, הרגלים יומיים, רדיו, חדשות, טיימר לבישול וסטטוס Discord.",
+        "חזרה לגרסה קודמת: בהגדרות > עדכונים בוחרים כל גרסה שפורסמה, והיא מותקנת אוטומטית.",
+        "ווידג'טים חדשים מסומנים \"נוצר על ידי היוצר\" עד שייבדקו לעומק.",
+        "רשימת \"מה חדש\" באפליקציה מציגה עכשיו את השינויים של הגרסה הנוכחית.",
     };
 }

@@ -55,10 +55,28 @@ public class WCfg
     public bool week { get; set; }        // calendar: this week only (compact)
     public string metrics { get; set; }   // PC performance: cpu,gpu,ram,disk,temp
     public List<string> cities { get; set; } // v0.13.2 world clocks: city ids in order (null = the default set)
+    public string holidays { get; set; }  // v0.14.0 calendar: shown groups "jewish,christian,islamic,intl,mine" (null = Holidays.DefaultGroups)
+    public List<string> holidayOff { get; set; } // calendar: holidays the user hid one by one
+    public List<MyDay> myDays { get; set; }   // calendar: the user's own days (birthdays, anniversaries...)
+    public string parts { get; set; }     // v0.14.0 Steam widget: shown parts "cont,time,ach,friends,sales" (null = all)
+    public string host { get; set; }      // v0.14.0 ping: the address pinged ("" = 1.1.1.1)
+    public int goal { get; set; }         // water: glasses a day
+    public int count { get; set; }        // water: glasses on "day"
+    public string day { get; set; }       // water: yyyy-MM-dd of "count"
+    public List<string> items { get; set; }  // habits: the habits / cooking: "name | minutes" (null = the built-in ones)
+    public List<string> log { get; set; }    // habits: "habit|yyyy-MM-dd" done
+    public string areas { get; set; }     // alerts: the user's areas, comma separated ("" = the whole country)
+    public bool mute { get; set; }        // alerts / cooking: no sound
+    public string show { get; set; }      // word + quote: both | word | quote
+    public string station { get; set; }   // radio: station name
+    public string stationUrl { get; set; } // radio: stream address (http / https)
+    public int volume { get; set; }       // radio: 0 - 100
+    public string feed { get; set; }      // news: RSS / Atom address (null = by app language)
+    public string server { get; set; }    // Discord: a server id for its public widget ("" = none)
     public WCfg()
     {
         id = ""; style = "glass"; opacity = 82; scale = 100; orient = "v"; anchor = "tr"; design = "digital"; h24 = true; rows = 5;
-        city = ""; autoLoc = true; units = "c"; sym = ""; text = ""; minutes = 25; breakMin = 5; hebrew = true; metrics = "cpu,gpu,ram,disk,temp";
+        city = ""; autoLoc = true; units = "c"; sym = ""; text = ""; minutes = 25; breakMin = 5; hebrew = true; metrics = "cpu,gpu,ram,disk,temp"; goal = 8; volume = 60; show = "both"; host = ""; areas = ""; server = "";
     }
     public WCfg Clone() { return (WCfg)MemberwiseClone(); }
 }
@@ -76,6 +94,20 @@ public class WidgetsCfg
     public WCfg calendar { get; set; }
     public WCfg listen { get; set; }      // v0.12.4 listening summary
     public WCfg worldclock { get; set; }  // v0.13.2 world clocks (cities chosen by the user)
+    public WCfg cammic { get; set; }      // v0.14.0 camera + microphone (mute the mic, see what uses the camera / mic)
+    public WCfg steam { get; set; }       // v0.14.0 large Steam widget
+    public WCfg ping { get; set; }
+    public WCfg downloads { get; set; }
+    public WCfg battery { get; set; }
+    public WCfg capture { get; set; }
+    public WCfg alerts { get; set; }
+    public WCfg water { get; set; }
+    public WCfg daily { get; set; }
+    public WCfg habits { get; set; }
+    public WCfg radio { get; set; }
+    public WCfg news { get; set; }
+    public WCfg cooking { get; set; }
+    public WCfg discord { get; set; }
     public List<WCfg> community { get; set; }   // v0.13 installed community widgets (id = package id)
     public string storeUrl { get; set; }        // v0.13 community catalog (https, or a local file for testing)
     public bool communityWarnSkip { get; set; } // v0.13 "don't show this warning again"
@@ -92,14 +124,15 @@ public class WidgetsCfg
     {
         version = 2;   // v2: widgets are added from the store (older files: whatever was on stays added)
         stocks = new WCfg { anchor = "tr" }; music = new WCfg { anchor = "br", orient = "h" }; clock = new WCfg { anchor = "tl" }; weather = new WCfg { anchor = "bl" };
-        perf = new WCfg { anchor = "tr" }; note = new WCfg { anchor = "tl" }; timer = new WCfg { anchor = "c" }; calendar = new WCfg { anchor = "tr" }; listen = new WCfg { anchor = "bl", period = "week" }; worldclock = new WCfg { anchor = "tl" };
+        perf = new WCfg { anchor = "tr" }; note = new WCfg { anchor = "tl" }; timer = new WCfg { anchor = "c" }; calendar = new WCfg { anchor = "tr" }; listen = new WCfg { anchor = "bl", period = "week" }; worldclock = new WCfg { anchor = "tl" }; cammic = new WCfg { anchor = "br" }; steam = new WCfg { anchor = "tl" };
+        ping = new WCfg { anchor = "tr" }; downloads = new WCfg { anchor = "br" }; battery = new WCfg { anchor = "tr" }; capture = new WCfg { anchor = "br" }; alerts = new WCfg { anchor = "tr" }; water = new WCfg { anchor = "bl" }; daily = new WCfg { anchor = "tl" }; habits = new WCfg { anchor = "tl" }; radio = new WCfg { anchor = "br" }; news = new WCfg { anchor = "tl" }; cooking = new WCfg { anchor = "c" }; discord = new WCfg { anchor = "tr" };
         community = new List<WCfg>(); storeUrl = CwCatalog.DefaultUrl;
         watch = new List<string> { "^GSPC", "AAPL", "TSLA", "BTC-USD", "ETH-USD", "USDILS=X" };
         compare = new List<string>(); range = "1mo"; pins = new List<WCfg>(); notes = new List<WCfg>(); storeFilter = "official"; storeSort = "stars"; storeView = "grid"; storeChips = new List<string>();
     }
     public WCfg Get(string kind)
     {
-        switch (kind) { case "stocks": return stocks; case "music": return music; case "clock": return clock; case "weather": return weather; case "perf": return perf; case "note": return note; case "timer": return timer; case "calendar": return calendar; case "listen": return listen; case "worldclock": return worldclock; }
+        switch (kind) { case "stocks": return stocks; case "music": return music; case "clock": return clock; case "weather": return weather; case "perf": return perf; case "note": return note; case "timer": return timer; case "calendar": return calendar; case "listen": return listen; case "worldclock": return worldclock; case "cammic": return cammic; case "steam": return steam; case "ping": return ping; case "downloads": return downloads; case "battery": return battery; case "capture": return capture; case "alerts": return alerts; case "water": return water; case "daily": return daily; case "habits": return habits; case "radio": return radio; case "news": return news; case "cooking": return cooking; case "discord": return discord; }
         if (kind != null && kind.StartsWith("pin:")) { string id = kind.Substring(4); return pins.FirstOrDefault(p => p.id == id); }
         if (kind != null && kind.StartsWith("note:") && notes != null) { string id = kind.Substring(5); return notes.FirstOrDefault(p => p.id == id); }
         if (kind != null && kind.StartsWith("cw:") && community != null) { string id = kind.Substring(3); return community.FirstOrDefault(p => p.id == id); }
@@ -111,7 +144,9 @@ static class WidgetStore
 {
     // v0.13 "Recommended by the developer" in the official store (the widgets Matan himself uses)
     public static readonly string[] Recommended = { "stocks", "music", "clock", "weather", "perf", "timer", "calendar", "listen" };   // from his widgets.json, 15.12.2026
-    public static readonly string[] Kinds = { "stocks", "music", "clock", "weather", "perf", "note", "timer", "calendar", "listen", "worldclock" };
+    public static readonly string[] Kinds = { "stocks", "music", "clock", "weather", "perf", "note", "timer", "calendar", "listen", "worldclock", "cammic", "steam", "ping", "downloads", "battery", "capture", "alerts", "water", "daily", "habits", "radio", "news", "cooking", "discord" };
+    // v0.14.0 new widgets Matan hasn't tested or used yet: the store marks them only "created by the creator" (not recommended, not verified)
+    public static readonly string[] CreatorOnly = { "cammic", "steam", "ping", "downloads", "battery", "capture", "alerts", "water", "daily", "habits", "radio", "news", "cooking", "discord" };
     public static string FilePath { get { return Path.Combine(Store.Dir, "widgets.json"); } }
     static readonly JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
     static readonly object gate = new object();
@@ -128,7 +163,7 @@ static class WidgetStore
     {
         var d = new WidgetsCfg();
         if (c.stocks == null) c.stocks = d.stocks; if (c.music == null) c.music = d.music; if (c.clock == null) c.clock = d.clock; if (c.weather == null) c.weather = d.weather;
-        if (c.perf == null) c.perf = d.perf; if (c.note == null) c.note = d.note; if (c.timer == null) c.timer = d.timer; if (c.calendar == null) c.calendar = d.calendar; if (c.listen == null) c.listen = d.listen; if (c.worldclock == null) c.worldclock = d.worldclock;
+        if (c.perf == null) c.perf = d.perf; if (c.note == null) c.note = d.note; if (c.timer == null) c.timer = d.timer; if (c.calendar == null) c.calendar = d.calendar; if (c.listen == null) c.listen = d.listen; if (c.worldclock == null) c.worldclock = d.worldclock; if (c.cammic == null) c.cammic = d.cammic; if (c.steam == null) c.steam = d.steam; if (c.ping == null) c.ping = d.ping; if (c.downloads == null) c.downloads = d.downloads; if (c.battery == null) c.battery = d.battery; if (c.capture == null) c.capture = d.capture; if (c.alerts == null) c.alerts = d.alerts; if (c.water == null) c.water = d.water; if (c.daily == null) c.daily = d.daily; if (c.habits == null) c.habits = d.habits; if (c.radio == null) c.radio = d.radio; if (c.news == null) c.news = d.news; if (c.cooking == null) c.cooking = d.cooking; if (c.discord == null) c.discord = d.discord;
         if (c.community == null) c.community = new List<WCfg>(); if (string.IsNullOrWhiteSpace(c.storeUrl)) c.storeUrl = CwCatalog.DefaultUrl;
         c.community = c.community.Where(x => x != null && CwPackage.IdRx.IsMatch(x.id ?? "")).GroupBy(x => x.id).Select(g => g.First()).ToList();
         if (c.watch == null) c.watch = d.watch; if (c.compare == null) c.compare = new List<string>(); if (c.pins == null) c.pins = new List<WCfg>(); if (c.notes == null) c.notes = new List<WCfg>();
@@ -138,7 +173,7 @@ static class WidgetStore
         if (string.IsNullOrEmpty(c.range)) c.range = "1mo";
         c.watch = c.watch.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim().ToUpperInvariant()).Distinct().ToList();
         c.compare = c.compare.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim().ToUpperInvariant()).Distinct().Take(8).ToList();
-        foreach (var w in new[] { c.stocks, c.music, c.clock, c.weather, c.perf, c.note, c.timer, c.calendar, c.listen, c.worldclock }.Concat(c.pins).Concat(c.notes).Concat(c.community)) FixOne(w);
+        foreach (var w in new[] { c.stocks, c.music, c.clock, c.weather, c.perf, c.note, c.timer, c.calendar, c.listen, c.worldclock, c.cammic, c.steam, c.ping, c.downloads, c.battery, c.capture, c.alerts, c.water, c.daily, c.habits, c.radio, c.news, c.cooking, c.discord }.Concat(c.pins).Concat(c.notes).Concat(c.community)) FixOne(w);
         if (c.version < 2) { foreach (var k in Kinds) { var w = c.Get(k); if (w != null && w.on) w.added = true; } c.version = 2; }   // keep the user's own setup
         foreach (var k in Kinds) { var w = c.Get(k); if (w != null && w.on) w.added = true; }
         foreach (var w in c.community) w.added = true;
@@ -162,6 +197,10 @@ static class WidgetStore
         w.minutes = Math.Max(1, Math.Min(180, w.minutes <= 0 ? 25 : w.minutes)); w.breakMin = Math.Max(1, Math.Min(60, w.breakMin <= 0 ? 5 : w.breakMin));
         if (w.text.Length > 4000) w.text = w.text.Substring(0, 4000);
         if (w.color == null || Array.IndexOf(NoteWidget.Colors, w.color) < 0) w.color = "";
+        w.goal = Math.Max(1, Math.Min(30, w.goal <= 0 ? 8 : w.goal)); w.count = Math.Max(0, Math.Min(99, w.count)); w.volume = Math.Max(0, Math.Min(100, w.volume));
+        if (w.show != "word" && w.show != "quote") w.show = "both"; if (w.host == null) w.host = ""; if (w.areas == null) w.areas = ""; if (w.server == null) w.server = "";
+        if (w.areas.Length > 2000) w.areas = w.areas.Substring(0, 2000); if (w.items != null) w.items = w.items.Where(x => !string.IsNullOrWhiteSpace(x)).Take(12).ToList(); if (w.log != null && w.log.Count > 2000) w.log = w.log.Skip(w.log.Count - 2000).ToList();
+        if (w.stationUrl != null && !RadioDir.OkUrl(w.stationUrl)) { w.stationUrl = null; w.station = null; } if (w.feed != null && !News.OkUrl(w.feed)) w.feed = null;
     }
     public static readonly string[] Styles = { "glass", "light", "dark", "accent", "clear" };
     public static readonly string[] Designs = { "digital", "analog", "minimal", "ring" };
@@ -220,6 +259,20 @@ static class WidgetStore
             case "calendar": return L.T("לוח שנה");
             case "listen": return L.T("סיכום האזנה");
             case "worldclock": return L.T("שעונים בעולם");
+            case "cammic": return L.T("מצלמה ומיקרופון");
+            case "steam": return "Steam";
+            case "ping": return L.T("פינג ורשת");
+            case "downloads": return L.T("הורדות אחרונות");
+            case "battery": return L.T("סוללת אביזרים");
+            case "capture": return L.T("צילום מסך והקלטה");
+            case "alerts": return L.T("התרעות חירום");
+            case "water": return L.T("מעקב מים");
+            case "daily": return L.T("מילה וציטוט יומי");
+            case "habits": return L.T("הרגלים יומיים");
+            case "radio": return L.T("רדיו");
+            case "news": return L.T("חדשות");
+            case "cooking": return L.T("טיימר לבישול");
+            case "discord": return L.T("סטטוס Discord");
         }
         return kind;
     }
@@ -227,6 +280,20 @@ static class WidgetStore
     {
         if (kind == "listen") return "\uE93C";
         if (kind == "worldclock") return "\uE12B";
+        if (kind == "cammic") return "\uE8B8";
+        if (kind == "steam") return "\uE7FC";
+        if (kind == "ping") return "\uE701";
+        if (kind == "downloads") return "\uE896";
+        if (kind == "battery") return "\uE83F";
+        if (kind == "capture") return "\uE722";
+        if (kind == "alerts") return "\uE7BA";
+        if (kind == "water") return "\uEB42";
+        if (kind == "daily") return "\uE82D";
+        if (kind == "habits") return "\uE930";
+        if (kind == "radio") return "\uEC05";
+        if (kind == "news") return "\uE774";
+        if (kind == "cooking") return "\uEC32";
+        if (kind == "discord") return "\uE8F2";
         if (kind == "store") return "\uE719";
         if (kind != null && kind.StartsWith("cw:")) return "\uE7B8";
         switch (kind) { case "stocks": return "\uE9D2"; case "music": return "\uE8D6"; case "clock": return "\uE823"; case "weather": return "\uE753"; case "perf": return "\uE9D9"; case "note": return "\uE70B"; case "timer": return "\uE916"; case "calendar": return "\uE787"; }
@@ -587,6 +654,20 @@ static class WidgetHost
             case "calendar": return new CalendarWidget(c);
             case "listen": return new ListenWidget(c);
             case "worldclock": return new WorldClockWidget(c);
+            case "cammic": return new CamMicWidget(c);
+            case "steam": return new SteamWidget(c);
+            case "ping": return new PingWidget(c);
+            case "downloads": return new DownloadsWidget(c);
+            case "battery": return new BatteryWidget(c);
+            case "capture": return new CaptureWidget(c);
+            case "alerts": return new AlertsWidget(c);
+            case "water": return new WaterWidget(c);
+            case "daily": return new DailyWidget(c);
+            case "habits": return new HabitsWidget(c);
+            case "radio": return new RadioWidget(c);
+            case "news": return new NewsWidget(c);
+            case "cooking": return new CookingWidget(c);
+            case "discord": return new DiscordWidget(c);
         }
         if (kind.StartsWith("pin:")) return new PinWidget(kind, c);
         if (kind.StartsWith("note:")) return new NoteWidget(kind, c);

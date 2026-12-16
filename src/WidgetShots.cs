@@ -67,10 +67,24 @@ static class OfficialShots
                     Tuple.Create<string, string, Action<WCfg>>("note", "", w => { w.text = "Buy milk\nCall the dentist at 10:00\nFinish the slides"; }),
                     Tuple.Create<string, string, Action<WCfg>>("note", "-2", w => { w.text = "Ideas for the weekend:\n- Bike ride\n- Board games night"; w.color = "yellow"; }),
                     Tuple.Create<string, string, Action<WCfg>>("timer", "", w => { w.pomodoro = true; w.minutes = 25; }),
-                    Tuple.Create<string, string, Action<WCfg>>("calendar", "", w => { }),
-                    Tuple.Create<string, string, Action<WCfg>>("calendar", "-2", w => { w.week = true; w.style = "light"; }),
+                    Tuple.Create<string, string, Action<WCfg>>("calendar", "", w => { w.holidays = "jewish,christian,islamic,intl,mine"; }),   // screenshots only: show the holidays
+                    Tuple.Create<string, string, Action<WCfg>>("calendar", "-2", w => { w.week = true; w.style = "light"; w.holidays = "jewish,christian,islamic,intl,mine"; }),
                     Tuple.Create<string, string, Action<WCfg>>("listen", "", w => { w.period = "all"; }),
                     Tuple.Create<string, string, Action<WCfg>>("worldclock", "", w => { w.cities = new List<string> { "tel-aviv", "new-york", "tokyo", "london" }; }),
+                    Tuple.Create<string, string, Action<WCfg>>("cammic", "", w => { }),
+                    Tuple.Create<string, string, Action<WCfg>>("steam", "", w => { w.orient = "h"; }),
+                    Tuple.Create<string, string, Action<WCfg>>("ping", "", w => { }),
+                    Tuple.Create<string, string, Action<WCfg>>("downloads", "", w => { }),
+                    Tuple.Create<string, string, Action<WCfg>>("battery", "", w => { }),
+                    Tuple.Create<string, string, Action<WCfg>>("capture", "", w => { }),
+                    Tuple.Create<string, string, Action<WCfg>>("alerts", "", w => { }),
+                    Tuple.Create<string, string, Action<WCfg>>("water", "", w => { }),
+                    Tuple.Create<string, string, Action<WCfg>>("daily", "", w => { }),
+                    Tuple.Create<string, string, Action<WCfg>>("habits", "", w => { }),
+                    Tuple.Create<string, string, Action<WCfg>>("radio", "", w => { }),
+                    Tuple.Create<string, string, Action<WCfg>>("news", "", w => { }),
+                    Tuple.Create<string, string, Action<WCfg>>("cooking", "", w => { }),
+                    Tuple.Create<string, string, Action<WCfg>>("discord", "", w => { }),
                 };
                 var cws = new List<Tuple<string, CwPackage>>();
                 if (a.Length > 3 && Directory.Exists(a[3]))

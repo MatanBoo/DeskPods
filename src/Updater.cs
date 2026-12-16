@@ -29,7 +29,7 @@ public class UpdateInfo
 
 static class Updater
 {
-    public const string Current = "0.13.7-beta";
+    public const string Current = "0.14.0-beta";
     public const string ApiUrl = "https://api.github.com/repos/MatanBoo/DeskPods/releases";
     public const string ReleasesPage = "https://github.com/MatanBoo/DeskPods/releases";
     public const int CheckHours = 12;
@@ -202,6 +202,12 @@ static class Updater
         if (w != null && (w.Status == WebExceptionStatus.NameResolutionFailure || w.Status == WebExceptionStatus.ConnectFailure || w.Status == WebExceptionStatus.Timeout || w.Status == WebExceptionStatus.SecureChannelFailure))
             return L.T("לא ניתן להתחבר ל-GitHub. בדוק את החיבור לאינטרנט.");
         return ex.Message;
+    }
+    // v0.14.0 version picker: the whole releases list (background thread only)
+    public static string ReleasesJson()
+    {
+        using (var rs = Http(ApiUrl + "?per_page=100", "application/vnd.github+json"))
+        using (var sr = new StreamReader(rs.GetResponseStream(), Encoding.UTF8)) return sr.ReadToEnd();
     }
     // background thread only. Returns the newer release or null (up to date); records the check time.
     public static UpdateInfo Check()
