@@ -23,7 +23,6 @@ static class Motion
     }
     [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateDC(string drv, string dev, string port, IntPtr init);
     [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
-    [DllImport("user32.dll")] static extern bool GetCursorPos(out System.Drawing.Point p);
     static Dictionary<string, int> rates;
     static int DetectDev(string dev)
     {

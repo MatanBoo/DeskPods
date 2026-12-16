@@ -7,12 +7,6 @@ using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 
 // v0.13.1 the widget store as an app store: "My widgets" and "Widget store" pages inside the main window,
 // filters (all / official / community), badges + chips (recommended by the developer, made by the developer, verified),

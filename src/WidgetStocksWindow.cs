@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -149,7 +148,6 @@ class StocksWindow : Window
         for (int i = 0; i < rangeBar.Children.Count; i++) ((Border)rangeBar.Children[i]).Background = Ranges[i] == cfg.range ? new SolidColorBrush(Acc) : Brushes.Transparent;
     }
     void OnLive() { if (!closed) { BuildWatch(); UpdateHead(); } }
-    void Reload() { cfg = WidgetStore.Load(); }
 
     // ---- search
     void DoSearch()

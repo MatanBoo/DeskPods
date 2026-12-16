@@ -287,7 +287,6 @@ static class GamesHost
         try { var sb = new StringBuilder(1024); int n = sb.Capacity; return QueryFullProcessImageName(h, 0, sb, ref n) ? sb.ToString() : null; }
         finally { CloseHandle(h); }
     }
-    public static IEnumerable<KeyValuePair<string, string>> Processes() { return ListProcesses(); }
     // Game Mode: the full path of every running process (read-only), so a game whose exe name is unknown (e.g. Steam games) is still
     // recognised by its install folder; before, such a game switched Game Mode on from the foreground and off again 4 s later
     public static List<string> AllProcessPaths()

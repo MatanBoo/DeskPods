@@ -243,7 +243,6 @@ class SteamWidget : DeskCard
         friendsAt = now;
         if (l != null) { friends = l; friendsErr = null; friendsOkAt = now; } else friendsErr = err ?? "page";
     }
-    public static DateTime FriendsTriedForTest { get { return friendsAt; } }
     readonly DispatcherTimer t; bool chipsOpen; const double W = 344;
     public SteamWidget(WCfg c) : base("steam", c)
     {
