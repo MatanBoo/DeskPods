@@ -23,9 +23,9 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("DeskPods")]
 [assembly: AssemblyProduct("DeskPods")]
-[assembly: AssemblyVersion("0.13.7.0")]
-[assembly: AssemblyFileVersion("0.13.7.0")]
-[assembly: AssemblyInformationalVersion("0.13.7-beta")]
+[assembly: AssemblyVersion("0.13.8.0")]
+[assembly: AssemblyFileVersion("0.13.8.0")]
+[assembly: AssemblyInformationalVersion("0.13.8-beta")]
 [assembly: AssemblyDescription("Modern frosted glass desktop folders for Windows 11")]
 [assembly: AssemblyCopyright("Copyright \u00A9 2026 Matan Agai")]
 

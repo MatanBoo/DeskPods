@@ -38,7 +38,7 @@ static class UpdateNotice
     // v0.9.5-beta highlights (Welcome button in Settings, live refresh) + the faster startup from v0.9.4 + the always-true "featherweight" line
     // v0.9.5: type-to-search, smart sort, folder color + symbol, settings backup, smooth mixed-refresh-rate animations
     // v0.10.0: Games folder, Game Mode, All folders view, smoothness, safe folder delete, Recycle Bin
-    public static readonly string[] Highlights = Release0137.LangKeys;   // v0.13.7
+    public static readonly string[] Highlights = Release0138.LangKeys;   // v0.13.8
 
     // pure decision (self-tested):
     //  * same lastSeenVersion as this build            -> no notice
@@ -304,5 +304,18 @@ static class Release0137
         "כל הווידג'טים וכל הטקסטים החדשים ב־9 שפות.",
         "תיקוני יציבות ובאגים: שמירה בטוחה יותר של תיקיות והגדרות, ועדכון אוטומטי של ווידג'טים מהקהילה.",
         "הסלוגן החדש שלנו: \"שולחן העבודה שלך, סוף סוף נקי.\""
+    };
+}
+
+// ---------------------------------------------------------------- v0.13.8-beta: built-in "What's new" lines (all 9 languages, self-tested)
+static class Release0138
+{
+    // the version these lines describe: the self-test fails if the app version moves on without new lines
+    public const string Version = "0.13.8-beta";
+    public static readonly string[] LangKeys = {
+        "לוח שנה: חגים ומועדים מיהדות, מנצרות ומאסלאם, וימים בין־לאומיים כמו יום האם ויום הבירה.",
+        "בוחרים מה להציג בלוח השנה: קבוצות שלמות או חגים בודדים.",
+        "הימים שלי: מוסיפים ימים מיוחדים משלך, עורכים ומוחקים אותם, עם אפשרות לחזרה כל שנה.",
+        "רשימת \"מה חדש\" באפליקציה מציגה עכשיו את השינויים של הגרסה הנוכחית.",
     };
 }

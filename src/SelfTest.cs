@@ -98,7 +98,7 @@ static class SelfTest
             {   // ---- v0.9.2-beta: version metadata, marker migration (.deskpods.json + legacy .matanfolder.json), data-folder fallback
                 var fvi = System.Diagnostics.FileVersionInfo.GetVersionInfo(Store.Exe);
                 var asm = System.Reflection.Assembly.GetExecutingAssembly();
-                chk("version metadata: AssemblyVersion 0.13.7.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.13.7.0" && fvi.FileVersion == "0.13.7.0" && fvi.ProductVersion == "0.13.7-beta" && Updater.Current == fvi.ProductVersion);
+                chk("version metadata: AssemblyVersion 0.13.8.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.13.8.0" && fvi.FileVersion == "0.13.8.0" && fvi.ProductVersion == "0.13.8-beta" && Updater.Current == fvi.ProductVersion);
                 chk("version metadata: product / description / copyright (" + fvi.ProductName + " | " + fvi.Comments + " | " + fvi.LegalCopyright + ")", fvi.ProductName == "DeskPods" && !string.IsNullOrEmpty(fvi.Comments) && fvi.Comments.Contains("frosted glass") && !string.IsNullOrEmpty(fvi.LegalCopyright) && fvi.LegalCopyright.Contains("2026"));
                 {   // Unicode shortcuts (IShellLinkW / IPersistFile): non-ASCII folder + file names must round-trip on any Windows locale
                     string uni = System.IO.Path.Combine(tmp, "uni_\u05D1\u05D3\u05D9\u05E7\u05D4_\u0627\u062E\u062A\u0628\u0627\u0631_\u0442\u0435\u0441\u0442_\u6D4B\u8BD5");
@@ -253,7 +253,7 @@ static class SelfTest
                     chk("i18n: every v0.9.4 string (faster startup, multi-core JIT, background sync) translated in all 9 languages (missing " + miss4 + ")", miss4 == 0 && StartupBoost.LangKeys.Length == 3);
                     int missAll = 0; foreach (var k in L.Keys) foreach (var c in L.Codes) { if (string.IsNullOrEmpty(L.In(c, k))) missAll++; }
                     chk("i18n: all " + lk4.Count + " keys have a non-empty text in all 9 languages (missing " + missAll + ")", missAll == 0 && lk4.Count > 200);
-                    chk("what's new: the highlights are the current version's (v" + Updater.Current + ") and are the v0.13.7 lines", Release0137.Version == Updater.Current && UpdateNotice.Highlights.Length == Release0137.LangKeys.Length && UpdateNotice.Highlights.SequenceEqual(Release0137.LangKeys) && UpdateNotice.Highlights.All(h => !Release010.LangKeys.Contains(h)));
+                    chk("what's new: the highlights are the current version's (v" + Updater.Current + ") and are the v0.13.8 lines", Release0138.Version == Updater.Current && UpdateNotice.Highlights.Length == Release0138.LangKeys.Length && UpdateNotice.Highlights.SequenceEqual(Release0138.LangKeys) && UpdateNotice.Highlights.All(h => !Release0137.LangKeys.Contains(h) && !Release010.LangKeys.Contains(h)));
                     int miss10 = 0; foreach (var k in UpdateNotice.Highlights) { if (!lk4.Contains(k)) { miss10 += 9; continue; } foreach (var c in L.Codes) { string v = L.In(c, k); if (string.IsNullOrEmpty(v) || (c != "he" && v == k)) miss10++; } }
                     chk("i18n: every current what's-new line translated in all 9 languages (missing " + miss10 + ")", miss10 == 0);
                 }
