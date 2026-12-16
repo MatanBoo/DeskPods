@@ -55,6 +55,9 @@ public class WCfg
     public bool week { get; set; }        // calendar: this week only (compact)
     public string metrics { get; set; }   // PC performance: cpu,gpu,ram,disk,temp
     public List<string> cities { get; set; } // v0.13.2 world clocks: city ids in order (null = the default set)
+    public string holidays { get; set; }  // v0.13.8 calendar: shown groups "jewish,christian,islamic,intl,mine" (null = Holidays.DefaultGroups)
+    public List<string> holidayOff { get; set; } // calendar: holidays the user hid one by one
+    public List<MyDay> myDays { get; set; }   // calendar: the user's own days (birthdays, anniversaries...)
     public WCfg()
     {
         id = ""; style = "glass"; opacity = 82; scale = 100; orient = "v"; anchor = "tr"; design = "digital"; h24 = true; rows = 5;

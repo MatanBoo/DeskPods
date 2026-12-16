@@ -264,8 +264,81 @@ partial class ManagerWindow
     {
         var hb = Toggle(w.hebrew, v => Wupd("calendar", x => x.hebrew = v, false)); hb.Tag = "toggle";
         var wk = Toggle(w.week, v => Wupd("calendar", x => x.week = v, false)); wk.Tag = "toggle";
+        // v0.13.8 holidays: which groups (chips), which holidays inside them (chips), and the user's own days (list + small form)
+        var groups = new WrapPanel { Tag = "cal-groups" }; var items = new StackPanel { Tag = "cal-items" }; var mine = new StackPanel { Tag = "cal-mine" };
+        string editId = null; string fName = "", fDay = "", fMonth = "", fYear = DateTime.Today.Year.ToString(); bool fYearly = true; string fMsg = "";
+        Action refresh = null; FrameworkElement itemsRow = null;
+        Action<Action<WCfg>> set = f => { Wupd("calendar", f, false); refresh(); };
+        refresh = () =>
+        {
+            var cur = WidgetStore.Load().Get("calendar"); var on = Holidays.GroupsOn(cur);
+            groups.Children.Clear();
+            foreach (var g in Holidays.Groups) { string gg = g; bool isOn = on.Contains(g); groups.Children.Add(Chip(Holidays.GroupName(g), isOn, () => set(x => x.holidays = Holidays.WithGroup(x, gg, !isOn)), "cal-group:" + g)); }
+            items.Children.Clear();
+            foreach (var g in Holidays.Groups.Where(x => x != "mine" && on.Contains(x)))
+            {
+                items.Children.Add(UI.Lbl(Holidays.GroupName(g), 13, true, 0.8));
+                if (g == "islamic") { var note = UI.Lbl(L.T("תאריכי החגים המוסלמיים מחושבים מראש ועשויים להשתנות ביום אחד לפי ראיית הירח."), 12, false, 0.55); note.TextWrapping = TextWrapping.Wrap; note.Margin = new Thickness(0, 2, 0, 0); items.Children.Add(note); }
+                var wp = new WrapPanel { Margin = new Thickness(0, 6, 0, 8) };
+                foreach (var h in Holidays.All.Where(x => x.Group == g))
+                {
+                    string id = h.Id; bool shown = !Holidays.Hidden(cur, id);
+                    wp.Children.Add(Chip(L.T(h.He), shown, () => set(x => { var l = (x.holidayOff ?? new List<string>()).Where(z => z != id).ToList(); if (shown) l.Add(id); x.holidayOff = l; }), "cal-item:" + id));
+                }
+                items.Children.Add(wp);
+            }
+            if (itemsRow != null) itemsRow.Visibility = items.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;   // only when a holiday group is chosen
+            // my days
+            mine.Children.Clear();
+            var list = Holidays.Sorted(cur.myDays); var ci = WCulture.Get();
+            if (list.Count == 0) mine.Children.Add(UI.Lbl(L.T("עדיין לא הוספת ימים."), 12.5, false, 0.6));
+            foreach (var m in list)
+            {
+                var md = m; var g = new Grid { Margin = new Thickness(0, 2, 0, 2), Tag = "cal-day:" + md.id };
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var when = md.yearly ? new DateTime(2024, md.month, md.day).ToString("d MMMM", ci) + "  \u00B7  " + L.T("כל שנה") : new DateTime(md.year, md.month, md.day).ToString("d MMMM yyyy", ci);
+                var nm = UI.Lbl("\u2605 " + md.name + "   " + when, 13.5, false, 0.95); nm.VerticalAlignment = VerticalAlignment.Center; nm.TextTrimming = TextTrimming.CharacterEllipsis; g.Children.Add(nm);
+                var bs = new StackPanel { Orientation = Orientation.Horizontal }; Grid.SetColumn(bs, 1);
+                var ed = SmallBtn(L.T("ערוך"), false, () => { editId = md.id; fName = md.name; fDay = md.day.ToString(); fMonth = md.month.ToString(); fYearly = md.yearly; fYear = (md.yearly ? DateTime.Today.Year : md.year).ToString(); fMsg = ""; refresh(); }); ed.Tag = "cal-edit:" + md.id;
+                var rm = SmallBtn(L.T("הסר"), false, () => { if (editId == md.id) editId = null; set(x => x.myDays = Holidays.Sorted((x.myDays ?? new List<MyDay>()).Where(z => z.id != md.id).Select(z => z.Copy()))); }); rm.Tag = "cal-remove:" + md.id;
+                foreach (var b in new[] { ed, rm }) { b.Margin = new Thickness(4, 0, 0, 0); bs.Children.Add(b); }
+                g.Children.Add(bs); mine.Children.Add(g);
+            }
+            // the form (add, or edit the chosen day)
+            Func<string, double, string, string, TextBox> box = (txt, bw, tag, label) => new TextBox { Text = txt, FontSize = 14, Padding = new Thickness(10, 7, 10, 7), Width = bw, Tag = tag, FlowDirection = L.Flow, ToolTip = label };
+            var tName = box(fName, 220, "cal-name", L.T("שם היום")); tName.MaxLength = 40;
+            var tDay = box(fDay, 56, "cal-dd", L.T("יום")); tDay.MaxLength = 2;
+            var tMonth = box(fMonth, 56, "cal-mm", L.T("חודש")); tMonth.MaxLength = 2;
+            var tYear = box(fYear, 76, "cal-yyyy", L.T("שנה")); tYear.MaxLength = 4; tYear.IsEnabled = !fYearly;
+            Func<string, FrameworkElement, FrameworkElement> field = (label, ctl) => { var f = new StackPanel { Margin = new Thickness(0, 0, 10, 6) }; f.Children.Add(UI.Lbl(label, 11.5, false, 0.6)); ctl.Margin = new Thickness(0, 3, 0, 0); f.Children.Add(ctl); return f; };
+            var form = new WrapPanel { Margin = new Thickness(0, 12, 0, 0), Tag = "cal-form" };
+            form.Children.Add(field(L.T("שם היום"), tName)); form.Children.Add(field(L.T("יום"), tDay)); form.Children.Add(field(L.T("חודש"), tMonth)); form.Children.Add(field(L.T("שנה"), tYear));
+            var yt = Toggle(fYearly, v => { fYearly = v; tYear.IsEnabled = !v; }); yt.Tag = "cal-yearly";
+            var yrow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) }; yrow.Children.Add(yt); var yl = UI.Lbl(L.T("חוזר כל שנה"), 13, false, 0.85); yl.VerticalAlignment = VerticalAlignment.Center; yl.Margin = new Thickness(10, 0, 0, 0); yrow.Children.Add(yl);
+            var btns = new WrapPanel();
+            var save = SmallBtn(editId == null ? L.T("הוסף יום") : L.T("שמור שינויים"), true, () =>
+            {
+                fName = tName.Text; fDay = tDay.Text; fMonth = tMonth.Text; fYear = tYear.Text;
+                int dd, mm, yy = 0; string nmv = (fName ?? "").Trim();
+                bool ok = nmv.Length > 0 && int.TryParse(fDay.Trim(), out dd) & int.TryParse(fMonth.Trim(), out mm) && (fYearly || int.TryParse(fYear.Trim(), out yy)) && Holidays.ValidDay(dd, mm, yy, fYearly);
+                if (!ok) { fMsg = L.T("כתוב שם ותאריך תקין."); refresh(); return; }
+                int.TryParse(fDay.Trim(), out dd); int.TryParse(fMonth.Trim(), out mm);
+                string id = editId ?? Guid.NewGuid().ToString("N").Substring(0, 8); bool yearly = fYearly; int y2 = yearly ? 0 : yy;
+                editId = null; fName = ""; fDay = ""; fMonth = ""; fYearly = true; fYear = DateTime.Today.Year.ToString(); fMsg = "";
+                set(x => { var l = (x.myDays ?? new List<MyDay>()).Where(z => z.id != id).Select(z => z.Copy()).ToList(); l.Add(new MyDay { id = id, name = nmv, day = dd, month = mm, year = y2, yearly = yearly }); x.myDays = Holidays.Sorted(l); });
+            });
+            save.Tag = "cal-save"; btns.Children.Add(save);
+            if (editId != null) { var cancel = SmallBtn(L.T("בטל עריכה"), false, () => { editId = null; fName = ""; fDay = ""; fMonth = ""; fYearly = true; fYear = DateTime.Today.Year.ToString(); fMsg = ""; refresh(); }); cancel.Tag = "cal-cancel"; btns.Children.Add(cancel); }
+            mine.Children.Add(form); mine.Children.Add(yrow); mine.Children.Add(btns);
+            if (fMsg.Length > 0) { var ms = UI.Lbl(fMsg, 12.5, false, 0.7); ms.Margin = new Thickness(0, 6, 0, 0); ms.Tag = "cal-msg"; mine.Children.Add(ms); }
+        };
+        itemsRow = SRow(L.T("בחר מה להציג"), L.T("לחץ על חג כדי להסתיר אותו או להציג אותו שוב."), items, false);
+        refresh();
         return Card(SRow(L.T("רק השבוע"), L.T("גרסה קטנה של לוח השנה שמציגה רק את השבוע הנוכחי."), wk, false),
-            SRow(L.T("תאריך עברי"), L.T("מציג גם את התאריך העברי של היום ושל כל יום בחודש."), hb, true));
+            SRow(L.T("תאריך עברי"), L.T("מציג גם את התאריך העברי של היום ושל כל יום בחודש."), hb, false),
+            SRow(L.T("חגים ומועדים"), L.T("בחר אילו חגים וימים מיוחדים יופיעו בלוח השנה."), groups, false),
+            itemsRow,
+            SRow(L.T("הימים שלי"), L.T("ימי הולדת, ימי נישואין וכל יום שחשוב לך. הם מופיעים בלוח השנה יחד עם החגים."), mine, true));
     }
     FrameworkElement WeatherOptions(WCfg w)
     {

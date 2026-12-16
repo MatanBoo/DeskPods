@@ -397,6 +397,97 @@ static class WidgetSelfTest
                 string cur = L.Code; L.Apply("en"); string en = WorldCities.Name("tel-aviv"); L.Apply("ru"); string ru = WorldCities.Name("tel-aviv"); L.Apply(cur);
                 chk("world clocks: city names follow the app language", en == "Tel Aviv" && ru == "Тель-Авив");
             }
+            // ---- v0.13.8 calendar: holidays of three religions + international days + the user's own days
+            {
+                Func<string, int, string> dh8 = (id, y) => string.Join(",", Holidays.Dates(id, y).Select(x => x.ToString("yyyy-MM-dd")));
+                var wantH8 = new Dictionary<string, string> {
+                    { "jw.roshhashana|2025", "2025-09-23" }, { "jw.yomkippur|2025", "2025-10-02" }, { "jw.sukkot|2025", "2025-10-07" }, { "jw.hanukkah|2025", "2025-12-15" },
+                    { "jw.purim|2025", "2025-03-14" }, { "jw.purim|2024", "2024-03-24" }, { "jw.pesach|2025", "2025-04-13" }, { "jw.pesach|2026", "2026-04-02" },
+                    { "jw.shoah|2025", "2025-04-24" }, { "jw.zikaron|2025", "2025-04-30" }, { "jw.atzmaut|2025", "2025-05-01" }, { "jw.atzmaut|2024", "2024-05-14" },
+                    { "jw.shavuot|2025", "2025-06-02" }, { "jw.tishabeav|2025", "2025-08-03" }, { "jw.lagbaomer|2025", "2025-05-16" },
+                    { "ch.easter|2024", "2024-03-31" }, { "ch.easter|2025", "2025-04-20" }, { "ch.easter|2026", "2026-04-05" }, { "ch.orthoeaster|2024", "2024-05-05" },
+                    { "ch.orthoeaster|2026", "2026-04-12" }, { "ch.goodfriday|2025", "2025-04-18" }, { "ch.pentecost|2025", "2025-06-08" }, { "ch.ashwed|2025", "2025-03-05" }, { "ch.christmas|2025", "2025-12-25" },
+                    { "is.ramadan|2025", "2025-03-01" }, { "is.fitr|2025", "2025-03-30" }, { "is.adha|2025", "2025-06-06" }, { "is.newyear|2025", "2025-06-26" },
+                    { "in.mother|2025", "2025-05-11" }, { "in.father|2025", "2025-06-15" }, { "in.beer|2025", "2025-08-01" }, { "in.beer|2026", "2026-08-07" }, { "in.women|2026", "2026-03-08" } };
+                var badH8 = wantH8.Where(kv => { var pp = kv.Key.Split('|'); return dh8(pp[0], int.Parse(pp[1])) != kv.Value; }).Select(kv => kv.Key + "=" + dh8(kv.Key.Split('|')[0], int.Parse(kv.Key.Split('|')[1]))).ToList();
+                chk("calendar holidays: known dates are right (Jewish incl. Israel's moving days, Western + Orthodox Easter, Islamic, Mother's Day, Beer Day)" + (badH8.Count == 0 ? "" : " (" + string.Join(" ", badH8.Take(4)) + ")"), badH8.Count == 0);
+                int emptyH8 = 0; foreach (var h in Holidays.All) foreach (var y in new[] { 2020, 2026, 2035, 2060 }) if (Holidays.Dates(h.Id, y).Count == 0) emptyH8++;
+                chk("calendar holidays: every holiday has a date every year (2020-2060), " + Holidays.All.Count + " holidays in 4 groups", emptyH8 == 0 && Holidays.All.Count == 54 && Holidays.All.Select(h => h.Id).Distinct().Count() == 54
+                    && Holidays.All.Count(h => h.Group == "jewish") == 15 && Holidays.All.Count(h => h.Group == "christian") == 12 && Holidays.All.Count(h => h.Group == "islamic") == 9 && Holidays.All.Count(h => h.Group == "intl") == 18);
+                var trH8 = (Dictionary<string, string[]>)typeof(L).GetField("Tr", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
+                var missH8 = HolidayLang.KeysForTest.Concat(Holidays.All.Select(h => h.He)).Where(k => { string[] v; return !trH8.TryGetValue(k, out v) || v == null || v.Length != 8 || v.Any(string.IsNullOrWhiteSpace); }).ToList();
+                string curH8 = L.Code; L.Apply("en"); string enH8 = L.T(Holidays.Def("jw.hanukkah").He) + "|" + Holidays.GroupName("islamic"); L.Apply("zh"); string zhH8 = L.T(Holidays.Def("in.beer").He); L.Apply(curH8);
+                chk("calendar holidays: every holiday name and every new text exists in all 9 languages" + (missH8.Count == 0 ? "" : " (missing: " + string.Join(" | ", missH8.Take(3)) + ")"), missH8.Count == 0 && enH8 == "Hanukkah|Islam" && zhH8 == "国际啤酒日");
+                var c0_8 = new WCfg();
+                var dec_8 = new DateTime(2025, 12, 1); var decEnd_8 = new DateTime(2025, 12, 31);
+                bool defOk_8 = c0_8.holidays == null && Holidays.GroupsOn(c0_8).SequenceEqual(new[] { "mine" }) && Holidays.Between(dec_8, decEnd_8, c0_8).Count == 0;
+                var c1_8 = new WCfg { holidays = Holidays.WithGroup(c0_8, "jewish", true) };
+                var e1_8 = Holidays.Between(dec_8, decEnd_8, c1_8);
+                c1_8.holidayOff = new List<string> { "jw.hanukkah" }; var e2_8 = Holidays.Between(dec_8, decEnd_8, c1_8);
+                var c2_8 = new WCfg { holidays = "christian,islamic,intl" }; var e3_8 = Holidays.Between(dec_8, decEnd_8, c2_8);
+                var c3_8 = new WCfg { holidays = "" };
+                chk("calendar holidays: by default nothing new shows (my days only); groups and single holidays can be turned on / off", defOk_8 && c1_8.holidays == "jewish,mine" && e1_8.Any(x => x.Id == "jw.hanukkah" && x.Date == new DateTime(2025, 12, 15))
+                    && e2_8.Count == 0 && e3_8.Any(x => x.Id == "ch.christmas") && e3_8.Any(x => x.Id == "in.nye") && !e3_8.Any(x => x.Group == "jewish") && Holidays.GroupsOn(c3_8).Count == 0 && Holidays.WithGroup(c3_8, "intl", true) == "intl");
+                var my_8 = new WCfg { myDays = new List<MyDay> { new MyDay { id = "a", name = "Mom's birthday", day = 29, month = 2, yearly = true }, new MyDay { id = "b", name = "Wedding", day = 14, month = 6, year = 2026, yearly = false } } };
+                var m25_8 = Holidays.Between(new DateTime(2025, 1, 1), new DateTime(2025, 12, 31), my_8); var m28_8 = Holidays.Between(new DateTime(2028, 2, 1), new DateTime(2028, 2, 29), my_8);
+                var m26_8 = Holidays.Between(new DateTime(2026, 6, 1), new DateTime(2026, 6, 30), my_8); var myOff_8 = new WCfg { holidays = "jewish", myDays = my_8.myDays };
+                chk("calendar my days: yearly days repeat (29 Feb -> 28 Feb in other years), one-time days show only in their year, and they follow the 'My days' choice",
+                    m25_8.Count == 1 && m25_8[0].Date == new DateTime(2025, 2, 28) && m25_8[0].Group == "mine" && m28_8.Count == 1 && m28_8[0].Date == new DateTime(2028, 2, 29) && m26_8.Count(x => x.Name == "Wedding") == 1
+                    && Holidays.Between(new DateTime(2027, 6, 1), new DateTime(2027, 6, 30), my_8).Count == 0 && Holidays.Between(new DateTime(2025, 2, 1), new DateTime(2025, 2, 28), myOff_8).Count(x => x.Group == "mine") == 0
+                    && Holidays.ValidDay(29, 2, 0, true) && !Holidays.ValidDay(29, 2, 2025, false) && !Holidays.ValidDay(31, 4, 0, true) && !Holidays.ValidDay(1, 13, 0, true) && !Holidays.ValidDay(1, 1, 1800, false));
+                var sv_8 = new WidgetsCfg(); sv_8.calendar.holidays = "jewish,mine"; sv_8.calendar.holidayOff = new List<string> { "jw.purim" }; sv_8.calendar.myDays = my_8.myDays;
+                var sb_8 = WidgetStore.Parse(WidgetStore.Serialize(sv_8)); var old_8 = WidgetStore.Parse("{\"version\":2,\"calendar\":{\"on\":true,\"added\":true,\"hebrew\":true}}");
+                chk("calendar my days: the chosen groups, hidden holidays and own days are saved and read back; an older calendar setup reads as before",
+                    sb_8.calendar.holidays == "jewish,mine" && sb_8.calendar.holidayOff.SequenceEqual(new[] { "jw.purim" }) && sb_8.calendar.myDays.Count == 2 && sb_8.calendar.myDays[1].name == "Wedding" && !sb_8.calendar.myDays[1].yearly && sb_8.calendar.myDays[1].year == 2026
+                    && old_8.calendar.holidays == null && old_8.calendar.myDays == null && old_8.calendar.on);
+                // the widget itself: no dots / list by default (looks as before), dots + list when a group is on
+                bool npH8 = DeskCard.NoPlace; DeskCard.NoPlace = true; string wH8 = "";
+                try
+                {
+                    var wc0_8 = new WCfg { on = true }; var cw0_8 = new CalendarWidget(wc0_8); cw0_8.Apply(wc0_8); cw0_8.ShowForTest(new DateTime(2025, 12, 10));
+                    bool plain_8 = cw0_8.Events.Count == 0 && Tagged(cw0_8, t => t == "cal-dot" || t == "cal-events").Count == 0;
+                    var wc1_8 = new WCfg { on = true, holidays = "jewish,christian,intl,mine", myDays = new List<MyDay> { new MyDay { id = "x", name = "Test day", day = 3, month = 12, yearly = true } } };
+                    var cw1_8 = new CalendarWidget(wc1_8); cw1_8.Apply(wc1_8); cw1_8.ShowForTest(new DateTime(2025, 12, 10));
+                    bool marked_8 = cw1_8.Events.Any(x => x.Id == "jw.hanukkah") && cw1_8.Events.Any(x => x.Name == "Test day") && Tagged(cw1_8, t => t == "cal-dot").Count >= 4 && Tagged(cw1_8, t => t == "cal-events").Count == 1;
+                    wc1_8.week = true; cw1_8.Apply(wc1_8); cw1_8.ShowForTest(new DateTime(2025, 12, 24)); bool wk_8 = cw1_8.Events.Any(x => x.Id == "ch.christmas") && cw1_8.Events.All(x => x.Date >= new DateTime(2025, 12, 20) && x.Date <= new DateTime(2025, 12, 28));
+                    if (!(plain_8 && marked_8 && wk_8)) wH8 = " (plain " + plain_8 + ", marked " + marked_8 + ", week " + wk_8 + ")";
+                    cw0_8.Stop(); cw0_8.Close(); cw1_8.Stop(); cw1_8.Close();
+                }
+                catch (Exception ex) { wH8 = " (" + ex.GetType().Name + ": " + ex.Message + ")"; }
+                finally { DeskCard.NoPlace = npH8; }
+                chk("calendar widget: unchanged by default; with holidays on, the days get a dot and the month / week lists them" + wH8, wH8 == "");
+                // the settings page: group chips, holiday chips only for chosen groups, my days list + add / edit / remove
+                ManagerWindow mwH8 = null; string pH8 = ""; string wpoH8 = WidgetStore.PathOverride; WidgetStore.PathOverride = Path.Combine(tmp, "widgets-cal-test-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".json");
+                try
+                {
+                    WidgetStore.Update(c => { c.calendar.holidays = null; c.calendar.holidayOff = null; c.calendar.myDays = null; });
+                    mwH8 = new ManagerWindow(true); mwH8.ShowActivated = false; mwH8.Left = -20000; mwH8.Top = 0; mwH8.Show(); mwH8.OpenWidget("calendar"); mwH8.UpdateLayout(); PumpW(40);
+                    bool g5_8 = Tagged(mwH8, t => t.StartsWith("cal-group:")).Count == 5 && Tagged(mwH8, t => t.StartsWith("cal-item:")).Count == 0;
+                    var gj_8 = Tagged(mwH8, t => t == "cal-group:jewish").FirstOrDefault();
+                    if (gj_8 != null) gj_8.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+                    mwH8.UpdateLayout(); PumpW(20);
+                    bool jOn_8 = WidgetStore.Load().calendar.holidays == "jewish,mine" && Tagged(mwH8, t => t.StartsWith("cal-item:jw.")).Count == 15;
+                    Func<string, TextBox> tbH8 = tag => Tagged(mwH8, t => t == tag).FirstOrDefault() as TextBox;
+                    tbH8("cal-name").Text = "Grandpa"; tbH8("cal-dd").Text = "7"; tbH8("cal-mm").Text = "11";
+                    ((Button)Tagged(mwH8, t => t == "cal-save").First()).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); PumpW(20);
+                    var addH8 = WidgetStore.Load().calendar.myDays; bool added_8 = addH8 != null && addH8.Count == 1 && addH8[0].name == "Grandpa" && addH8[0].day == 7 && addH8[0].month == 11 && addH8[0].yearly;
+                    tbH8("cal-name").Text = "Bad"; tbH8("cal-dd").Text = "31"; tbH8("cal-mm").Text = "4";
+                    ((Button)Tagged(mwH8, t => t == "cal-save").First()).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); PumpW(20);
+                    bool refused_8 = WidgetStore.Load().calendar.myDays.Count == 1 && Tagged(mwH8, t => t == "cal-msg").Count == 1;
+                    string idH8 = addH8 != null && addH8.Count > 0 ? addH8[0].id : "";
+                    ((Button)Tagged(mwH8, t => t == "cal-edit:" + idH8).First()).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); PumpW(20);
+                    bool filled_8 = tbH8("cal-name").Text == "Grandpa" && Tagged(mwH8, t => t == "cal-cancel").Count == 1;
+                    tbH8("cal-name").Text = "Grandpa Avi";
+                    ((Button)Tagged(mwH8, t => t == "cal-save").First()).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); PumpW(20);
+                    var edH8 = WidgetStore.Load().calendar.myDays; bool edited_8 = edH8.Count == 1 && edH8[0].name == "Grandpa Avi" && edH8[0].id == idH8;
+                    ((Button)Tagged(mwH8, t => t == "cal-remove:" + idH8).First()).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); PumpW(20);
+                    bool removed_8 = WidgetStore.Load().calendar.myDays.Count == 0;
+                    if (!(g5_8 && jOn_8 && added_8 && refused_8 && filled_8 && edited_8 && removed_8)) pH8 = " (groups " + g5_8 + ", jewish " + jOn_8 + ", add " + added_8 + ", refuse " + refused_8 + ", edit form " + filled_8 + ", edit " + edited_8 + ", remove " + removed_8 + ")";
+                }
+                catch (Exception ex) { pH8 = " (" + ex.GetType().Name + ": " + ex.Message + ")"; }
+                finally { try { if (mwH8 != null) mwH8.Close(); } catch { } WidgetStore.PathOverride = wpoH8; }
+                chk("calendar settings: choose groups and single holidays; add, edit and remove own days (a wrong date is refused)" + pH8, pH8 == "");
+            }
             // ---- v0.13.2 layout: badges never clipped, grids follow the window width
             {
                 Func<FlowDirection, double, bool> fits = (fd, ww) =>

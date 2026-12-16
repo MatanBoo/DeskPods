@@ -44,7 +44,7 @@ public static class L
     }
     public static IEnumerable<string> All(string he) { foreach (var c in Codes) yield return In(c, he); }
     public static IEnumerable<string> Keys { get { return Tr.Keys; } }
-    static L() { LockedLang.Add(Tr); LockedDesk.AddLang(Tr); WidgetLang.Add(Tr); }   // v0.11 locked-folder texts
+    static L() { LockedLang.Add(Tr); LockedDesk.AddLang(Tr); WidgetLang.Add(Tr); HolidayLang.Add(Tr); }   // v0.11 locked-folder texts
     // keys without a real translation in a language (selftest)
     public static List<string> Missing(string code)
     {
