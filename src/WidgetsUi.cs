@@ -104,6 +104,7 @@ partial class ManagerWindow
         else if (k == "worldclock") root.Children.Add(WorldClockOptions(w));
         else if (k == "cammic") root.Children.Add(CamMicOptions(w));
         else if (k == "steam") root.Children.Add(SteamOptions(w));
+        else if (Array.IndexOf(WidgetStore.CreatorOnly, k) >= 2) root.Children.Add(V14Options(k, w));
         else if (k == "perf") root.Children.Add(PerfOptions(w));
         else if (k.StartsWith("cw:")) root.Children.Add(CommunityOptions(k.Substring(3)));
         else root.Children.Add(Card(SRow(L.T("איך זה עובד"), L.T("הווידג'ט מציג את מה שמתנגן בכל אפליקציה שמופיעה בפקדי המדיה של Windows. הסרגל משנה את עוצמת השמע של Windows, וגלגלת העכבר עליו משנה אותה בעדינות."), new Border(), true)));
@@ -266,7 +267,7 @@ partial class ManagerWindow
     {
         var hb = Toggle(w.hebrew, v => Wupd("calendar", x => x.hebrew = v, false)); hb.Tag = "toggle";
         var wk = Toggle(w.week, v => Wupd("calendar", x => x.week = v, false)); wk.Tag = "toggle";
-        // v0.13.8 holidays: which groups (chips), which holidays inside them (chips), and the user's own days (list + small form)
+        // v0.14.0 holidays: which groups (chips), which holidays inside them (chips), and the user's own days (list + small form)
         var groups = new WrapPanel { Tag = "cal-groups" }; var items = new StackPanel { Tag = "cal-items" }; var mine = new StackPanel { Tag = "cal-mine" };
         string editId = null; string fName = "", fDay = "", fMonth = "", fYear = DateTime.Today.Year.ToString(); bool fYearly = true; string fMsg = "";
         Action refresh = null; FrameworkElement itemsRow = null;

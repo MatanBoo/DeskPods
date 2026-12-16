@@ -13,7 +13,7 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
-// v0.13.8 camera + microphone widget: mute / unmute the default microphone with a click, and show which apps use the microphone
+// v0.14.0 camera + microphone widget: mute / unmute the default microphone with a click, and show which apps use the microphone
 // or the camera right now. It only READS: the mute state (Core Audio) and Windows' own privacy records
 // (HKCU / HKLM ...\CapabilityAccessManager\ConsentStore\microphone | webcam). It never opens the camera or the microphone.
 // The camera itself is turned off in Windows' privacy settings (the widget opens them); no admin rights, no UAC.

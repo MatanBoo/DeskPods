@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 
-// v0.13.8 calendar: holidays of Judaism, Christianity and Islam, well-known international days, and the user's own days.
+// v0.14.0 calendar: holidays of Judaism, Christianity and Islam, well-known international days, and the user's own days.
 // Everything is computed on this PC (no network): Hebrew calendar for the Jewish dates (with Israel's moving rules for
 // Independence / Memorial / Holocaust Remembrance Day and Tisha B'Av), Umm al-Qura for the Islamic dates (the tabular Hijri
 // calendar outside its range; real dates can move by a day with the moon sighting), Western + Orthodox Easter by the computus.

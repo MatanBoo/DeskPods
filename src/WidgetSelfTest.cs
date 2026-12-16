@@ -89,7 +89,7 @@ static class WidgetSelfTest
             var tr = (Dictionary<string, string[]>)typeof(L).GetField("Tr", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
             var miss = WidgetLang.KeysForTest.Where(k => { string[] v; return !(tr.TryGetValue(k, out v) && v.Length == 8 && v.All(x => !string.IsNullOrEmpty(x))); }).ToList();
             chk("widgets: all widget texts exist in all 9 languages" + (miss.Count > 0 ? " (missing: " + string.Join(" | ", miss.Take(3)) + ")" : ""), miss.Count == 0 && WidgetLang.KeysForTest.Length > 50);
-            chk("more widgets: PC performance, note, timer and calendar exist and are OFF by default", WidgetStore.Kinds.Length == 12 && !d.steam.on && !d.cammic.on && !d.perf.on && !d.worldclock.on && !d.note.on && !d.timer.on && !d.calendar.on && d.timer.minutes == 25 && d.calendar.hebrew);
+            chk("more widgets: PC performance, note, timer and calendar exist and are OFF by default", WidgetStore.Kinds.Length == 24 && !d.steam.on && !d.cammic.on && !d.perf.on && !d.worldclock.on && !d.note.on && !d.timer.on && !d.calendar.on && d.timer.minutes == 25 && d.calendar.hebrew);
             var oldJson = WidgetStore.Parse("{\"clock\":{\"on\":true}}");
             chk("more widgets: an older settings file gets the new widgets (off) with sane values", oldJson.clock.on && oldJson.perf != null && !oldJson.perf.on && oldJson.timer.minutes == 25 && oldJson.note.text == "");
             PerfInfo.Cpu(); System.Threading.Thread.Sleep(150); double cpu = PerfInfo.Cpu(); double mu, mt, mp; PerfInfo.Mem(out mu, out mt, out mp);
@@ -230,7 +230,7 @@ static class WidgetSelfTest
             chk("store: an existing setup keeps every widget that was on (added and still running)", new[] { "stocks", "music", "clock", "weather", "perf", "timer" }.All(k => mig.Get(k).added && mig.Get(k).on) && !mig.Get("note").added && !mig.Get("calendar").added && mig.version == 2);
             var v2 = WidgetStore.Parse("{\"version\":2,\"clock\":{\"on\":false,\"added\":true},\"note\":{\"on\":false,\"added\":false}}");
             chk("store: added / removed is remembered (a hidden widget stays in the list)", v2.clock.added && !v2.clock.on && !v2.note.added);
-            chk("store: 'Recommended by the developer' = the widgets Matan uses (stocks, music, clock, weather, PC performance, timer, calendar, listening summary); the rest are regular official widgets", WidgetStore.Recommended.SequenceEqual(new[] { "stocks", "music", "clock", "weather", "perf", "timer", "calendar", "listen" }) && WidgetStore.Recommended.All(k => WidgetStore.Kinds.Contains(k)) && WidgetStore.Kinds.Where(k => !WidgetStore.Recommended.Contains(k)).SequenceEqual(new[] { "note", "worldclock", "cammic", "steam" }));
+            chk("store: 'Recommended by the developer' = the widgets Matan uses (stocks, music, clock, weather, PC performance, timer, calendar, listening summary); the rest are regular official widgets", WidgetStore.Recommended.SequenceEqual(new[] { "stocks", "music", "clock", "weather", "perf", "timer", "calendar", "listen" }) && WidgetStore.Recommended.All(k => WidgetStore.Kinds.Contains(k)) && WidgetStore.Kinds.Where(k => !WidgetStore.Recommended.Contains(k)).SequenceEqual(new[] { "note", "worldclock", "cammic", "steam", "ping", "downloads", "battery", "capture", "alerts", "water", "daily", "habits", "radio", "news", "cooking", "discord" }));
             bool more = true; string whyM = ""; bool npM = DeskCard.NoPlace; DeskCard.NoPlace = true;
             try
             {
@@ -279,7 +279,7 @@ static class WidgetSelfTest
                     new StoreItem { Key = "cw:b.two", Name = "Zulu", Repo = "", Updated = new DateTime(2026, 12, 10), Recommended = true, ByDeveloper = true, Verified = true },
                     new StoreItem { Key = "cw:c.three", Name = "Mike", Repo = "other/mike", Updated = new DateTime(2026, 11, 1) } };
                 var all = off.Concat(com).ToList();
-                chk("store app: official widgets are ours (made by the developer + verified), the recommended ones are marked", off.Count == WidgetStore.Kinds.Length && off.All(x => x.Official && x.ByDeveloper && x.Verified && x.Author == "MatanBoo")
+                chk("store app: official widgets are ours (made by the developer + verified), the recommended ones are marked", off.Count == WidgetStore.Kinds.Length && off.All(x => x.Official && x.ByDeveloper && x.Verified == !WidgetStore.CreatorOnly.Contains(x.Key) && x.Author == "MatanBoo")
                     && off.Where(x => x.Recommended).Select(x => x.Key).SequenceEqual(WidgetStore.Recommended) && off.First(x => x.Key == "clock").Added && !off.First(x => x.Key == "timer").Added);
                 chk("store app: filter shows all / only official / only community", StoreQuery.Filter(all, "all", null).Count == all.Count && StoreQuery.Filter(all, "official", null).All(x => x.Official)
                     && StoreQuery.Filter(all, "community", null).Count == 3);
@@ -348,7 +348,7 @@ static class WidgetSelfTest
                 finally { DeskCard.NoPlace = npN; }
                 chk("notes: double-click edits the text right inside the note, a save while typing keeps the box, and the text is saved" + (inl ? "" : " (" + inlWhy + ")"), inl);
                 chk("badges: the star / check / shield tooltips exist in all 9 languages", ManagerWindow.BadgeTips.All(t => L.Codes.All(c => !string.IsNullOrEmpty(L.In(c, t)))) && L.In("en", ManagerWindow.BadgeTips[0]) == "Recommended by the developer"
-                    && L.In("en", ManagerWindow.BadgeTips[1]) == "Created by the developer" && L.In("en", ManagerWindow.BadgeTips[2]) == "Verified and checked");
+                    && L.In("en", ManagerWindow.BadgeTips[1]) == "Created by the creator" && L.In("en", ManagerWindow.BadgeTips[2]) == "Verified and checked");
             }
             ManagerWindow mw = null; string pageErr = ""; int pages = 0;
             try
@@ -397,7 +397,7 @@ static class WidgetSelfTest
                 string cur = L.Code; L.Apply("en"); string en = WorldCities.Name("tel-aviv"); L.Apply("ru"); string ru = WorldCities.Name("tel-aviv"); L.Apply(cur);
                 chk("world clocks: city names follow the app language", en == "Tel Aviv" && ru == "Тель-Авив");
             }
-            // ---- v0.13.8 calendar: holidays of three religions + international days + the user's own days
+            // ---- v0.14.0 calendar: holidays of three religions + international days + the user's own days
             {
                 Func<string, int, string> dh8 = (id, y) => string.Join(",", Holidays.Dates(id, y).Select(x => x.ToString("yyyy-MM-dd")));
                 var wantH8 = new Dictionary<string, string> {
@@ -488,7 +488,7 @@ static class WidgetSelfTest
                 finally { try { if (mwH8 != null) mwH8.Close(); } catch { } WidgetStore.PathOverride = wpoH8; }
                 chk("calendar settings: choose groups and single holidays; add, edit and remove own days (a wrong date is refused)" + pH8, pH8 == "");
             }
-            // ---- v0.13.8 camera + microphone widget (dummy microphone + made-up privacy records: the real mic / camera are never touched)
+            // ---- v0.14.0 camera + microphone widget (dummy microphone + made-up privacy records: the real mic / camera are never touched)
             {
                 var d_9 = new WidgetsCfg(); var s_9 = new WidgetsCfg(); s_9.cammic.on = true; s_9.cammic.added = true; s_9.cammic.style = "light"; s_9.cammic.placed = true; s_9.cammic.x = 120; s_9.cammic.y = 80; s_9.cammic.orient = "h";
                 var sb_9 = WidgetStore.Parse(WidgetStore.Serialize(s_9)); var old_9 = WidgetStore.Parse("{\"version\":2,\"clock\":{\"on\":true,\"added\":true}}");
@@ -577,7 +577,7 @@ static class WidgetSelfTest
                 finally { try { if (mw_9 != null) mw_9.Close(); } catch { } WidgetStore.PathOverride = wpo_9; }
                 chk("camera + mic settings page: on / off, look, position, and how it works + buttons to Windows' camera / microphone privacy settings" + pC9, pC9 == "");
             }
-            // ---- v0.13.8 large Steam widget (made-up Steam files, games, friends and sales: nothing is launched, nothing goes online)
+            // ---- v0.14.0 large Steam widget (made-up Steam files, games, friends and sales: nothing is launched, nothing goes online)
             {
                 var d_s = new WidgetsCfg(); var s_s = new WidgetsCfg(); s_s.steam.on = true; s_s.steam.parts = "cont,ach"; s_s.steam.orient = "h";
                 var sb_s = WidgetStore.Parse(WidgetStore.Serialize(s_s)); var old_s = WidgetStore.Parse("{\"version\":2,\"clock\":{\"on\":true,\"added\":true}}");

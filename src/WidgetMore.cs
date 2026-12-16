@@ -440,7 +440,7 @@ class CalendarWidget : DeskCard
         t.Start();
     }
     public override void Stop() { t.Stop(); }
-    public List<CalEvent> Events = new List<CalEvent>();   // v0.13.8 the holidays / own days of the shown month or week (self-test)
+    public List<CalEvent> Events = new List<CalEvent>();   // v0.14.0 the holidays / own days of the shown month or week (self-test)
     public void ShowForTest(DateTime d) { shown = d; Build(); }
     protected override void Build()
     {
@@ -457,7 +457,7 @@ class CalendarWidget : DeskCard
         var grid = new UniformGrid { Columns = 7 };
         for (int i = 0; i < 7; i++) { var dn = T(ci.DateTimeFormat.GetShortestDayName((DayOfWeek)(((int)first + i) % 7)), 11.5, true, 0.5); dn.HorizontalAlignment = HorizontalAlignment.Center; grid.Children.Add(dn); }
         var days = C.week ? CalInfo.WeekCells(shown, first) : CalInfo.MonthCells(shown.Year, shown.Month, first);
-        List<CalEvent> evs; try { evs = Holidays.Between(days[0], days[days.Count - 1], C); } catch { evs = new List<CalEvent>(); }   // v0.13.8 holidays + my days
+        List<CalEvent> evs; try { evs = Holidays.Between(days[0], days[days.Count - 1], C); } catch { evs = new List<CalEvent>(); }   // v0.14.0 holidays + my days
         var byDay = evs.GroupBy(e => e.Date).ToDictionary(g => g.Key, g => g.ToList());
         foreach (var d in days)
         {
@@ -485,7 +485,7 @@ class CalendarWidget : DeskCard
             foreach (var e in Events.Take(5))
             {
                 var tb = T(e.Date.ToString("d MMM", ci) + "  \u00B7  " + (e.Group == "mine" ? "\u2605 " : "") + e.Name, 12, false, 0.85);
-                tb.TextTrimming = TextTrimming.CharacterEllipsis; tb.Margin = new Thickness(0, 1, 0, 1); lst.Children.Add(tb);
+                tb.TextTrimming = TextTrimming.CharacterEllipsis; tb.Margin = new Thickness(0, 1, 0, 1); if (L.IsRtl) { tb.FlowDirection = FlowDirection.RightToLeft; tb.TextAlignment = TextAlignment.Left; } lst.Children.Add(tb);   // Hebrew / Arabic: right-to-left so the date and name read in order
             }
             if (Events.Count > 5) lst.Children.Add(T(string.Format(L.T("+{0} נוספים"), Events.Count - 5), 11.5, false, 0.55));
             sp.Children.Add(lst);

@@ -11,7 +11,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
-// v0.13.8 large Steam widget: continue playing, play time, recent achievements, friends online, wishlist sales.
+// v0.14.0 large Steam widget: continue playing, play time, recent achievements, friends online, wishlist sales.
 // Every part can be turned on / off from the widget itself (the "..." button) or from its settings page.
 // Data: the games + play time come from the Games folder's own Steam reader (GameScan, read-only), the achievements from the
 // files Steam keeps on this PC (appcache\stats, read-only). The wishlist sales use Steam's public, key-less store endpoints

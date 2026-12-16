@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 
-// v0.13.8 camera + microphone widget: the texts in all 9 languages (Hebrew is the key; en, ru, ar, es, fr, de, pt, zh). Keys that already exist keep their translation.
+// v0.14.0 camera + microphone widget: the texts in all 9 languages (Hebrew is the key; en, ru, ar, es, fr, de, pt, zh). Keys that already exist keep their translation.
 static class CamMicLang
 {
     public static readonly string[] KeysForTest = {

@@ -19,6 +19,18 @@ partial class ManagerWindow
             : k == "music" ? L.T("מה שמתנגן עכשיו בכל נגן שמופיע בפקדי המדיה של Windows (Spotify, YouTube בדפדפן ועוד), עם כפתורי שליטה ועוצמת שמע.")
             : k == "clock" ? L.T("שעון על שולחן העבודה בכמה עיצובים.")
             : k == "perf" ? L.T("כמה המעבד, כרטיס המסך, הזיכרון והדיסקים בשימוש עכשיו, עם טמפרטורות.")
+            : k == "ping" ? L.T("כמה מהר האינטרנט עונה עכשיו (פינג), עם גרף, סוג החיבור ומהירות ההורדה וההעלאה.")
+            : k == "downloads" ? L.T("הקבצים האחרונים שהורדת, ובלחיצה מגיעים אליהם בתיקייה.")
+            : k == "battery" ? L.T("כמה סוללה נשארה באוזניות, בעכבר ובשלט, לפי מה ש-Windows יודע.")
+            : k == "capture" ? L.T("צילום מסך בלחיצה, חיתוך אזור והקלטת מסך עם כלי החיתוך של Windows, והקבצים האחרונים.")
+            : k == "alerts" ? L.T("התרעות פיקוד העורף בזמן אמת, עם סינון לפי האזורים שלך.")
+            : k == "water" ? L.T("סופרים כוסות מים ביום ורואים כמה נשאר ליעד.")
+            : k == "daily" ? L.T("מילה חדשה באנגלית וציטוט מפורסם בכל יום.")
+            : k == "habits" ? L.T("מסמנים אילו הרגלים עשית היום ורואים כמה ימים ברצף.")
+            : k == "radio" ? L.T("תחנות רדיו מכל העולם בלחיצה, עם עוצמת שמע.")
+            : k == "news" ? L.T("הכותרות האחרונות מאתר החדשות שתבחר.")
+            : k == "cooking" ? L.T("כמה טיימרים בבת אחת למטבח, עם צליל כשהאוכל מוכן.")
+            : k == "discord" ? L.T("האם Discord פתוח ואם אתה בשיחה קולית, ומי מחובר בשרת שתבחר.")
             : k == "steam" ? L.T("ווידג'ט Steam גדול: המשך לשחק, זמן משחק, הישגים אחרונים, חברים מחוברים ומבצעים מרשימת המשאלות.")
             : k == "cammic" ? L.T("השתק את המיקרופון בלחיצה, וראה אם המצלמה או המיקרופון בשימוש עכשיו, ובאיזו אפליקציה.")
             : k == "worldclock" ? L.T("השעה עכשיו בערים שאתה בוחר מכל העולם, בסדר שלך.")
@@ -44,6 +56,7 @@ partial class ManagerWindow
             ex => { communityBusy = false; communityList = null; communityErr = (ex is System.Net.WebException && ((System.Net.WebException)ex).Response is System.Net.HttpWebResponse && (int)((System.Net.HttpWebResponse)((System.Net.WebException)ex).Response).StatusCode == 404) ? L.T("הקטלוג של הקהילה עוד לא באוויר.") : L.T("אי אפשר לטעון את הקטלוג כרגע.") + " (" + ex.Message + ")"; if (OnWidgetPage && widgetPage == "store") BuildMain(); });
     }
     // v0.13.5 the line under the name on a details page: a verified community widget no longer says "not checked by the developer"
+    public static string CreatorLine() { return "✓ " + L.T("נוצר על ידי היוצר"); }
     public static string TrustLine(bool official, bool verified)
     {
         if (official) return "\u2713 " + L.T("רשמי ומאומת");
@@ -127,7 +140,8 @@ partial class ManagerWindow
         }
         hs.Children.Add(by);
         bool chk = !d.Official && d.Entry != null && d.Entry.Verified && StoreQuery.Trusted(wcfg != null ? wcfg.storeUrl : "");   // v0.13.5 same rule as the verified badge icon
-        var badge = UI.Lbl(TrustLine(d.Official, chk), 12, true, d.Official || chk ? 1 : 0.7); badge.Margin = new Thickness(0, 6, 0, 0); if (d.Official || chk) badge.Foreground = new SolidColorBrush(Accent); hs.Children.Add(badge);
+        bool fresh = d.Official && WidgetStore.CreatorOnly.Contains(key);   // v0.14.0 not checked by Matan yet: "created by the creator", not "verified"
+        var badge = UI.Lbl(fresh ? CreatorLine() : TrustLine(d.Official, chk), 12, true, d.Official || chk ? 1 : 0.7); badge.Margin = new Thickness(0, 6, 0, 0); if (d.Official || chk) badge.Foreground = new SolidColorBrush(Accent); hs.Children.Add(badge);
         Grid.SetColumn(hs, 1); hg.Children.Add(hs); root.Children.Add(hg);
         // add / remove
         var bt = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };

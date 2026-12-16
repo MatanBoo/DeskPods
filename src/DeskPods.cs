@@ -23,9 +23,9 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("DeskPods")]
 [assembly: AssemblyProduct("DeskPods")]
-[assembly: AssemblyVersion("0.13.8.0")]
-[assembly: AssemblyFileVersion("0.13.8.0")]
-[assembly: AssemblyInformationalVersion("0.13.8-beta")]
+[assembly: AssemblyVersion("0.14.0.0")]
+[assembly: AssemblyFileVersion("0.14.0.0")]
+[assembly: AssemblyInformationalVersion("0.14.0-beta")]
 [assembly: AssemblyDescription("Modern frosted glass desktop folders for Windows 11")]
 [assembly: AssemblyCopyright("Copyright \u00A9 2026 Matan Agai")]
 
@@ -3231,9 +3231,10 @@ partial class ManagerWindow : Window
                 desc += "\n" + string.Format(L.T("בדיקה אחרונה: {0}"), lu.ToLocalTime().ToString("g"));
         }
         var check = SRow(L.T("בדוק עדכונים"), desc, btns, false);
+        var pick = Pkg.IsPackaged ? (FrameworkElement)new Border() : VersionPickerRow();   // v0.14.0 choose any published version (not in the Microsoft Store build: the Store updates it)
         updStatus = UI.Lbl(Updater.Status ?? "", 13, true, 0.9); updStatus.Margin = new Thickness(0, 0, 0, 14); updStatus.Tag = "update:status";
         PaintUpdate();
-        return Card(auto, check, updStatus);
+        return Card(auto, check, pick, updStatus);
     }
     void PaintUpdate()
     {
@@ -4673,6 +4674,7 @@ static class Program
         if (a.Length >= 1 && a[0] == "--storetest") return StoreTest.Cli(a);
         if (a.Length >= 1 && a[0] == "--officialshots") return OfficialShots.Cli(a);
         if (a.Length >= 1 && a[0] == "--storeshots") return OfficialShots.StoreCli(a);
+        if (a.Length >= 1 && a[0] == "--v014shots") return V014Shots.Cli(a);
         if (a.Length >= 1 && a[0] == "--layoutaudit") return LayoutAudit.Cli(a);
         if (a.Length >= 2 && a[0] == "--netcheck") return WidgetSelfTest.NetCheck(a[1]);   // live check of the free data sources (read only)
         if (a.Length >= 1 && a[0] == "--restore-desktop") { Take.Force(); return 0; }

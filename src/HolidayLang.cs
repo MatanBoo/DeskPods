@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 
-// v0.13.8 calendar holidays + my days: the texts in all 9 languages (Hebrew is the key; en, ru, ar, es, fr, de, pt, zh). Keys that already exist keep their translation.
+// v0.14.0 calendar holidays + my days: the texts in all 9 languages (Hebrew is the key; en, ru, ar, es, fr, de, pt, zh). Keys that already exist keep their translation.
 static class HolidayLang
 {
     public static readonly string[] KeysForTest = {
