@@ -814,7 +814,7 @@ static class WidgetSelfTest
                     string delIe; bool delInst = CommunityStore.Install(delEntry, out delIe);
                     string logoLoc = StoreMedia.Resolve(delEntry.Loc, "logo.png"); string shotLoc = StoreMedia.Resolve(delEntry.Loc, "shot.png");
                     string cached = StoreMedia.Image(logoLoc, null); string cachedShot = StoreMedia.Image(shotLoc, null);
-                    WidgetStore.Update(c => { var w = c.Get("cw:test.hello"); w.on = false; w.style = "dark"; w.placed = true; w.x = 40; });
+                    WidgetStore.Update(c => { var cw = c.Get("cw:test.hello"); cw.on = false; cw.style = "dark"; cw.placed = true; cw.x = 40; });
                     var cwOff = WidgetStore.Load().Get("cw:test.hello");
                     bool cwToggle = delInst && delParsed != null && cwOff != null && cwOff.added && !cwOff.on && cwOff.style == "dark" && cwOff.x == 40 && CommunityStore.Installed("test.hello") && cached != null && File.Exists(cached);
                     WidgetStore.Update(c => { c.Get("cw:test.hello").on = true; });
