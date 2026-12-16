@@ -103,6 +103,7 @@ partial class ManagerWindow
         else if (k == "listen") root.Children.Add(ListenOptions(w));
         else if (k == "worldclock") root.Children.Add(WorldClockOptions(w));
         else if (k == "cammic") root.Children.Add(CamMicOptions(w));
+        else if (k == "steam") root.Children.Add(SteamOptions(w));
         else if (k == "perf") root.Children.Add(PerfOptions(w));
         else if (k.StartsWith("cw:")) root.Children.Add(CommunityOptions(k.Substring(3)));
         else root.Children.Add(Card(SRow(L.T("איך זה עובד"), L.T("הווידג'ט מציג את מה שמתנגן בכל אפליקציה שמופיעה בפקדי המדיה של Windows. הסרגל משנה את עוצמת השמע של Windows, וגלגלת העכבר עליו משנה אותה בעדינות."), new Border(), true)));

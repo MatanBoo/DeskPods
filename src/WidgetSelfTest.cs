@@ -89,7 +89,7 @@ static class WidgetSelfTest
             var tr = (Dictionary<string, string[]>)typeof(L).GetField("Tr", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
             var miss = WidgetLang.KeysForTest.Where(k => { string[] v; return !(tr.TryGetValue(k, out v) && v.Length == 8 && v.All(x => !string.IsNullOrEmpty(x))); }).ToList();
             chk("widgets: all widget texts exist in all 9 languages" + (miss.Count > 0 ? " (missing: " + string.Join(" | ", miss.Take(3)) + ")" : ""), miss.Count == 0 && WidgetLang.KeysForTest.Length > 50);
-            chk("more widgets: PC performance, note, timer and calendar exist and are OFF by default", WidgetStore.Kinds.Length == 11 && !d.cammic.on && !d.perf.on && !d.worldclock.on && !d.note.on && !d.timer.on && !d.calendar.on && d.timer.minutes == 25 && d.calendar.hebrew);
+            chk("more widgets: PC performance, note, timer and calendar exist and are OFF by default", WidgetStore.Kinds.Length == 12 && !d.steam.on && !d.cammic.on && !d.perf.on && !d.worldclock.on && !d.note.on && !d.timer.on && !d.calendar.on && d.timer.minutes == 25 && d.calendar.hebrew);
             var oldJson = WidgetStore.Parse("{\"clock\":{\"on\":true}}");
             chk("more widgets: an older settings file gets the new widgets (off) with sane values", oldJson.clock.on && oldJson.perf != null && !oldJson.perf.on && oldJson.timer.minutes == 25 && oldJson.note.text == "");
             PerfInfo.Cpu(); System.Threading.Thread.Sleep(150); double cpu = PerfInfo.Cpu(); double mu, mt, mp; PerfInfo.Mem(out mu, out mt, out mp);
@@ -230,7 +230,7 @@ static class WidgetSelfTest
             chk("store: an existing setup keeps every widget that was on (added and still running)", new[] { "stocks", "music", "clock", "weather", "perf", "timer" }.All(k => mig.Get(k).added && mig.Get(k).on) && !mig.Get("note").added && !mig.Get("calendar").added && mig.version == 2);
             var v2 = WidgetStore.Parse("{\"version\":2,\"clock\":{\"on\":false,\"added\":true},\"note\":{\"on\":false,\"added\":false}}");
             chk("store: added / removed is remembered (a hidden widget stays in the list)", v2.clock.added && !v2.clock.on && !v2.note.added);
-            chk("store: 'Recommended by the developer' = the widgets Matan uses (stocks, music, clock, weather, PC performance, timer, calendar, listening summary); the rest are regular official widgets", WidgetStore.Recommended.SequenceEqual(new[] { "stocks", "music", "clock", "weather", "perf", "timer", "calendar", "listen" }) && WidgetStore.Recommended.All(k => WidgetStore.Kinds.Contains(k)) && WidgetStore.Kinds.Where(k => !WidgetStore.Recommended.Contains(k)).SequenceEqual(new[] { "note", "worldclock", "cammic" }));
+            chk("store: 'Recommended by the developer' = the widgets Matan uses (stocks, music, clock, weather, PC performance, timer, calendar, listening summary); the rest are regular official widgets", WidgetStore.Recommended.SequenceEqual(new[] { "stocks", "music", "clock", "weather", "perf", "timer", "calendar", "listen" }) && WidgetStore.Recommended.All(k => WidgetStore.Kinds.Contains(k)) && WidgetStore.Kinds.Where(k => !WidgetStore.Recommended.Contains(k)).SequenceEqual(new[] { "note", "worldclock", "cammic", "steam" }));
             bool more = true; string whyM = ""; bool npM = DeskCard.NoPlace; DeskCard.NoPlace = true;
             try
             {
@@ -577,6 +577,108 @@ static class WidgetSelfTest
                 finally { try { if (mw_9 != null) mw_9.Close(); } catch { } WidgetStore.PathOverride = wpo_9; }
                 chk("camera + mic settings page: on / off, look, position, and how it works + buttons to Windows' camera / microphone privacy settings" + pC9, pC9 == "");
             }
+            // ---- v0.13.8 large Steam widget (made-up Steam files, games, friends and sales: nothing is launched, nothing goes online)
+            {
+                var d_s = new WidgetsCfg(); var s_s = new WidgetsCfg(); s_s.steam.on = true; s_s.steam.parts = "cont,ach"; s_s.steam.orient = "h";
+                var sb_s = WidgetStore.Parse(WidgetStore.Serialize(s_s)); var old_s = WidgetStore.Parse("{\"version\":2,\"clock\":{\"on\":true,\"added\":true}}");
+                chk("Steam widget: OFF by default, one of the official widgets (name, icon, store text); all 5 parts on by default; the chosen parts are saved; older setups read as before",
+                    !d_s.steam.on && !d_s.steam.added && WidgetStore.Kinds.Contains("steam") && WidgetStore.NameOf("steam") == "Steam" && WidgetStore.GlyphOf("steam") == "\uE7FC"
+                    && ManagerWindow.DescOf("steam") == L.T("ווידג'ט Steam גדול: המשך לשחק, זמן משחק, הישגים אחרונים, חברים מחוברים ומבצעים מרשימת המשאלות.")
+                    && SteamWidget.On(d_s.steam).SetEquals(SteamWidget.Parts) && SteamWidget.Parts.Length == 5 && sb_s.steam.parts == "cont,ach" && SteamWidget.On(sb_s.steam).SetEquals(new[] { "cont", "ach" })
+                    && SteamWidget.On(new WCfg { parts = "" }).Count == 0 && old_s.steam != null && !old_s.steam.on && old_s.steam.parts == null);
+
+                // achievements from Steam's own files (appcache\stats), written here with made-up values
+                string sd_s = Path.Combine(tmp, "steam-stats-" + Guid.NewGuid().ToString("N").Substring(0, 6)); Directory.CreateDirectory(sd_s);
+                long now_s = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
+                var u_s = new List<byte>(); KvN(u_s, "cache"); KvI(u_s, "crc", 1234); KvN(u_s, "1"); KvI(u_s, "data", 11); KvN(u_s, "AchievementTimes");
+                KvI(u_s, "0", (int)(now_s - 3 * 86400)); KvI(u_s, "1", (int)(now_s - 3600)); KvI(u_s, "3", (int)(now_s - 2 * 86400)); KvI(u_s, "2", (int)now_s);
+                u_s.Add(8); u_s.Add(8); u_s.Add(8); u_s.Add(8);
+                File.WriteAllBytes(Path.Combine(sd_s, "UserGameStats_123_500.bin"), u_s.ToArray());
+                File.WriteAllBytes(Path.Combine(sd_s, "UserGameStats_999_500.bin"), u_s.ToArray());
+                var sc_s = new List<byte>(); KvN(sc_s, "500"); KvN(sc_s, "stats"); KvN(sc_s, "1"); KvN(sc_s, "bits");
+                foreach (var bt in new[] { new[] { "0", "Zero", "Zéro" }, new[] { "1", "One", null }, new[] { "3", "Three", null } })
+                { KvN(sc_s, bt[0]); KvS(sc_s, "name", "ACH_" + bt[0]); KvN(sc_s, "display"); KvN(sc_s, "name"); KvS(sc_s, "english", bt[1]); if (bt[2] != null) KvS(sc_s, "french", bt[2]); sc_s.Add(8); sc_s.Add(8); sc_s.Add(8); }
+                sc_s.Add(8); KvS(sc_s, "type", "ACHIEVEMENTS"); sc_s.Add(8); sc_s.Add(8); KvS(sc_s, "gamename", "Fish Game"); sc_s.Add(8); sc_s.Add(8);
+                File.WriteAllBytes(Path.Combine(sd_s, "UserGameStatsSchema_500.bin"), sc_s.ToArray());
+                var ra_s = SteamAch.Recent(sd_s, "123", null, "english", 5); var rf_s = SteamAch.Recent(sd_s, "123", id_s => id_s == "500" ? "My Fish" : null, "french", 2);
+                chk("Steam achievements: read from Steam's own files on the PC, newest first, a re-locked one left out, names in the app language (English when missing), only this account (" + string.Join(", ", ra_s.Select(aa_s => aa_s.Name)) + ")",
+                    ra_s.Select(aa_s => aa_s.Name).SequenceEqual(new[] { "One", "Three", "Zero" }) && ra_s.All(aa_s => aa_s.Game == "Fish Game" && aa_s.AppId == "500") && ra_s[0].Unlocked == now_s - 3600
+                    && rf_s.Count == 2 && rf_s[0].Name == "One" && rf_s[0].Game == "My Fish" && SteamAch.Recent(sd_s, "123", null, "french", 5).Last().Name == "Zéro"
+                    && SteamAch.Recent(sd_s, "777", null, "english", 5).Count == 0 && SteamAch.Recent(Path.Combine(sd_s, "nope"), "123", null, "english", 5).Count == 0 && SteamAch.SteamLang("pt") == "brazilian" && SteamAch.SteamLang("he") == "english"
+                    && BinKv.Parse(new byte[] { 0, 0x41, 0 }) != null);
+
+                // wishlist sales: Steam's public answers (samples)
+                var wl_s = SteamWish.ParseWishlist("{\"response\":{\"items\":[{\"appid\":1011670,\"priority\":0},{\"appid\":2253100,\"priority\":0},{\"appid\":4200110}]}}");
+                var pr_s = SteamWish.ParsePrices("{\"1011670\":{\"success\":true,\"data\":{\"price_overview\":{\"currency\":\"ILS\",\"initial\":5595,\"final\":5595,\"discount_percent\":0,\"final_formatted\":\"₪55.95\"}}},\"2253100\":{\"success\":true,\"data\":{\"price_overview\":{\"initial\":7995,\"final\":5996,\"discount_percent\":25,\"initial_formatted\":\"₪79.95\",\"final_formatted\":\"₪59.96\"}}},\"4200110\":{\"success\":true,\"data\":[]}}");
+                chk("Steam wishlist sales: the wishlist and its prices are read, only games on sale are kept (biggest discount first); a private / empty wishlist gives nothing",
+                    wl_s.SequenceEqual(new[] { "1011670", "2253100", "4200110" }) && pr_s.Count == 1 && pr_s[0].AppId == "2253100" && pr_s[0].Pct == 25 && pr_s[0].Price == "₪59.96" && pr_s[0].Was == "₪79.95"
+                    && SteamWish.ParseWishlist("{\"response\":{}}").Count == 0 && SteamWish.ParseWishlist("oops").Count == 0 && SteamWish.ParseName("{\"9\":{\"success\":true,\"data\":{\"name\":\"Galaxy Quest\"}}}", "9") == "Galaxy Quest"
+                    && SteamData.SteamId64("1079792362") == "76561199040058090");
+
+                // continue playing / play time from the Games folder's Steam data
+                var g1_s = new GameInfo { Key = "steam:1", Id = "1", Name = "Space Raiders", Launcher = "Steam", LauncherMinutes = 2520, LauncherLastPlayed = now_s - 3600 };
+                var g2_s = new GameInfo { Key = "steam:2", Id = "2", Name = "Farm Story", Launcher = "Steam", LauncherMinutes = 860, LauncherLastPlayed = now_s - 86400 * 2 };
+                var g3_s = new GameInfo { Key = "steam:3", Id = "3", Name = "Night Racer", Launcher = "Steam", LauncherMinutes = 4100, LauncherLastPlayed = now_s - 86400 * 6 };
+                var g4_s = new GameInfo { Key = "steam:4", Id = "4", Name = "Never Played", Launcher = "Steam", LauncherMinutes = -1, LauncherLastPlayed = 0 };
+                var gl_s = new List<GameInfo> { g4_s, g2_s, g3_s, g1_s };
+                chk("Steam widget: 'continue playing' = last played first, 'play time' = total + most played (never-played games left out)",
+                    SteamData.ContinueList(gl_s, 3).Select(gg_s => gg_s.Id).SequenceEqual(new[] { "1", "2", "3" }) && SteamData.MostPlayed(gl_s, 2).Select(gg_s => gg_s.Id).SequenceEqual(new[] { "3", "1" }) && SteamData.TotalMinutes(gl_s) == 2520 + 860 + 4100 && SteamData.ContinueList(null, 3).Count == 0);
+
+                // the widget itself, with made-up data
+                bool npS = DeskCard.NoPlace; DeskCard.NoPlace = true; string wS = ""; SteamWidget w_s = null; GameInfo played_s = null; string opened_s = null;
+                string wpoS = WidgetStore.PathOverride; WidgetStore.PathOverride = Path.Combine(tmp, "widgets-steam-test-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".json");
+                var snapS = new SteamSnap { Games = gl_s, Account = "123", At = DateTime.UtcNow, Ach = ra_s }; bool noSteam_s = false; List<SteamSale> salesS = new List<SteamSale> { new SteamSale { AppId = "9", Name = "Galaxy Quest", Pct = 40, Price = "$17.99", Was = "$29.99" } };
+                SteamData.TestSnap = () => noSteam_s ? new SteamSnap { NoSteam = true, At = DateTime.UtcNow } : snapS; SteamData.TestSales = () => salesS;
+                SteamData.PlayOverride = gg_s => played_s = gg_s; SteamData.OpenOverride = uu_s => opened_s = uu_s; SteamData.FriendsSource = null; SteamWidget.ResetForTest();
+                try
+                {
+                    WidgetStore.Update(c => { c.steam.on = true; c.steam.added = true; c.steam.parts = null; });
+                    var wc_s = WidgetStore.Load().steam; w_s = new SteamWidget(wc_s); w_s.Apply(wc_s); w_s.LoadForTest();
+                    var t1_s = Texts9(w_s);
+                    bool a_s = SteamWidget.Parts.All(pp_s => t1_s.Contains(SteamWidget.PartName(pp_s))) && t1_s.Contains("Space Raiders") && t1_s.Contains("One") && t1_s.Contains("Galaxy Quest") && t1_s.Contains("-40%")
+                        && t1_s.Contains(L.T("לא מחובר")) && t1_s.Contains(GameFmt.Playtime(2520 + 860 + 4100, L.T)) && !t1_s.Contains("Never Played") && Tagged(w_s, t => t == "steam-friends-off").Count == 1;
+                    w_s.PlayForTest(0); bool b_s = played_s != null && played_s.Key == "steam:1";
+                    w_s.ToggleChips(); bool c_s = w_s.ChipsOpen && Tagged(w_s, t => t == "steam-chips").Count == 1;
+                    w_s.TogglePart("sales"); w_s.TogglePart("time");
+                    bool d_s2 = Tagged(w_s, t => t == "steam-part:sales").Count == 0 && Tagged(w_s, t => t == "steam-part:time").Count == 0 && Tagged(w_s, t => t == "steam-part:cont").Count == 1 && WidgetStore.Load().steam.parts == "cont,ach,friends";
+                    w_s.TogglePart("sales"); bool e_s = WidgetStore.Load().steam.parts == "cont,ach,friends,sales" && Tagged(w_s, t => t == "steam-part:sales").Count == 1;
+                    SteamData.FriendsSource = () => new List<SteamFriend> { new SteamFriend { Name = "Alex", Game = "Night Racer", Online = true }, new SteamFriend { Name = "Dana", Online = true }, new SteamFriend { Name = "Off", Online = false } };
+                    w_s.LoadForTest(); var t2_s = Texts9(w_s);
+                    bool f_s = t2_s.Contains("Alex") && t2_s.Contains(string.Format(L.T("משחק ב-{0}"), "Night Racer")) && t2_s.Contains(L.T("מחובר")) && !t2_s.Contains("Off") && Tagged(w_s, t => t == "steam-friends-off").Count == 0;
+                    SteamData.FriendsSource = () => new List<SteamFriend>(); salesS = null; w_s.LoadForTest(); var t3_s = Texts9(w_s);
+                    bool g_s = t3_s.Contains(L.T("אין כרגע חברים מחוברים.")) && t3_s.Contains(L.T("לא ניתן לקרוא את רשימת המשאלות. היא צריכה להיות ציבורית בהגדרות הפרטיות של Steam."));
+                    noSteam_s = true; SteamData.FriendsSource = null; w_s.LoadForTest(); var t4_s = Texts9(w_s);
+                    bool h_s = t4_s.Contains(L.T("לא נמצא Steam במחשב הזה.")) && t4_s.Contains(L.T("לא מחובר"));
+                    foreach (var pp_s in SteamWidget.Parts.ToList()) if (SteamWidget.On(w_s.C).Contains(pp_s)) w_s.TogglePart(pp_s);
+                    bool i_s = Texts9(w_s).Contains(L.T("כל החלקים כבויים. לחץ על ⋯ כדי לבחור מה להציג.")) && WidgetStore.Load().steam.parts == "";
+                    if (!(a_s && b_s && c_s && d_s2 && e_s && f_s && g_s && h_s && i_s)) wS = " (shows " + a_s + ", play " + b_s + ", chips " + c_s + ", hide " + d_s2 + ", show " + e_s + ", friends " + f_s + ", empty " + g_s + ", no steam " + h_s + ", all off " + i_s + ")";
+                }
+                catch (Exception ex) { wS = " (" + ex.GetType().Name + ": " + ex.Message + ")"; }
+                finally
+                {
+                    SteamData.TestSnap = null; SteamData.TestSales = null; SteamData.PlayOverride = null; SteamData.OpenOverride = null; SteamData.FriendsSource = null;
+                    try { if (w_s != null) { w_s.Stop(); w_s.Close(); } } catch { } SteamWidget.ResetForTest(); WidgetStore.PathOverride = wpoS; DeskCard.NoPlace = npS;
+                }
+                chk("Steam widget: continue playing (with play buttons), play time, achievements, friends ('not connected' when there is no data, never made up), wishlist sales; parts turn on / off right from the widget and are saved" + wS, wS == "");
+
+                var real_s = SteamData.Read();   // this PC's real Steam files: read only, must not throw
+                int miss_s = 0; foreach (var k9 in SteamLang.KeysForTest) foreach (var c9 in L.Codes) { string v9 = L.In(c9, k9); if (string.IsNullOrEmpty(v9) || (c9 != "he" && v9 == k9)) miss_s++; }
+                chk("Steam widget: every text in all 9 languages (missing " + miss_s + "); reading this PC's Steam data works (" + (real_s.NoSteam ? "no Steam here" : real_s.Games.Count + " games, " + real_s.Ach.Count + " recent achievements") + ")",
+                    miss_s == 0 && SteamLang.KeysForTest.Length == 31 && L.In("en", "חברים מחוברים") == "Friends online" && real_s != null);
+
+                ManagerWindow mw_s = null; string pS = ""; string wpoS2 = WidgetStore.PathOverride; WidgetStore.PathOverride = Path.Combine(tmp, "widgets-steam-page-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".json");
+                try
+                {
+                    mw_s = new ManagerWindow(true); mw_s.ShowActivated = false; mw_s.Left = -20000; mw_s.Top = 0; mw_s.Show(); mw_s.OpenWidget("steam"); mw_s.UpdateLayout(); PumpW(40);
+                    var tp_s = Texts9(mw_s);
+                    foreach (var need9 in SteamWidget.Parts.Select(SteamWidget.PartName).Concat(new[] { L.T("איך זה עובד"), L.T("הצג על שולחן העבודה"), L.T("מיקום על המסך") }))
+                        if (!tp_s.Contains(need9)) pS += " missing '" + need9 + "'";
+                    if (Tagged(mw_s, t => t == "toggle").Count < 6) pS += " toggles";
+                }
+                catch (Exception ex) { pS = " (" + ex.GetType().Name + ": " + ex.Message + ")"; }
+                finally { try { if (mw_s != null) mw_s.Close(); } catch { } WidgetStore.PathOverride = wpoS2; }
+                chk("Steam settings page: on / off, look, position, and a switch for each part + how it works" + pS, pS == "");
+            }
             // ---- v0.13.2 layout: badges never clipped, grids follow the window width
             {
                 Func<FlowDirection, double, bool> fits = (fd, ww) =>
@@ -676,6 +778,10 @@ static class WidgetSelfTest
         if (n == 0) foreach (var c in LogicalTreeHelper.GetChildren(d)) { var dc = c as DependencyObject; if (dc != null) { var r = FindFirst<T>(dc); if (r != null) return r; } }
         return null;
     }
+    static void KvT(List<byte> b, string s) { b.AddRange(System.Text.Encoding.UTF8.GetBytes(s)); b.Add(0); }
+    static void KvN(List<byte> b, string k) { b.Add(0); KvT(b, k); }
+    static void KvI(List<byte> b, string k, int v) { b.Add(2); KvT(b, k); b.AddRange(BitConverter.GetBytes(v)); }
+    static void KvS(List<byte> b, string k, string v) { b.Add(1); KvT(b, k); KvT(b, v); }
     static HashSet<string> Texts9(DependencyObject d)
     {
         var r = new HashSet<string>(); var seen = new HashSet<DependencyObject>(); var st = new Stack<DependencyObject>(); st.Push(d);
