@@ -518,7 +518,7 @@ static class WidgetSelfTest
                     using (var k9 = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(rk_9 + @"\microphone\NonPackaged\C:#DeskPodsTest#nothere.exe"))
                     { k9.SetValue("LastUsedTimeStart", DateTime.UtcNow.ToFileTimeUtc(), Microsoft.Win32.RegistryValueKind.QWord); k9.SetValue("LastUsedTimeStop", 0L, Microsoft.Win32.RegistryValueKind.QWord); }
                     using (var k9 = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(rk_9 + @"\webcam\Some.CameraApp_abc123"))
-                    { k9.SetValue("LastUsedTimeStart", DateTime.UtcNow.AddMinutes(-5).ToFileTimeUtc(), Microsoft.Win32.RegistryValueKind.QWord); k9.SetValue("LastUsedTimeStop", 0L, Microsoft.Win32.RegistryValueKind.QWord); }
+                    { k9.SetValue("LastUsedTimeStart", DateTime.UtcNow.AddSeconds(-2).ToFileTimeUtc(), Microsoft.Win32.RegistryValueKind.QWord); k9.SetValue("LastUsedTimeStop", 0L, Microsoft.Win32.RegistryValueKind.QWord); }
                     PrivacyUse.BaseOverride = rk_9;
                     var rm_9 = PrivacyUse.Read("microphone"); var rw_9 = PrivacyUse.Read("webcam");
                     var nm_9 = PrivacyUse.Now("microphone"); var nw_9 = PrivacyUse.Now("webcam");
