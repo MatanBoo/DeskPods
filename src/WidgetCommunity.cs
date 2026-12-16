@@ -292,6 +292,11 @@ static class CwNet
         var req = (HttpWebRequest)WebRequest.Create(u);
         req.Method = "GET"; req.AllowAutoRedirect = false; req.Timeout = 10000; req.ReadWriteTimeout = 10000; req.UseDefaultCredentials = false; req.Credentials = null;
         req.UserAgent = "DeskPods-CommunityWidget/1"; req.Accept = "application/json, image/*"; req.AutomaticDecompression = DecompressionMethods.GZip;
+        try { return HttpsBody(req, max); }
+        catch (WebException ex) { WNet.Release(ex); throw; }
+    }
+    static byte[] HttpsBody(HttpWebRequest req, int max)
+    {
         using (var resp = (HttpWebResponse)req.GetResponse())
         {
             if ((int)resp.StatusCode != 200) throw new InvalidOperationException("HTTP " + (int)resp.StatusCode);

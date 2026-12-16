@@ -2539,7 +2539,8 @@ class HostApp
             dfw.Error += (s, e) => App.Dispatcher.BeginInvoke(new Action(() => { rdeb.Stop(); rdeb.Start(); }));
         }
         catch (Exception ex) { Crash.Log("desktop watcher", ex); }
-        trimT = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };   // v0.9.5: not right after closing (GC + working-set trim made the next open page-fault and pause); only after 20 s without a folder open trimT.Tick += (s, e) => { trimT.Stop(); ReleaseIdle(); };
+        trimT = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };   // v0.9.5: not right after closing (GC + working-set trim made the next open page-fault and pause); only after 20 s without a folder open
+        trimT.Tick += (s, e) => { trimT.Stop(); ReleaseIdle(); };
         hookProc = OnForeground;
         hook = Native.SetWinEventHook(3, 3, IntPtr.Zero, hookProc, 0, 0, 0);   // EVENT_SYSTEM_FOREGROUND, out of context
         App.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(DeferredSync));

@@ -271,18 +271,21 @@ static class WidgetStore
     {
         lock (gate)
         {
+            string text = js.Serialize(Fix(c)); var enc = new UTF8Encoding(false);
             string tmp = F + ".tmp";
             for (int i = 0; i < 5; i++)
             {
                 try
                 {
-                    File.WriteAllText(tmp, js.Serialize(Fix(c)), new UTF8Encoding(false));
+                    File.WriteAllText(tmp, text, enc);
                     if (File.Exists(F)) File.Replace(tmp, F, null); else File.Move(tmp, F);
                     return;
                 }
                 catch (IOException) { Thread.Sleep(30); }
                 catch (UnauthorizedAccessException) { Thread.Sleep(30); }
             }
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            File.WriteAllText(F, text, enc);   // same fallback as Store.WriteAtomic: a locked replace must not look saved while the file stays old
         }
     }
     // re-read, change, save: the two processes never overwrite each other's newer values with stale ones
@@ -363,8 +366,18 @@ static class WNet
         var rq = (HttpWebRequest)WebRequest.Create(url);
         rq.Timeout = timeoutMs; rq.ReadWriteTimeout = timeoutMs; rq.UserAgent = UserAgent; rq.Accept = "application/json";
         rq.AutomaticDecompression = DecompressionMethods.GZip;   // gzip only: a "deflate" answer (zlib-wrapped) breaks .NET's DeflateStream
-        using (var rs = (HttpWebResponse)rq.GetResponse())
-        using (var sr = new StreamReader(rs.GetResponseStream(), Encoding.UTF8)) return sr.ReadToEnd();
+        try
+        {
+            using (var rs = (HttpWebResponse)rq.GetResponse())
+            using (var sr = new StreamReader(rs.GetResponseStream(), Encoding.UTF8)) return sr.ReadToEnd();
+        }
+        catch (WebException ex) { Release(ex); throw; }
+    }
+    // a 4xx/5xx throws and leaves the response on the exception. Close it (StatusCode stays readable) or the two connections to that host stay checked out.
+    public static void Release(Exception ex)
+    {
+        var we = ex as WebException; if (we == null || we.Response == null) return;
+        try { we.Response.Close(); } catch { }
     }
     public static int Status(Exception ex)
     {
@@ -616,7 +629,7 @@ abstract class DeskCard : Window
 static class WidgetHost
 {
     static readonly Dictionary<string, DeskCard> live = new Dictionary<string, DeskCard>();
-    static FileSystemWatcher fw, cfw; static DispatcherTimer deb, upd; static string lastRaw; static Dispatcher disp;
+    static FileSystemWatcher fw, cfw; static DispatcherTimer deb, upd; static string lastRaw; static Dispatcher disp; static bool running;
     static readonly Dictionary<string, DateTime> cwStamp = new Dictionary<string, DateTime>();   // v0.13.5 the package file each community widget was built from
     public static IEnumerable<Window> Windows { get { return live.Values.Cast<Window>().ToList(); } }
     public static int Count { get { return live.Count; } }
@@ -624,7 +637,7 @@ static class WidgetHost
 
     public static void Start(Dispatcher d)
     {
-        disp = d;
+        running = true; disp = d;
         try { Directory.CreateDirectory(Store.Dir); } catch { }
         try { WidgetStore.EnsureFreshDefaults(); } catch (Exception ex) { Crash.Log("widgets-defaults", ex); }   // fresh install: clock + calendar on, six more installed but off
         deb = new DispatcherTimer(DispatcherPriority.Background, d) { Interval = TimeSpan.FromMilliseconds(300) };
@@ -632,7 +645,7 @@ static class WidgetHost
         try
         {
             fw = new FileSystemWatcher(Store.Dir, "widgets.json") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName, EnableRaisingEvents = true };
-            FileSystemEventHandler h = (s, e) => { try { d.BeginInvoke(new Action(() => { deb.Stop(); deb.Start(); })); } catch { } };
+            FileSystemEventHandler h = (s, e) => { try { d.BeginInvoke(new Action(() => { if (!running || deb == null) return; deb.Stop(); deb.Start(); })); } catch { } };
             fw.Changed += h; fw.Created += h; fw.Renamed += (s, e) => h(s, null);
         }
         catch (Exception ex) { Crash.Log("widgets-watch", ex); }
@@ -640,7 +653,7 @@ static class WidgetHost
         {   // v0.13.5 a community widget that was updated (here or from the store window) is rebuilt with its new package
             Directory.CreateDirectory(CommunityStore.Dir);
             cfw = new FileSystemWatcher(CommunityStore.Dir, "*.json") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName, EnableRaisingEvents = true };
-            FileSystemEventHandler ch = (s, e) => { try { d.BeginInvoke(new Action(() => { lastRaw = null; deb.Stop(); deb.Start(); })); } catch { } };
+            FileSystemEventHandler ch = (s, e) => { try { d.BeginInvoke(new Action(() => { if (!running || deb == null) return; lastRaw = null; deb.Stop(); deb.Start(); })); } catch { } };
             cfw.Changed += ch; cfw.Created += ch; cfw.Renamed += (s, e) => ch(s, null);
         }
         catch (Exception ex) { Crash.Log("community-watch", ex); }
@@ -664,7 +677,16 @@ static class WidgetHost
             finally { checking = false; }
         });
     }
-    public static void Stop() { try { if (upd != null) upd.Stop(); if (cfw != null) cfw.Dispose(); } catch { } foreach (var w in live.Values.ToList()) { try { w.Stop(); w.Close(); } catch { } } live.Clear(); }
+    public static void Stop()
+    {
+        running = false;
+        try { if (upd != null) upd.Stop(); } catch { }
+        try { if (deb != null) deb.Stop(); } catch { }
+        try { if (fw != null) { fw.EnableRaisingEvents = false; fw.Dispose(); fw = null; } } catch { }
+        try { if (cfw != null) { cfw.EnableRaisingEvents = false; cfw.Dispose(); cfw = null; } } catch { }
+        foreach (var w in live.Values.ToList()) { try { w.Stop(); w.Close(); } catch { } }
+        live.Clear();
+    }
     static void Reload(bool force)
     {
         string raw = WidgetStore.ReadRaw(); if (raw == null) return;
