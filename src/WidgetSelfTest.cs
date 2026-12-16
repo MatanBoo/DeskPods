@@ -636,7 +636,7 @@ static class WidgetSelfTest
                     var wc_s = WidgetStore.Load().steam; w_s = new SteamWidget(wc_s); w_s.Apply(wc_s); w_s.LoadForTest();
                     var t1_s = Texts9(w_s);
                     bool a_s = SteamWidget.Parts.All(pp_s => t1_s.Contains(SteamWidget.PartName(pp_s))) && t1_s.Contains("Space Raiders") && t1_s.Contains("One") && t1_s.Contains("Galaxy Quest") && t1_s.Contains("-40%")
-                        && t1_s.Contains(L.T("לא מחובר")) && t1_s.Contains(GameFmt.Playtime(2520 + 860 + 4100, L.T)) && !t1_s.Contains("Never Played") && Tagged(w_s, t => t == "steam-friends-off").Count == 1;
+                        && t1_s.Contains(L.T("טוען…")) && t1_s.Contains(GameFmt.Playtime(2520 + 860 + 4100, L.T)) && !t1_s.Contains("Never Played") && Tagged(w_s, t => t == "steam-friends-off").Count == 1;
                     w_s.PlayForTest(0); bool b_s = played_s != null && played_s.Key == "steam:1";
                     w_s.ToggleChips(); bool c_s = w_s.ChipsOpen && Tagged(w_s, t => t == "steam-chips").Count == 1;
                     w_s.TogglePart("sales"); w_s.TogglePart("time");
@@ -644,7 +644,7 @@ static class WidgetSelfTest
                     w_s.TogglePart("sales"); bool e_s = WidgetStore.Load().steam.parts == "cont,ach,friends,sales" && Tagged(w_s, t => t == "steam-part:sales").Count == 1;
                     SteamData.FriendsSource = () => new List<SteamFriend> { new SteamFriend { Name = "Alex", Game = "Night Racer", Online = true }, new SteamFriend { Name = "Dana", Online = true }, new SteamFriend { Name = "Off", Online = false } };
                     w_s.LoadForTest(); var t2_s = Texts9(w_s);
-                    bool f_s = t2_s.Contains("Alex") && t2_s.Contains(string.Format(L.T("משחק ב-{0}"), "Night Racer")) && t2_s.Contains(L.T("מחובר")) && !t2_s.Contains("Off") && Tagged(w_s, t => t == "steam-friends-off").Count == 0;
+                    bool f_s = t2_s.Contains("Alex") && t2_s.Any(x9 => x9.Trim('\u202B', '\u202C') == string.Format(L.T("משחק ב-{0}"), "Night Racer")) && t2_s.Any(x9 => x9.Trim('\u202B', '\u202C') == L.T("מחובר")) && !t2_s.Contains("Off") && Tagged(w_s, t => t == "steam-friends-off").Count == 0;
                     SteamData.FriendsSource = () => new List<SteamFriend>(); salesS = null; w_s.LoadForTest(); var t3_s = Texts9(w_s);
                     bool g_s = t3_s.Contains(L.T("אין כרגע חברים מחוברים.")) && t3_s.Contains(L.T("לא ניתן לקרוא את רשימת המשאלות. היא צריכה להיות ציבורית בהגדרות הפרטיות של Steam."));
                     noSteam_s = true; SteamData.FriendsSource = null; w_s.LoadForTest(); var t4_s = Texts9(w_s);

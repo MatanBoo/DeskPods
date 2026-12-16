@@ -15,8 +15,8 @@ using System.Windows.Threading;
 // Every part can be turned on / off from the widget itself (the "..." button) or from its settings page.
 // Data: the games + play time come from the Games folder's own Steam reader (GameScan, read-only), the achievements from the
 // files Steam keeps on this PC (appcache\stats, read-only). The wishlist sales use Steam's public, key-less store endpoints
-// (only when that part is on). Friends online: Steam keeps no "who is online" on the PC; that needs a Steam account
-// connection (Steam Web API key), which DeskPods doesn't have, so that part says it isn't connected. Nothing is faked.
+// (only when that part is on). Friends online: Steam keeps no "who is online" on the PC, so it is read from the user's
+// PUBLIC Steam friends page (SteamFriends, no key, no login, on a pool thread, every few minutes). Private list -> says so. Nothing is faked.
 
 public class SteamAchItem { public string AppId, Game, Name; public long Unlocked; }
 public class SteamSale { public string AppId, Name, Price, Was; public int Pct; }
@@ -236,7 +236,14 @@ class SteamWidget : DeskCard
     }
     // shared between widget rebuilds / instances
     static SteamSnap snap; static bool snapBusy; static List<SteamSale> sales; static string salesErr; static DateTime salesAt; static bool salesBusy;
-    public static void ResetForTest() { snap = null; snapBusy = false; sales = null; salesErr = null; salesAt = DateTime.MinValue; salesBusy = false; }
+    static List<SteamFriend> friends; static string friendsErr; static DateTime friendsAt, friendsOkAt; static bool friendsBusy;   // last good list is kept when a refresh fails
+    public static void ResetForTest() { snap = null; snapBusy = false; sales = null; salesErr = null; salesAt = DateTime.MinValue; salesBusy = false; friends = null; friendsErr = null; friendsAt = DateTime.MinValue; friendsOkAt = DateTime.MinValue; friendsBusy = false; }
+    static void FriendsDone(List<SteamFriend> l, string err, DateTime now)
+    {
+        friendsAt = now;
+        if (l != null) { friends = l; friendsErr = null; friendsOkAt = now; } else friendsErr = err ?? "page";
+    }
+    public static DateTime FriendsTriedForTest { get { return friendsAt; } }
     readonly DispatcherTimer t; bool chipsOpen; const double W = 344;
     public SteamWidget(WCfg c) : base("steam", c)
     {
@@ -256,7 +263,12 @@ class SteamWidget : DeskCard
         Build(); Refresh(false);
     }
     // selftest: read now, on this thread
-    public void LoadForTest() { snap = SteamData.Read(); var ts = SteamData.TestSales; if (ts != null) { sales = ts(); salesErr = sales == null ? "private" : null; salesAt = DateTime.UtcNow; } Build(); }
+    public void LoadForTest()
+    {
+        snap = SteamData.Read(); var ts = SteamData.TestSales; if (ts != null) { sales = ts(); salesErr = sales == null ? "private" : null; salesAt = DateTime.UtcNow; }
+        if (SteamFriends.TestGet != null && snap != null && !snap.NoSteam) { string fe; var fl = SteamFriends.Fetch(SteamData.SteamId64(snap.Account), out fe); FriendsDone(fl, fe, DateTime.UtcNow); }
+        Build();
+    }
     public void PlayForTest(int i) { var l = SteamData.ContinueList(snap == null ? null : snap.Games, 3); if (i >= 0 && i < l.Count) SteamData.Play(l[i]); }
     void Refresh(bool force)
     {
@@ -264,9 +276,20 @@ class SteamWidget : DeskCard
         if (!snapBusy && (snap == null || force || (DateTime.UtcNow - snap.At).TotalMinutes >= 5))
         {
             snapBusy = true;
-            WNet.Async(Dispatcher, () => SteamData.Read(), s => { snapBusy = false; snap = s; Build(); }, ex => { snapBusy = false; });
+            WNet.Async(Dispatcher, () => SteamData.Read(), s => { snapBusy = false; snap = s; Build(); Refresh(false); }, ex => { snapBusy = false; });
         }
         var on = On(C);
+        if (on.Contains("friends") && SteamData.FriendsSource == null && !friendsBusy && snap != null && !snap.NoSteam && SteamFriends.Due(friendsAt, friendsErr, DateTime.UtcNow))
+        {
+            string fid = SteamData.SteamId64(snap.Account);
+            if (fid == null) FriendsDone(null, "noacct", DateTime.UtcNow);
+            else
+            {
+                friendsBusy = true;   // the page is read on a pool thread, never on the UI thread
+                WNet.Async(Dispatcher, () => { string err; var l = SteamFriends.Fetch(fid, out err); return Tuple.Create(l, err); },
+                    r => { friendsBusy = false; FriendsDone(r.Item1, r.Item2, DateTime.UtcNow); Build(); }, ex => { friendsBusy = false; FriendsDone(null, "net", DateTime.UtcNow); Build(); });
+            }
+        }
         if (on.Contains("sales") && !salesBusy && snap != null && !snap.NoSteam && (sales == null && salesErr == null || (DateTime.UtcNow - salesAt).TotalHours >= 6 || (salesErr == "net" && (DateTime.UtcNow - salesAt).TotalMinutes >= 15)))
         {
             string id = SteamData.SteamId64(snap.Account); if (id == null) { salesErr = "private"; salesAt = DateTime.UtcNow; return; }
@@ -326,6 +349,8 @@ class SteamWidget : DeskCard
         var sp = new StackPanel { Width = W, Margin = new Thickness(0, 0, 0, 14), Tag = "steam-part:" + part };
         var tt = T(PartName(part), 12.5, true, 0.7); tt.Margin = new Thickness(0, 0, 0, 7); sp.Children.Add(tt); return sp;
     }
+    // Hebrew / Arabic text mixed with a game name, inside this left-to-right card: keep it in right-to-left order
+    static TextBlock Rtl(TextBlock t) { if (L.IsRtl) { t.FlowDirection = FlowDirection.RightToLeft; t.HorizontalAlignment = HorizontalAlignment.Left; } return t; }
     TextBlock Note(string s) { var x = T(s, 12.5, false, 0.6); x.TextWrapping = TextWrapping.Wrap; x.TextTrimming = TextTrimming.None; return x; }
 
     protected override void Build()
@@ -451,21 +476,34 @@ class SteamWidget : DeskCard
         }
         if (on.Contains("friends"))
         {
-            var s = Section("friends"); var src = SteamData.FriendsSource; List<SteamFriend> fl = null;
-            if (src == null && Demo) fl = new List<SteamFriend> { new SteamFriend { Name = "Alex", Game = "Night Racer", Online = true }, new SteamFriend { Name = "Dana", Online = true } };
-            else if (src != null) { try { fl = src(); } catch { fl = null; } }
+            var s = Section("friends"); var src = SteamData.FriendsSource; List<SteamFriend> fl = null; string ferr = null; bool stale = false;
+            if (src != null) { try { fl = src(); } catch { fl = null; } if (fl == null) ferr = "off"; }
+            else if (Demo) fl = new List<SteamFriend> { new SteamFriend { Name = "Alex", Game = "Night Racer", Online = true }, new SteamFriend { Name = "Dana", Online = true } };
+            else if (snap != null && (snap.NoSteam || snap.Account == null)) ferr = "noacct";
+            else if (friends != null) { fl = friends; stale = friendsErr != null; }
+            else ferr = friendsErr ?? "loading";
             if (fl == null)
             {
+                string fTitle, fNote;
+                switch (ferr)
+                {
+                    case "private": fTitle = L.T("רשימת החברים פרטית"); fNote = L.T("כדי לראות מי מחובר, רשימת החברים צריכה להיות ציבורית בהגדרות הפרטיות של Steam."); break;
+                    case "net": case "page": fTitle = L.T("אין חיבור ל-Steam"); fNote = L.T("לא ניתן לקרוא את רשימת החברים כרגע. ננסה שוב בעוד כמה דקות."); break;
+                    case "noacct": fTitle = L.T("לא מחובר"); fNote = L.T("לא נמצא חשבון Steam במחשב הזה."); break;
+                    case "loading": fTitle = L.T("טוען…"); fNote = null; break;
+                    default: fTitle = L.T("לא מחובר"); fNote = L.T("Steam לא שומר במחשב מי מהחברים מחובר. כדי להציג את זה צריך חיבור לחשבון Steam, והוא לא מחובר."); break;
+                }
                 var row = new Grid { Width = W }; row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 var ic = Icon("\uE716", 18, 0.5); ic.VerticalAlignment = VerticalAlignment.Top; ic.Margin = new Thickness(0, 1, 10, 0); row.Children.Add(ic);
                 var tx = new StackPanel { Tag = "steam-friends-off" }; Grid.SetColumn(tx, 1);
-                tx.Children.Add(T(L.T("לא מחובר"), 13, true, 0.85));
-                tx.Children.Add(Note(L.T("Steam לא שומר במחשב מי מהחברים מחובר. כדי להציג את זה צריך חיבור לחשבון Steam, והוא לא מחובר.")));
+                row.Tag = "steam-friends-why:" + ferr;
+                tx.Children.Add(T(fTitle, 13, true, 0.85));
+                if (fNote != null) tx.Children.Add(Note(fNote));
                 row.Children.Add(tx); s.Children.Add(row);
             }
             else
             {
-                var online = fl.Where(f => f != null && f.Online).OrderBy(f => string.IsNullOrEmpty(f.Game) ? 1 : 0).ThenBy(f => f.Name).ToList();
+                var online = SteamFriends.Online(fl);
                 if (online.Count == 0) s.Children.Add(Note(L.T("אין כרגע חברים מחוברים.")));
                 foreach (var f in online.Take(6))
                 {
@@ -477,9 +515,11 @@ class SteamWidget : DeskCard
                     row.Children.Add(av);
                     var tx = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(tx, 1);
                     tx.Children.Add(T(f.Name ?? "", 13, true, 0.95));
-                    var st = T(playing ? string.Format(L.T("משחק ב-{0}"), f.Game) : L.T("מחובר"), 11.5, false, 0.9); st.Foreground = new SolidColorBrush(col); tx.Children.Add(st);
+                    var st = Rtl(T(playing ? string.Format(L.T("משחק ב-{0}"), f.Game) : L.T("מחובר"), 11.5, false, 0.9)); st.Foreground = new SolidColorBrush(col); tx.Children.Add(st);
                     row.Children.Add(tx); s.Children.Add(row);
                 }
+                if (online.Count > SteamFriends.Show) { var frMore = Rtl(Note(string.Format(L.T("+{0} נוספים"), online.Count - SteamFriends.Show))); frMore.Tag = "steam-friends-more"; s.Children.Add(frMore); }
+                if (stale) { var frStale = Rtl(Note(string.Format(L.T("לא התעדכן כרגע. מוצגת הרשימה מ-{0}."), friendsOkAt.ToLocalTime().ToString("HH:mm")))); frStale.Tag = "steam-friends-stale"; s.Children.Add(frStale); }
             }
             add(s);
         }
@@ -496,7 +536,7 @@ partial class ManagerWindow
             L.T("המשחקים ששיחקת בהם לאחרונה, עם תמונה וכפתור הפעלה."),
             L.T("כמה זמן שיחקת בסך הכול, ובאילו משחקים הכי הרבה."),
             L.T("ההישגים האחרונים שפתחת, מהקבצים ש-Steam שומר במחשב."),
-            L.T("דורש חיבור לחשבון Steam, שעדיין לא קיים ב-DeskPods. בינתיים החלק מראה שהוא לא מחובר."),
+            L.T("מי מהחברים מחובר ומה הוא משחק, מדף החברים הציבורי שלך ב-Steam. בלי סיסמה ובלי מפתח. דורש אינטרנט ורשימת חברים ציבורית; מתעדכן כל 3 דקות."),
             L.T("משחקים מרשימת המשאלות שלך שנמצאים עכשיו במבצע. דורש אינטרנט ורשימת משאלות ציבורית.") };
         for (int i = 0; i < SteamWidget.Parts.Length; i++)
         {

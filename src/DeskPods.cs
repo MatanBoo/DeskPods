@@ -4675,6 +4675,8 @@ static class Program
         if (a.Length >= 1 && a[0] == "--officialshots") return OfficialShots.Cli(a);
         if (a.Length >= 1 && a[0] == "--storeshots") return OfficialShots.StoreCli(a);
         if (a.Length >= 1 && a[0] == "--v014shots") return V014Shots.Cli(a);
+        if (a.Length >= 1 && a[0] == "--steamfriendsshot") return SteamFriendsTest.ShotCli(a);
+        if (a.Length >= 1 && a[0] == "--steamfriendscheck") return SteamFriendsTest.CheckCli(a);
         if (a.Length >= 1 && a[0] == "--layoutaudit") return LayoutAudit.Cli(a);
         if (a.Length >= 2 && a[0] == "--netcheck") return WidgetSelfTest.NetCheck(a[1]);   // live check of the free data sources (read only)
         if (a.Length >= 1 && a[0] == "--restore-desktop") { Take.Force(); return 0; }
