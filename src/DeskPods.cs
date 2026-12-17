@@ -3154,7 +3154,9 @@ partial class ManagerWindow : Window
         Grid.SetRow(starHost, 1); mainCol.Children.Add(starHost);
         Grid.SetRow(mainHost, 2); mainCol.Children.Add(mainHost);
         Grid.SetColumn(mainCol, 1); root.Children.Add(mainCol);
+        AttachSearchOverlay(root);
         Content = root;
+        PreviewKeyDown += SearchPreviewKey;
 
         Closing += (s, e) => { if (!ConfirmLeave()) { e.Cancel = true; return; } if (HideOnClose) { e.Cancel = true; Hide(); } };
         if (folders.Count > 0) cur = folders[0];
@@ -3270,11 +3272,13 @@ partial class ManagerWindow : Window
     public void ApplyLang()
     {
         Title = L.T("DeskPods"); FlowDirection = L.Flow;
+        settingsHits = null;
         if (sideHd != null) sideHd.Text = L.T("התיקיות שלי");
         if (newBtn != null) newBtn.Content = L.T("＋  תיקייה חדשה");
         if (settingsBtn != null) settingsBtn.Content = L.T("הגדרות");
         if (lockBtn != null) lockBtn.Content = L.T("＋  תיקייה נעולה חדשה");   // v0.13.2 was left in the first language
         BuildSide(); BuildMain(); RefreshUpdateBanner(); RefreshStarPrompt();
+        SyncSearchChrome();
     }
     Button lockBtn;
     public void OpenSettingsForAudit() { OpenSettings(); }
@@ -3368,6 +3372,7 @@ partial class ManagerWindow : Window
     FrameworkElement LangRow()
     {
         var host = new StackPanel();
+        host.Tag = "set:lang";
         var g = new StackPanel { Margin = new Thickness(0, 14, 0, 14) };
         g.Children.Add(UI.Lbl(L.T("שפה"), 15.5, true, 1));
         var d = UI.Lbl(L.T("שפת התוכנה. אוטומטי בוחר לפי שפת התצוגה של Windows."), 12.5, false, 0.55); d.Margin = new Thickness(0, 3, 24, 10); g.Children.Add(d);
@@ -3475,6 +3480,7 @@ partial class ManagerWindow : Window
         if (foldersOpen) sideList.Children.Add(AllRow());
         if (foldersOpen) foreach (var f in Ordered())
         {
+            if (!FolderShownInSide(f)) continue;
             var fc = f; bool sel = f == cur && !showSettings;
             var row = new Border { CornerRadius = new CornerRadius(16), Padding = new Thickness(10), Margin = new Thickness(0, 0, 0, 6), Cursor = Cursors.Hand,
                 Background = sel ? new SolidColorBrush(W(0x2A)) : Brushes.Transparent };
@@ -3522,7 +3528,7 @@ partial class ManagerWindow : Window
             var b = UI.Btn(rd, L.T("＋  תיקייה חדשה"), Accent, Colors.White); b.Padding = new Thickness(28, 11, 28, 11); b.Click += (s, e) => NewFolder();
             sp.Children.Add(t); sp.Children.Add(b); mainHost.Child = sp; return;
         }
-        var g = new Grid { Margin = new Thickness(36, 30, 36, 24) };
+        var g = new Grid { Margin = new Thickness(36, 8, 36, 24) };
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -3561,6 +3567,7 @@ partial class ManagerWindow : Window
         tools.Children.Add(tb);
         appsPanel = new StackPanel();
         var appsBody = new StackPanel(); appsBody.Children.Add(tools); appsBody.Children.Add(appsPanel);
+        if (!AppSearch.IsBlank(folderQuery)) openSecs.Add("apps");
         var appsSec = Collapsible(appsCount, appsBody, "apps"); appsSec.Margin = new Thickness(0, 14, 0, 0);
         FrameworkElement appsEl = appsSec;
         if (cur.locked)
@@ -3609,7 +3616,13 @@ partial class ManagerWindow : Window
             folderScroll.ScrollToVerticalOffset(folderScroll.VerticalOffset - e.Delta * 0.6);
             e.Handled = true;
         };
-        mainHost.Child = folderScroll;
+        var folderHost = new DockPanel();
+        var folderBar = MakeSearchBar("folders", L.T("חיפוש תיקיות ואפליקציות…"), folderQuery, OnFolderQuery);
+        folderBar.Margin = new Thickness(36, 18, 36, 0);
+        DockPanel.SetDock(folderBar, Dock.Top);
+        folderHost.Children.Add(folderBar);
+        folderHost.Children.Add(folderScroll);
+        mainHost.Child = folderHost;
         BuildApps();
         if (dirty) MarkDirty();
     }
@@ -3625,10 +3638,10 @@ partial class ManagerWindow : Window
         hg.Children.Add(title);
         var rot = new RotateTransform(0);
         var chev = new TextBlock { Text = "\uE70D", FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 13, Foreground = Brushes.White, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center,
-            RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = rot };
+            RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = rot, Tag = "section-chevron:" + key };
         Grid.SetColumn(chev, 1); hg.Children.Add(chev);
         hdr.Child = hg;
-        var body = new Border { ClipToBounds = true, Padding = new Thickness(14, 0, 14, 14), Child = content };
+        var body = new Border { ClipToBounds = true, Padding = new Thickness(14, 0, 14, 14), Child = content, Tag = "section-body:" + key };
         bool open = openSecs.Contains(key);
         if (open) rot.Angle = 180; else { body.MaxHeight = 0; body.Opacity = 0; body.Visibility = Visibility.Collapsed; }
         hdr.MouseEnter += (s0, e0) => hdr.Background = new SolidColorBrush(W(0x14));
@@ -3722,11 +3735,13 @@ partial class ManagerWindow : Window
     void BuildAllFolders()
     {
         double keep = (allScroll != null && ReferenceEquals(mainHost.Child, allScroll)) ? allScroll.VerticalOffset : 0;
-        bulkRows.Clear();
+        bulkRows.Clear(); allFolderApps.Clear();
         var root = new StackPanel { Margin = new Thickness(36, 30, 36, 24), Tag = "all-folders-page" };
         root.Children.Add(UI.Lbl(L.T("כל התיקיות"), 24, true, 1));
         var sub = UI.Lbl(L.T("סדר את כל התיקיות, סדר אותן על שולחן העבודה, וסמן כמה כדי לשנות להן צבע, שם או סמל בבת אחת."), 13, false, 0.6); sub.Margin = new Thickness(0, 4, 0, 16); sub.TextWrapping = TextWrapping.Wrap;
         root.Children.Add(sub);
+        var allBar = MakeSearchBar("folders", L.T("חיפוש תיקיות ואפליקציות…"), folderQuery, OnFolderQuery);
+        allBar.Margin = new Thickness(0, 0, 0, 8); root.Children.Add(allBar);
         var order = Ordered(); string mode = FolderOrder.Norm(st.folderOrder);
         bulkSel.RemoveWhere(id => !folders.Any(f => f.id == id));
         // order + arrange
@@ -3758,8 +3773,12 @@ partial class ManagerWindow : Window
             r.Children.Add(cb);
             var img = new System.Windows.Controls.Image { Width = 36, Height = 36, Source = FolderLook.Render(72, f, st.accent) }; RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
             Grid.SetColumn(img, 1); r.Children.Add(img);
-            var nm = UI.Lbl(f.name, 14.5, true, 1); nm.Margin = new Thickness(12, 0, 0, 0); nm.VerticalAlignment = VerticalAlignment.Center; nm.TextTrimming = TextTrimming.CharacterEllipsis;
-            Grid.SetColumn(nm, 2); r.Children.Add(nm);
+            var nameCol = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 8, 0) };
+            var nm = UI.Lbl(f.name, 14.5, true, 1); nm.VerticalAlignment = VerticalAlignment.Center; nm.TextTrimming = TextTrimming.CharacterEllipsis;
+            var appsLine = UI.Lbl("", 12, false, 0.55); appsLine.Tag = "folder-apps:" + f.id; appsLine.Visibility = Visibility.Collapsed; appsLine.TextTrimming = TextTrimming.CharacterEllipsis;
+            nameCol.Children.Add(nm); nameCol.Children.Add(appsLine);
+            Grid.SetColumn(nameCol, 2); r.Children.Add(nameCol);
+            allFolderApps[f.id] = appsLine;
             if (mode == "custom")
             {
                 var ud = new StackPanel { Orientation = Orientation.Horizontal };
@@ -3772,6 +3791,10 @@ partial class ManagerWindow : Window
             bulkRows[f.id] = new KeyValuePair<Border, CheckBox>(rb, cb);
             lsp.Children.Add(rb);
         }
+        allFolderEmpty = UI.Lbl(L.T("אין תוצאות לחיפוש"), 14, false, 0.6);
+        allFolderEmpty.Tag = "search-empty"; allFolderEmpty.Margin = new Thickness(8, 10, 8, 10); allFolderEmpty.Visibility = Visibility.Collapsed;
+        lsp.Children.Add(allFolderEmpty);
+        ApplyAllFolderFilter();
         root.Children.Add(list);
         // bulk edit
         var ed = new StackPanel { Tag = "bulk-edit", IsEnabled = bulkSel.Count > 0, Opacity = bulkSel.Count > 0 ? 1 : 0.45 }; bulkEd = ed;
@@ -4015,14 +4038,24 @@ partial class ManagerWindow : Window
         if (appsPanel == null || cur == null) return;
         appsPanel.Children.Clear();
         RefreshPreview();
-        if (cur.apps.Count == 0)
+        bool filtering = !AppSearch.IsBlank(folderQuery);
+        var vis = AppSearch.VisibleApps(cur, folderQuery);
+        bool nameMatch = filtering && AppSearch.Contains(cur.name, folderQuery);
+        if (cur.apps.Count == 0 && (!filtering || nameMatch))
         {
             var t = UI.Lbl(L.T("התיקייה ריקה. הוסף אפליקציות מתפריט התחל או מקבצים."), 14.5, false, 0.5); t.Margin = new Thickness(4, 14, 0, 0); appsPanel.Children.Add(t);
+            return;
         }
-        string sym = "Segoe Fluent Icons, Segoe MDL2 Assets";
-        for (int i = 0; i < cur.apps.Count; i++)
+        if (vis.Count == 0)
         {
-            int idx = i; var a = cur.apps[i];
+            var t = UI.Lbl(L.T("אין תוצאות לחיפוש"), 14.5, false, 0.6); t.Margin = new Thickness(4, 14, 0, 0); t.Tag = "search-empty"; appsPanel.Children.Add(t);
+            return;
+        }
+        bool partial = vis.Count != cur.apps.Count;
+        string sym = "Segoe Fluent Icons, Segoe MDL2 Assets";
+        for (int n = 0; n < vis.Count; n++)
+        {
+            int idx = vis[n]; var a = cur.apps[idx];
             var row = new Border { Background = new SolidColorBrush(W(0x14)), CornerRadius = new CornerRadius(16), Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 8, 8) };
             var g = new Grid();
             for (int c = 0; c < 5; c++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = c == 1 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
@@ -4041,8 +4074,8 @@ partial class ManagerWindow : Window
                     Background = new SolidColorBrush(danger ? Color.FromArgb(0x30, 0xFF, 0x45, 0x3A) : W(0x24)), Foreground = new SolidColorBrush(danger ? Color.FromRgb(0xFF, 0x7A, 0x70) : Colors.White) };
                 b.Click += (s, e) => act(); Grid.SetColumn(b, col); g.Children.Add(b); return b;
             };
-            Mk("\uE70E", 2, i > 0, () => { var t = cur.apps[idx]; cur.apps.RemoveAt(idx); cur.apps.Insert(idx - 1, t); MarkDirty(); BuildApps(); BuildSide(); }, false);
-            Mk("\uE70D", 3, i < cur.apps.Count - 1, () => { var t = cur.apps[idx]; cur.apps.RemoveAt(idx); cur.apps.Insert(idx + 1, t); MarkDirty(); BuildApps(); BuildSide(); }, false);
+            Mk("\uE70E", 2, !partial && idx > 0, () => { var t = cur.apps[idx]; cur.apps.RemoveAt(idx); cur.apps.Insert(idx - 1, t); MarkDirty(); BuildApps(); BuildSide(); }, false);
+            Mk("\uE70D", 3, !partial && idx < cur.apps.Count - 1, () => { var t = cur.apps[idx]; cur.apps.RemoveAt(idx); cur.apps.Insert(idx + 1, t); MarkDirty(); BuildApps(); BuildSide(); }, false);
             Mk("\uE711", 4, true, () => { Items.Detach(a); cur.apps.Remove(a); MarkDirty(); if (a.moved && !newIds.Contains(cur.id)) Save(); BuildApps(); BuildSide(); }, true);
             row.Child = g; appsPanel.Children.Add(row); RowDrag(row, a);
         }
@@ -4383,6 +4416,7 @@ partial class ManagerWindow : Window
     Border NavItem(int page, string glyph, string title, string desc) { return NavItem(page, glyph, title, desc, null); }
     Border NavItem(int page, string glyph, string title, string desc, FrameworkElement side)
     {
+        RememberSettingsTab(page, title);
         bool on = settingsPage == page; Color acc = Accent;
         var b = new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 8), Cursor = Cursors.Hand,
             Background = new SolidColorBrush(on ? Color.FromArgb(0x3A, acc.R, acc.G, acc.B) : W(0x0A)),
@@ -4534,7 +4568,7 @@ partial class ManagerWindow : Window
     }
     FrameworkElement AboutFact(string label, FrameworkElement value)
     {
-        var g = new Grid { Margin = new Thickness(0, 11, 0, 11) };
+        var g = new Grid { Margin = new Thickness(0, 11, 0, 11), Tag = "about-fact" };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var lab = UI.Lbl(label, 14.5, true, 0.95); lab.VerticalAlignment = VerticalAlignment.Center;
@@ -4643,35 +4677,16 @@ partial class ManagerWindow : Window
             });
         }
     }
-    void BuildSettings() { BuildSettings(false); }
-    void BuildSettings(bool animate)
+    void AddSettingsNav(Panel np)
     {
-        var outer = new Grid();
-        outer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(236) });
-        outer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        // navigation column (right side in RTL)
-        var nav = new Border { Background = new SolidColorBrush(Color.FromArgb(0x30, 0, 0, 0)), BorderBrush = new SolidColorBrush(W(0x12)), BorderThickness = new Thickness(1, 0, 0, 0) };
-        var np = new StackPanel { Margin = new Thickness(16, 30, 16, 16) };
-        var nt = UI.Lbl(L.T("הגדרות"), 26, true, 1); nt.Margin = new Thickness(6, 0, 0, 2); np.Children.Add(nt);
-        var ns = UI.Lbl(L.T("כל שינוי נשמר ומוחל מיד"), 12, false, 0.5); ns.Margin = new Thickness(6, 0, 0, 18); np.Children.Add(ns);
         np.Children.Add(NavItem(0, "\uE713", L.T("כללי ושולחן עבודה"), L.T("שולחן עבודה, תיקיות והתנהגות")));
         np.Children.Add(NavItem(1, "\uE945", L.T("אנימציות"), L.T("מעבר עכבר, פתיחה, גרירה וקצב רענון")));
         GamesNavToggle = Toggle(st.gamesFolder, SetGamesOn); GamesNavToggle.Tag = "games-nav-toggle";
         np.Children.Add(NavItem(2, "\uE7FC", L.T("משחקים"), L.T("תיקיית המשחקים האוטומטית"), GamesNavToggle));
         np.Children.Add(NavItem(3, "\uE946", L.T(AboutInfo.KeyAbout), L.T(AboutInfo.KeyNav)));
-        nav.Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = np };
-        outer.Children.Add(nav);
-
-        var sp = new StackPanel { Margin = new Thickness(34, 30, 34, 30) };
-        {
-            string title, sub2;
-            if (settingsPage == 3) { title = L.T(AboutInfo.KeyAbout); sub2 = L.T(AboutInfo.KeyBlurb); }
-            else if (settingsPage == 2) { title = L.T("משחקים"); sub2 = L.T("תיקיית המשחקים: הפעלה, חלון פרטים, הוספה והסתרה של משחקים"); }
-            else if (settingsPage == 1) { title = L.T("אנימציות"); sub2 = L.T("כל הגדרות האנימציה, מחולקות לפי קטגוריות"); }
-            else { title = L.T("כללי ושולחן עבודה"); sub2 = L.T("שולחן העבודה, התיקיות וההתנהגות של התוכנה"); }
-            var t = UI.Lbl(title, 24, true, 1); t.Margin = new Thickness(6, 0, 0, 2); sp.Children.Add(t);
-            var sub = UI.Lbl(sub2, 12.5, false, 0.55); sub.Margin = new Thickness(6, 0, 0, 10); sp.Children.Add(sub);
-        }
+    }
+    void FillSettingsBody(StackPanel sp)
+    {
         if (settingsPage == 1)
         {
         // ===== 1. hover
@@ -4805,9 +4820,48 @@ partial class ManagerWindow : Window
             wlc.Margin = new Thickness(0, 10, 0, 6); sp.Children.Add(wlc);
         }
         if (settingsPage == 3) sp.Children.Add(AboutFoot());
+    }
+    void BuildSettings() { BuildSettings(false); }
+    void BuildSettings(bool animate)
+    {
+        InvalidateSettingsIndex();
+        var outer = new Grid();
+        outer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(236) });
+        outer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        // navigation column (right side in RTL)
+        var nav = new Border { Background = new SolidColorBrush(Color.FromArgb(0x30, 0, 0, 0)), BorderBrush = new SolidColorBrush(W(0x12)), BorderThickness = new Thickness(1, 0, 0, 0) };
+        var np = new StackPanel { Margin = new Thickness(16, 30, 16, 16) };
+        var nt = UI.Lbl(L.T("הגדרות"), 26, true, 1); nt.Margin = new Thickness(6, 0, 0, 2); np.Children.Add(nt);
+        var ns = UI.Lbl(L.T("כל שינוי נשמר ומוחל מיד"), 12, false, 0.5); ns.Margin = new Thickness(6, 0, 0, 18); np.Children.Add(ns);
+        AddSettingsNav(np);
+        nav.Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = np };
+        outer.Children.Add(nav);
+
+        var sp = new StackPanel { Margin = new Thickness(34, 30, 34, 30) };
+        {
+            string title, sub2;
+            if (settingsPage == 3) { title = L.T(AboutInfo.KeyAbout); sub2 = L.T(AboutInfo.KeyBlurb); }
+            else if (settingsPage == 2) { title = L.T("משחקים"); sub2 = L.T("תיקיית המשחקים: הפעלה, חלון פרטים, הוספה והסתרה של משחקים"); }
+            else if (settingsPage == 1) { title = L.T("אנימציות"); sub2 = L.T("כל הגדרות האנימציה, מחולקות לפי קטגוריות"); }
+            else { title = L.T("כללי ושולחן עבודה"); sub2 = L.T("שולחן העבודה, התיקיות וההתנהגות של התוכנה"); }
+            var t = UI.Lbl(title, 24, true, 1); t.Margin = new Thickness(6, 0, 0, 2); sp.Children.Add(t);
+            var sub = UI.Lbl(sub2, 12.5, false, 0.55); sub.Margin = new Thickness(6, 0, 0, 10); sp.Children.Add(sub);
+        }
+        var settingsBar = MakeSearchBar("settings", L.T("חיפוש בהגדרות…"), settingsQuery, OnSettingsQuery);
+        settingsBar.Margin = new Thickness(6, 4, 6, 6);
+        sp.Children.Add(settingsBar);
+        settingsResultsHost = new StackPanel { Tag = "search-results:settings", Visibility = Visibility.Collapsed };
+        sp.Children.Add(settingsResultsHost);
+        var body = new StackPanel { Tag = "settings-body" };
+        settingsBodyHost = body;
+        FillSettingsBody(body);
+        sp.Children.Add(body);
+        ApplySettingsFilter();
+
 
         var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = sp };
         paneScroll = sv;
+        ScheduleSettingReveal(sv);
         double keep = settingsScroll[settingsPage];
         if (keep > 0) sv.Loaded += (s, e) => sv.ScrollToVerticalOffset(keep);
         var slide = new TranslateTransform(0, 0); sp.RenderTransform = slide;
