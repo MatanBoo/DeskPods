@@ -362,7 +362,7 @@ static class WidgetSelfTest
                 finally { DeskCard.NoPlace = npN; }
                 chk("notes: double-click edits the text right inside the note, a save while typing keeps the box, and the text is saved" + (inl ? "" : " (" + inlWhy + ")"), inl);
                 chk("badges: the star / check / shield tooltips exist in all 9 languages", ManagerWindow.BadgeTips.All(t => L.Codes.All(c => !string.IsNullOrEmpty(L.In(c, t)))) && L.In("en", ManagerWindow.BadgeTips[0]) == "Recommended by the developer"
-                    && L.In("en", ManagerWindow.BadgeTips[1]) == "Created by the creator" && L.In("en", ManagerWindow.BadgeTips[2]) == "Verified and checked");
+                    && L.In("en", ManagerWindow.BadgeTips[1]) == "Created by the developer" && ManagerWindow.BadgeTips[1] == "נוצר על ידי המפתח" && L.In("en", ManagerWindow.BadgeTips[2]) == "Verified and checked");
             }
             ManagerWindow mw = null; string pageErr = ""; int pages = 0;
             try

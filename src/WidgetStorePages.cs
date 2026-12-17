@@ -38,7 +38,7 @@ partial class ManagerWindow
 
 
     // v0.13.1 badges next to a widget's name: star = recommended by the developer, check = created by the developer, shield = verified and checked
-    public static readonly string[] BadgeTips = { "מומלץ על ידי המפתח", "נוצר על ידי היוצר", "מאומת ונבדק" };   // v0.14.0 the check now reads "created by the creator"
+    public static readonly string[] BadgeTips = { "מומלץ על ידי המפתח", "נוצר על ידי המפתח", "מאומת ונבדק" };   // check = created by the developer
     FrameworkElement BadgeIcon(int which, double size)
     {
         var g = new Grid { Width = size + 4, Height = size + 4, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent, Tag = "badge:" + (which == 0 ? "recommended" : which == 1 ? "developer" : "verified") };
@@ -68,7 +68,7 @@ partial class ManagerWindow
     void FlagsOf(string key, out bool rec, out bool dev, out bool ver)
     {
         rec = dev = ver = false;
-        if (!key.StartsWith("cw:")) { bool fresh = WidgetStore.CreatorOnly.Contains(key); rec = WidgetStore.Recommended.Contains(key) && !fresh; dev = true; ver = !fresh; return; }   // v0.14.0 new widgets: only "created by the creator"
+        if (!key.StartsWith("cw:")) { bool fresh = WidgetStore.CreatorOnly.Contains(key); rec = WidgetStore.Recommended.Contains(key) && !fresh; dev = true; ver = !fresh; return; }   // v0.14.0 new widgets: only "created by the developer"
         if (communityList == null || !StoreQuery.Trusted(wcfg != null ? wcfg.storeUrl : "")) return;
         var e = communityList.FirstOrDefault(x => "cw:" + x.Id == key); if (e == null) return;
         rec = e.Recommended; dev = e.ByDeveloper; ver = e.Verified;
@@ -85,7 +85,7 @@ partial class ManagerWindow
     FrameworkElement NameWithBadges(string name, string key, double fontSize, double badgeSize)
     {
         bool a, b, c; FlagsOf(key, out a, out b, out c);
-        if (Array.IndexOf(WidgetStore.CreatorOnly, key) >= 0) { a = false; b = false; c = false; }   // v0.14.0 new widgets: no icon next to the name, only the "created by the creator" text
+        if (Array.IndexOf(WidgetStore.CreatorOnly, key) >= 0) { a = false; b = false; c = false; }   // v0.14.0 new widgets: no icon next to the name, only the "created by the developer" text
         var nm = UI.Lbl(name, fontSize, true, 1); nm.VerticalAlignment = VerticalAlignment.Center;
         return NameRow(nm, BadgeIcons(a, b, c, badgeSize));
     }
@@ -269,7 +269,7 @@ partial class ManagerWindow
         var sb = SortButton(); ((FrameworkElement)sb).VerticalAlignment = VerticalAlignment.Center; tools.Children.Add(sb); Grid.SetColumn(tools, 1); bar.Children.Add(tools);
         root.Children.Add(bar);
         var chips = new WrapPanel { Tag = "store-chips" }; var on = wcfg.storeChips ?? new List<string>();
-        string[] cl = { L.T("מומלצים על ידי המפתח"), L.T("נוצרו על ידי היוצר"), L.T("מאומתים") };
+        string[] cl = { L.T("מומלצים על ידי המפתח"), L.T("נוצרו על ידי המפתח"), L.T("מאומתים") };
         for (int i = 0; i < StoreQuery.Chips.Length; i++)
         {
             string ch = StoreQuery.Chips[i];

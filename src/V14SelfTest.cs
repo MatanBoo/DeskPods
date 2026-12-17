@@ -5,7 +5,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 
-// v0.14.0 self-test: the twelve new widgets, the "created by the creator" badge and the version picker.
+// v0.14.0 self-test: the twelve new widgets, the "created by the developer" badge and the version picker.
 // Everything runs on made-up data through the Test* hooks: nothing is pinged, downloaded, captured, played or installed.
 static class V14SelfTest
 {
@@ -23,6 +23,13 @@ static class V14SelfTest
         return r;
     }
     static bool Has(List<string> t, string heKey) { string v = L.T(heKey); return t.Any(x => x.Contains(v)); }
+    // en, ru, ar, es, fr, de, pt, zh — the exact "created by the developer" wording
+    static bool Words(string he, params string[] rest)
+    {
+        if (rest == null || rest.Length != 8 || L.In("he", he) != he) return false;
+        for (int i = 0; i < rest.Length; i++) if (L.In(L.Codes[i + 1], he) != rest[i]) return false;
+        return true;
+    }
     static V14Card Make(string k, WCfg c) { var w = (V14Card)WidgetHost.MakeForTest(k, c); w.Apply(c); return w; }
     static void Done(V14Card w) { try { w.Stop(); w.Close(); } catch { } }
 
@@ -47,11 +54,15 @@ static class V14SelfTest
             && L.In("en", "פינג ורשת") == "Ping & network" && L.In("en", "התרעות חירום") == "Emergency alerts" && L.In("en", "סטטוס Discord") == "Discord status");
         // badges
         var off = StoreQuery.Official(d);
-        chk("badges: new widgets (the 12 + camera / mic + Steam) are only 'created by the creator', not recommended and not verified; older widgets keep their badges",
+        chk("badges: new widgets (the 12 + camera / mic + Steam) are only 'created by the developer', not recommended and not verified; older widgets keep their badges",
             WidgetStore.CreatorOnly.Length == 14 && WidgetStore.CreatorOnly.Contains("cammic") && WidgetStore.CreatorOnly.Contains("steam") && New.All(k => WidgetStore.CreatorOnly.Contains(k))
             && off.Where(x => WidgetStore.CreatorOnly.Contains(x.Key)).All(x => x.ByDeveloper && !x.Verified && !x.Recommended)
             && off.First(x => x.Key == "clock").Verified && off.First(x => x.Key == "clock").Recommended && off.First(x => x.Key == "note").Verified && !off.First(x => x.Key == "note").Recommended
-            && ManagerWindow.BadgeTips[1] == "נוצר על ידי היוצר" && L.In("en", "נוצר על ידי היוצר") == "Created by the creator" && ManagerWindow.CreatorLine().Contains(L.T("נוצר על ידי היוצר")));
+            && ManagerWindow.BadgeTips[1] == "נוצר על ידי המפתח" && L.In("en", "נוצר על ידי המפתח") == "Created by the developer" && ManagerWindow.CreatorLine().Contains(L.T("נוצר על ידי המפתח")));
+        chk("badges: 'Created by the developer' exists in all 9 languages (tooltip, filter and what's new)",
+            Words("נוצר על ידי המפתח", "Created by the developer", "Создано разработчиком", "من إنشاء المطوّر", "Creado por el desarrollador", "Créé par le développeur", "Vom Entwickler erstellt", "Criado pelo desenvolvedor", "由开发者创建")
+            && Words("נוצרו על ידי המפתח", "Created by the developer", "Созданные разработчиком", "من إنشاء المطوّر", "Creados por el desarrollador", "Créés par le développeur", "Vom Entwickler erstellt", "Criados pelo desenvolvedor", "由开发者创建")
+            && Words("ווידג'טים חדשים מסומנים \"נוצר על ידי המפתח\" עד שייבדקו לעומק.", "New widgets are marked \"Created by the developer\" until they are fully tested.", "Новые виджеты помечены «Создано разработчиком», пока их полностью не проверят.", "الأدوات الجديدة مُعلَّمة بـ«من إنشاء المطوّر» حتى تُختبر بالكامل.", "Los widgets nuevos llevan la marca \"Creado por el desarrollador\" hasta que se prueben a fondo.", "Les nouveaux widgets portent la mention « Créé par le développeur » jusqu'à ce qu'ils soient entièrement testés.", "Neue Widgets sind mit „Vom Entwickler erstellt“ markiert, bis sie gründlich getestet sind.", "Widgets novos são marcados como \"Criado pelo desenvolvedor\" até serem totalmente testados.", "新小组件在全面测试前标为“由开发者创建”。"));
         int miss = 0; foreach (var k in V14Lang.KeysForTest) foreach (var c in L.Codes) { string v = L.In(c, k); if (string.IsNullOrEmpty(v) || (c != "he" && v == k)) miss++; }
         chk("v0.14 i18n: every new text (12 widgets, version picker, badge, what's new) in all 9 languages (missing " + miss + ")", miss == 0 && V14Lang.KeysForTest.Length > 140 && L.In("en", "הגרסה העדכנית ביותר") == "the newest version" && L.In("zh", "רדיו") == "收音机");
 
