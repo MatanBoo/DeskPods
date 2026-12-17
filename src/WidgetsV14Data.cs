@@ -154,7 +154,7 @@ static class Ago
         if (d.TotalMinutes < 60) return string.Format(L.T("לפני {0} דק'"), (int)d.TotalMinutes);
         if (d.TotalHours < 24 && when.Date == now.Date) return string.Format(L.T("לפני {0} שע'"), (int)d.TotalHours);
         if (when.Date == now.Date.AddDays(-1)) return L.T("אתמול");
-        return when.ToString("d MMM", CultureInfo.GetCultureInfo(L.Code));
+        try { return when.ToString("d MMM", WCulture.Get()); } catch { return when.ToString("d MMM", CultureInfo.InvariantCulture); }
     }
 }
 

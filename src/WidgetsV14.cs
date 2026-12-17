@@ -589,7 +589,7 @@ class NewsWidget : V14Card
                 var ii = it;
                 var sp = new StackPanel { Tag = "ia", Margin = new Thickness(0, 4, 0, 6), Background = Brushes.Transparent, Cursor = string.IsNullOrEmpty(it.Link) ? Cursors.Arrow : Cursors.Hand };
                 var tt = T(it.Title, 13, true, 0.95); tt.TextWrapping = TextWrapping.Wrap; tt.TextTrimming = TextTrimming.CharacterEllipsis; tt.MaxHeight = 38; tt.MaxWidth = W + 40; tt.FlowDirection = IsRtl(it.Title) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight; tt.TextAlignment = TextAlignment.Left; sp.Children.Add(tt);
-                if (it.When > DateTime.MinValue) sp.Children.Add(T(Ago.Of(it.When, now), 11, false, 0.5));
+                if (it.When > DateTime.MinValue) { string ago; try { ago = Ago.Of(it.When, now); } catch { ago = ""; } if (ago.Length > 0) sp.Children.Add(T(ago, 11, false, 0.5)); }
                 sp.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (!Demo) News.Open(ii.Link); };
                 root.Children.Add(sp);
             }
