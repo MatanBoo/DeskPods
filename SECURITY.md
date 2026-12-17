@@ -11,23 +11,21 @@ DeskPods is a young beta. Security fixes are released as a new beta on the [Rele
 
 ## Offline by default – zero telemetry, no accounts
 
-DeskPods has no telemetry, no analytics and no account. By default it never connects to the internet.
+DeskPods has no telemetry, no analytics, no ads and no account, and it does not run a backend. A fresh install does not connect to the internet. Every optional online feature, and the exact request each one makes, is listed in the [Privacy Policy](PRIVACY.md). The signing policy's [privacy section](CODE_SIGNING_POLICY.md#privacy-policy) points to the same page.
 
-There are only two pieces of network code, and both are off by default:
+The update check in [`src/Updater.cs`](src/Updater.cs) runs only when you:
 
-1. The optional **Games folder** setting *Download missing game pictures* in [`src/GamesUi.cs`](src/GamesUi.cs). When it is on and a Steam game has no picture on your PC, DeskPods downloads that picture once over HTTPS from Steam's public image server (`cdn.akamai.steamstatic.com`). The address contains only the game's public Steam app ID.
-2. The optional update check in [`src/Updater.cs`](src/Updater.cs). It runs only when you:
-
-- click **Check for updates** in *Settings*, or
+- click **Check for updates** in *Settings*,
+- open **Choose a version**, or
 - turn on **Automatic updates** (off by default; the first-run welcome screen asks). Then DeskPods checks at most once every 12 hours.
 
 When it does run, DeskPods:
 
 - contacts **only** `https://api.github.com/repos/MatanBoo/DeskPods/releases` and the GitHub release download hosts (`github.com/MatanBoo/DeskPods/`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`). Every URL, including each redirect, is checked against this allowlist, and only HTTPS is allowed.
-- sends nothing about you or your PC. The request carries only a `User-Agent: DeskPods/<version>` header.
+- sends no account or device profile. The request carries a `User-Agent: DeskPods/<version>` header.
 - never installs anything on its own. When a newer release is found, it shows a notification and asks first (**Install & Restart** / **Later**). An update downloads the release ZIP, checks GitHub's SHA-256 digest when GitHub provides one, checks that the new `DeskPods.exe` is a real DeskPods build, keeps the old file as `DeskPods.exe.bak`, and restores it if the copy fails. If the DeskPods folder is read-only, it opens the GitHub release page instead.
 
-With automatic updates off and no click on **Check for updates**, DeskPods makes zero network calls. You can confirm this with a firewall or a network monitor. The `--selftest` also checks that the updater made no network calls.
+Other network code (optional widgets, the Widget Store, and *Download missing game pictures* in [`src/GamesUi.cs`](src/GamesUi.cs)) runs only after you turn that feature on or open that page. With those off, and with automatic updates off, DeskPods makes no network calls. You can confirm this with a firewall or a network monitor. The `--selftest` also checks that the updater made no network calls during the test.
 
 ## Why DeskPods uses low-level mouse and keyboard hooks
 
@@ -42,7 +40,7 @@ DeskPods runs as a normal user (`asInvoker`, no administrator rights). It only c
 
 ## Code signing, SmartScreen and antivirus false positives
 
-The current DeskPods beta builds are not code-signed yet. DeskPods has applied for free open-source code signing through [SignPath Foundation](https://signpath.org/), and the application is pending. Once it is approved, every release of `DeskPods.exe` and `DeskPods-Setup.exe` will be signed by GitHub Actions straight from this public repository, with manual approval for each release. See the [Code signing policy](CODE_SIGNING_POLICY.md) for the team roles, the build process and the privacy policy.
+The current DeskPods beta builds are not code-signed yet. DeskPods has applied for free open-source code signing through [SignPath Foundation](https://signpath.org/), and the application is pending. Once it is approved, every release of `DeskPods.exe` and `DeskPods-Setup.exe` will be signed by GitHub Actions straight from this public repository, with manual approval for each release. See the [Code signing policy](CODE_SIGNING_POLICY.md) for the team roles and the build process, and the [Privacy Policy](PRIVACY.md) for every network call.
 
 Until then, Windows SmartScreen shows *"Windows protected your PC"*, because it flags any `.exe` that has no code-signing certificate and not much download reputation. A few antivirus engines on [VirusTotal](https://www.virustotal.com) may also flag the files with generic, heuristic detections. These are false positives: a small, new, unsigned program that uses low-level mouse and keyboard hooks (explained above) matches some heuristics, even though the hooks never record or send anything. Still, only run a file if you trust its source.
 
