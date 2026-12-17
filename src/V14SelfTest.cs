@@ -34,7 +34,7 @@ static class V14SelfTest
         finally
         {
             NetProbe.TestPing = null; NetProbe.TestInfo = null; DlFolder.DirOverride = null; DlFolder.TestReveal = null; Batteries.TestRead = null; ScreenCap.DirOverride = null; ScreenCap.TestShot = null; ScreenCap.TestLaunch = null;
-            Oref.TestFetch = null; RadioDir.TestGet = null; RadioWidget.TestPlay = null; News.TestGet = null; News.TestOpen = null; CookingWidget.TestBeep = null; DiscordInfo.TestRunning = null; DiscordInfo.TestGet = null; PrivacyUse.TestUse = null;
+            Oref.TestFetch = null; RadioDir.TestGet = null; RadioWidget.TestPlay = null; RadioSession.TestFetch = null; RadioSession.TestBytes = null; RadioSession.TestNoAudio = false; News.TestGet = null; News.TestOpen = null; CookingWidget.TestBeep = null; DiscordInfo.TestRunning = null; DiscordInfo.TestGet = null; PrivacyUse.TestUse = null;
             VersionList.TestJson = null; VersionList.DirOverride = null; ManagerWindow.TestAsk = null; ManagerWindow.TestInstall = null;
             WidgetStore.PathOverride = wpo; DeskCard.NoPlace = np;
         }
@@ -192,7 +192,7 @@ static class V14SelfTest
         try
         {
             string rj = "[{\"name\":\"Test FM\",\"url_resolved\":\"https://stream.example/test.mp3\",\"countrycode\":\"IL\",\"codec\":\"MP3\",\"bitrate\":128},{\"name\":\"Lossless\",\"url_resolved\":\"https://x.example/a.flac\",\"codec\":\"FLAC\"},{\"name\":\"Bad\",\"url_resolved\":\"file:///c:/x.mp3\",\"codec\":\"MP3\"}]";
-            var st = RadioDir.Parse(rj); if (st.Count != 1 || st[0].Name != "Test FM" || st[0].Country != "IL") e9 += " parse";
+            var st = RadioDir.Parse(rj); if (st.Count != 2 || st[0].Name != "Test FM" || st[0].Country != "IL" || st[1].Name != "Lossless" || st[1].Codec != "FLAC") e9 += " parse";
             string askedUrl = null; RadioDir.TestGet = u => { askedUrl = u; return rj; }; RadioDir.Search("jazz fm"); if (askedUrl == null || !askedUrl.StartsWith("https://") || !askedUrl.Contains("name=jazz%20fm")) e9 += " search";
             string played = null; RadioWidget.TestPlay = u => played = u;
             var w = (RadioWidget)Make("radio", new WCfg { on = true, added = true }); if (!Has(w.TextsForTest(), "לא נבחרה תחנה")) e9 += " empty";
@@ -203,7 +203,7 @@ static class V14SelfTest
             Done(w);
         }
         catch (Exception ex) { e9 += " " + ex.Message; }
-        chk("radio widget: stations from the open Radio Browser directory (formats Windows can play only), plays only on click, stop, volume" + e9, e9 == "");
+        chk("radio widget: stations from the open Radio Browser directory (mp3, aac, flac and the other formats Windows can play), plays only on click, stop, volume" + e9, e9 == "");
 
         // 10. news
         string e10 = "";
