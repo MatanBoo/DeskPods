@@ -550,6 +550,7 @@ class RadioWidget : V14Card
 class NewsWidget : V14Card
 {
     public List<NewsItem> Items; public string Err = ""; bool busy; DateTime got;
+    int loadGen; string loadedFeed, pendingFeed;
     public string Feed { get { return News.OkUrl(C.feed) ? C.feed : News.DefaultFeed(L.Code); } }
     public NewsWidget(WCfg c) : base("news", c)
     {
@@ -557,11 +558,21 @@ class NewsWidget : V14Card
         Every(60, () => { if ((DateTime.UtcNow - got).TotalMinutes >= 15) Load(); }).Start(); Loaded += (s, e) => Load();
     }
     int Rows { get { return Math.Max(3, Math.Min(10, C.rows)); } }
-    public void LoadNow() { try { Items = News.Parse(News.Get(Feed), Rows); Err = ""; } catch (Exception ex) { Err = ex.Message; } Build(); }
+    public void LoadNow() { try { Items = News.Parse(News.Get(Feed), Rows); Err = ""; loadedFeed = Feed; } catch (Exception ex) { Err = ex.Message; } Build(); }
     void Load()
     {
-        if (busy) return; busy = true; got = DateTime.UtcNow; string f = Feed; int n = Rows;
-        WNet.Async(Dispatcher, () => News.Parse(News.Get(f), n), r => { busy = false; Items = r; Err = ""; Build(); }, ex => { busy = false; Err = ex.Message; got = DateTime.UtcNow.AddMinutes(-10); Build(); });
+        string f = Feed; if (busy && pendingFeed == f) return;
+        busy = true; pendingFeed = f; got = DateTime.UtcNow; int n = Rows; int gen = ++loadGen;
+        WNet.Async(Dispatcher, () => News.Parse(News.Get(f), n), r => { if (gen != loadGen) return; busy = false; Items = r; Err = ""; loadedFeed = f; Build(); }, ex => { if (gen != loadGen) return; busy = false; Err = ex.Message; got = DateTime.UtcNow.AddMinutes(-10); Build(); });
+    }
+    public override void ApplyLanguage()
+    {
+        base.ApplyLanguage();
+        if (Demo) return;
+        string f = Feed;
+        bool wrong = loadedFeed != null && loadedFeed != f;
+        bool inflight = busy && pendingFeed != null && pendingFeed != f;
+        if (wrong || inflight) Load();
     }
     public override void Refresh(WidgetsCfg all) { }
     protected override void Build()
@@ -578,7 +589,7 @@ class NewsWidget : V14Card
                 var ii = it;
                 var sp = new StackPanel { Tag = "ia", Margin = new Thickness(0, 4, 0, 6), Background = Brushes.Transparent, Cursor = string.IsNullOrEmpty(it.Link) ? Cursors.Arrow : Cursors.Hand };
                 var tt = T(it.Title, 13, true, 0.95); tt.TextWrapping = TextWrapping.Wrap; tt.TextTrimming = TextTrimming.CharacterEllipsis; tt.MaxHeight = 38; tt.MaxWidth = W + 40; tt.FlowDirection = IsRtl(it.Title) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight; tt.TextAlignment = TextAlignment.Left; sp.Children.Add(tt);
-                if (it.When > DateTime.MinValue) sp.Children.Add(T(Ago.Of(it.When, now), 11, false, 0.5));
+                if (it.When > DateTime.MinValue) { string ago; try { ago = Ago.Of(it.When, now); } catch { ago = ""; } if (ago.Length > 0) sp.Children.Add(T(ago, 11, false, 0.5)); }
                 sp.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (!Demo) News.Open(ii.Link); };
                 root.Children.Add(sp);
             }
@@ -596,12 +607,12 @@ class CookingWidget : V14Card
     public CookingWidget(WCfg c) : base("cooking", c)
     {
         tick = Every(1, Tick);
-        if (Demo) { var n = DateTime.Now; Runs.Add(new CookRun { Name = L.T("פסטה"), End = n.AddSeconds(6 * 60 + 42), TotalSec = 600 }); Runs.Add(new CookRun { Name = L.T("ביצה רכה"), End = n.AddSeconds(-5), TotalSec = 360, Done = true }); }
+        if (Demo) { var n = DateTime.Now; Runs.Add(new CookRun { Name = "פסטה", BuiltIn = true, End = n.AddSeconds(6 * 60 + 42), TotalSec = 600 }); Runs.Add(new CookRun { Name = "ביצה רכה", BuiltIn = true, End = n.AddSeconds(-5), TotalSec = 360, Done = true }); }
     }
     public void Start(CookPreset p)
     {
         if (Runs.Count >= 4) Runs.RemoveAt(0);
-        Runs.Add(new CookRun { Name = p.BuiltIn ? L.T(p.Name) : p.Name, End = DateTime.Now.AddMinutes(p.Min), TotalSec = p.Min * 60 });
+        Runs.Add(new CookRun { Name = p.Name ?? "", BuiltIn = p.BuiltIn, End = DateTime.Now.AddMinutes(p.Min), TotalSec = p.Min * 60 });
         if (!Demo) tick.Start(); Build();
     }
     public void Tick() { TickAt(DateTime.Now); }
@@ -617,6 +628,7 @@ class CookingWidget : V14Card
     }
     static void Beep() { var t = TestBeep; if (t != null) { t(); return; } try { System.Media.SystemSounds.Exclamation.Play(); } catch { } }
     public void Remove(CookRun r) { Runs.Remove(r); if (Runs.Count == 0) tick.Stop(); Build(); }
+    static string RunName(CookRun r) { return r != null && r.BuiltIn ? L.T(r.Name) : (r == null ? "" : r.Name); }
     public void AddMinute(CookRun r) { if (r.Done) { r.Done = false; r.End = DateTime.Now.AddMinutes(1); r.TotalSec = 60; } else { r.End = r.End.AddMinutes(1); r.TotalSec += 60; } if (!Demo) tick.Start(); Build(); }
     protected override void Build()
     {
@@ -629,7 +641,7 @@ class CookingWidget : V14Card
             var box = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 8, 6, 8), Margin = new Thickness(0, 0, 0, 8), Background = r.Done ? new SolidColorBrush(Color.FromArgb(0xD0, Down.R, Down.G, Down.B)) : Fg(0.08) };
             var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var sp = new StackPanel();
-            var nm = T(r.Name, 12.5, true, 0.85); if (r.Done) nm.Foreground = Brushes.White; sp.Children.Add(nm);
+            var nm = T(RunName(r), 12.5, true, 0.85); if (r.Done) nm.Foreground = Brushes.White; sp.Children.Add(nm);
             var tm = T(r.Done ? L.T("מוכן!") : Cooking.Clock(left), 22, true, 1); if (r.Done) tm.Foreground = Brushes.White; tm.FlowDirection = FlowDirection.LeftToRight; tm.HorizontalAlignment = L.Flow == FlowDirection.RightToLeft ? HorizontalAlignment.Right : HorizontalAlignment.Left; sp.Children.Add(tm);
             if (!r.Done) sp.Children.Add(Bar(1 - left.TotalSeconds / Math.Max(1, r.TotalSec), AccentC, W - 110));
             g.Children.Add(sp);

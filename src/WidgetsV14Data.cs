@@ -154,7 +154,7 @@ static class Ago
         if (d.TotalMinutes < 60) return string.Format(L.T("לפני {0} דק'"), (int)d.TotalMinutes);
         if (d.TotalHours < 24 && when.Date == now.Date) return string.Format(L.T("לפני {0} שע'"), (int)d.TotalHours);
         if (when.Date == now.Date.AddDays(-1)) return L.T("אתמול");
-        return when.ToString("d MMM", CultureInfo.GetCultureInfo(L.Code));
+        try { return when.ToString("d MMM", WCulture.Get()); } catch { return when.ToString("d MMM", CultureInfo.InvariantCulture); }
     }
 }
 
@@ -565,7 +565,7 @@ static class News
 
 // ---------------------------------------------------------------- cooking timers
 public class CookPreset { public string Name = ""; public int Min; public bool BuiltIn; }
-public class CookRun { public string Name = ""; public DateTime End; public int TotalSec; public bool Done; public int Beeps; }
+public class CookRun { public string Name = ""; public bool BuiltIn; public DateTime End; public int TotalSec; public bool Done; public int Beeps; }
 static class Cooking
 {
     public static readonly string[][] Defaults = { new[] { "פסטה", "10" }, new[] { "ביצה רכה", "6" }, new[] { "ביצה קשה", "10" }, new[] { "אורז", "18" }, new[] { "תה", "4" }, new[] { "פיצה בתנור", "12" } };

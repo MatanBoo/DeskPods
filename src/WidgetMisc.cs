@@ -509,7 +509,7 @@ static class Weather
 
 class WeatherWidget : DeskCard
 {
-    readonly DispatcherTimer t; WxData data; string err; bool busy; string loadedFor = "";
+    readonly DispatcherTimer t; WxData data; bool failed, busy; string loadedFor = "";
     public WeatherWidget(WCfg c) : base("weather", c)
     {
         t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(20) };
@@ -521,11 +521,11 @@ class WeatherWidget : DeskCard
     public static WxData DemoData;   // --officialshots
     void Fetch()
     {
-        if (DemoData != null) { data = DemoData; err = null; loadedFor = Key; Build(); return; }
+        if (DemoData != null) { data = DemoData; failed = false; loadedFor = Key; Build(); return; }
         if (busy) return; if (GameMode.Lite && data != null) return;
         busy = true; var c = C.Clone(); string k = Key;
-        WNet.Async(Dispatcher, () => Weather.Load(c), d => { busy = false; data = d; err = null; loadedFor = k; t.Interval = TimeSpan.FromMinutes(20); Build(); },
-            ex => { busy = false; err = L.T("אין חיבור לנתוני מזג האוויר"); t.Interval = TimeSpan.FromMinutes(3); Build(); });
+        WNet.Async(Dispatcher, () => Weather.Load(c), d => { busy = false; data = d; failed = false; loadedFor = k; t.Interval = TimeSpan.FromMinutes(20); Build(); },
+            ex => { busy = false; failed = data == null; t.Interval = TimeSpan.FromMinutes(3); Build(); });
     }
     protected override void Build()
     {
@@ -535,7 +535,7 @@ class WeatherWidget : DeskCard
         var cur = new StackPanel { MinWidth = 200 };
         var top = new StackPanel { Orientation = Orientation.Horizontal };
         var pin = Icon("\uE707", 12, 0.6); pin.VerticalAlignment = VerticalAlignment.Center; pin.Margin = new Thickness(0, 0, 6, 0); top.Children.Add(pin);
-        top.Children.Add(T(data == null ? (err ?? L.T("טוען…")) : (string.IsNullOrEmpty(data.City) ? (string.IsNullOrEmpty(C.city) ? L.T("המיקום שלי") : C.city) : (C.autoLoc ? data.City : (string.IsNullOrEmpty(C.city) ? data.City : C.city))), 13, true, 0.75));
+        top.Children.Add(T(data == null ? (failed ? L.T("אין חיבור לנתוני מזג האוויר") : L.T("טוען…")) : (string.IsNullOrEmpty(data.City) ? (string.IsNullOrEmpty(C.city) ? L.T("המיקום שלי") : C.city) : (C.autoLoc ? data.City : (string.IsNullOrEmpty(C.city) ? data.City : C.city))), 13, true, 0.75));
         cur.Children.Add(top);
         if (data != null)
         {

@@ -174,7 +174,7 @@ partial class ManagerWindow
     {
         if (it.Added) { DeleteWidget(it.Key); return; }
         if (it.Official) Wupd(it.Key, x => { x.added = true; x.on = true; }, false);
-        else { string err; if (!CommunityStore.Install(it.Entry, out err)) communityErr = L.T("לא ניתן להוסיף את הווידג'ט") + ": " + err; }
+        else { string err; if (!CommunityStore.Install(it.Entry, out err)) SetCommunityErr("add", err); }
         wcfg = WidgetStore.Load(); BuildSide(); BuildMain();
     }
     // full delete, after a confirmation: a community widget loses its files, settings and cached images; a built-in one leaves My widgets and its settings reset

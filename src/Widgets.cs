@@ -442,6 +442,7 @@ abstract class DeskCard : Window
     protected readonly ScaleTransform Zoom = new ScaleTransform(1, 1);
     protected Color AccentC = Color.FromRgb(0x0A, 0x84, 0xFF);
     bool down, dragging; Native.POINT sp; int wx0, wy0; int appliedStamp = -1;
+    Action onLang;
     public static bool NoPlace;      // selftest: never touch the real desktop z-order
     public static bool Demo;         // --officialshots: demo data only, nothing live
 
@@ -493,6 +494,18 @@ abstract class DeskCard : Window
             else OnBodyClick();
         };
         MouseRightButtonUp += (s, e) => { e.Handled = true; ShowMenu(); };
+        onLang = () =>
+        {
+            try
+            {
+                if (Dispatcher == null || Dispatcher.HasShutdownStarted) return;
+                if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(new Action(ApplyLanguage)); return; }
+                ApplyLanguage();
+            }
+            catch (Exception ex) { Crash.Log("widget-lang", ex); }
+        };
+        L.Changed += onLang;
+        Closed += (s, e) => { L.Changed -= onLang; };
     }
     static bool IsInteractive(DependencyObject d)
     {
@@ -578,6 +591,13 @@ abstract class DeskCard : Window
         FlowDirection = L.Flow;
         Build();
         if (IsLoaded) Place(false);
+    }
+    // language switch: rebuild the words and the reading direction, and leave the window where it is
+    public virtual void ApplyLanguage()
+    {
+        FlowDirection = L.Flow;
+        try { Build(); }
+        catch (Exception ex) { Crash.Log("widget-lang " + Kind, ex); }
     }
     protected abstract void Build();
     // the window's top-left in physical pixels (null before it has a window)
