@@ -169,14 +169,16 @@ static class StarSelfTest
             L.Apply("ar");
             var ar = new StarPromptBanner(Color.FromRgb(0x0A, 0x84, 0xFF), false, () => Due(0), null);
             var brush = en.BorderBrush as SolidColorBrush;
-            flow = he.FlowDirection == FlowDirection.RightToLeft && he.BodyText.Text == StarLang.Body && he.StarBtn.Content as string == StarLang.StarBtn
-                && en.FlowDirection == FlowDirection.LeftToRight && en.BodyText.Text == "Enjoying the app? We'd love a star on GitHub" && en.StarBtn.Content as string == "Star on GitHub" && en.LaterBtn.Content as string == "Later"
-                && ar.FlowDirection == FlowDirection.RightToLeft && ar.BodyText.Text == L.In("ar", StarLang.Body) && ar.BodyText.Text != StarLang.Body
-                && brush != null && brush.Color == Color.FromRgb(0x0A, 0x84, 0xFF);
+            bool heOk = he.FlowDirection == FlowDirection.RightToLeft && he.BodyText.Text == StarLang.Body && he.StarBtn.Content as string == StarLang.StarBtn;
+            bool enOk = en.FlowDirection == FlowDirection.LeftToRight && en.BodyText.Text == "Enjoying the app? We'd love a star on GitHub" && en.StarBtn.Content as string == "Star on GitHub" && en.LaterBtn.Content as string == "Later";
+            bool arOk = ar.FlowDirection == FlowDirection.RightToLeft && ar.BodyText.Text == L.In("ar", StarLang.Body) && ar.BodyText.Text != StarLang.Body;
+            bool colorOk = brush != null && brush.Color == Color.FromArgb(0x80, 0x0A, 0x84, 0xFF);
+            flow = heOk && enOk && arOk && colorOk;
+            string why = (heOk ? "" : " he") + (enOk ? "" : " en") + (arOk ? "" : " ar") + (colorOk ? "" : " color");
+            chk("star prompt: all 9 languages have non-empty text for every new line, with RTL for Hebrew and Arabic and the accent color on the card (missing " + miss + why + ")",
+                miss == 0 && StarLang.KeysForTest.Length == 4 && L.Codes.Length == 9 && flow && L.In("zh", StarLang.StarBtn) == "在 GitHub 上加星" && L.In("de", StarLang.StoreBtn) == "Im Microsoft Store bewerten");
         }
         finally { try { L.Apply(was); } catch { } }
-        chk("star prompt: all 9 languages have non-empty text for every new line, with RTL for Hebrew and Arabic and the accent color on the card (missing " + miss + ")",
-            miss == 0 && StarLang.KeysForTest.Length == 4 && L.Codes.Length == 9 && flow && L.In("zh", StarLang.StarBtn) == "在 GitHub 上加星" && L.In("de", StarLang.StoreBtn) == "Im Microsoft Store bewerten");
     }
     static void Hub(Action<string, bool> chk)
     {
