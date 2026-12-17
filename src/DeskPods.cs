@@ -3609,20 +3609,20 @@ partial class ManagerWindow : Window
 
         // v0.9.5 scroll fix: the appearance card (24 symbols + custom color picker) made the fixed rows taller than the window,
         // which squeezed the apps row to nothing and left nothing scrollable. Host the entire pane in one vertical ScrollViewer.
-        folderScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = g, Focusable = false };
+        // The search bar lives inside the scroller so the pane itself stays the ScrollViewer (the rest of the window expects that).
+        var folderBar = MakeSearchBar("folders", L.T("חיפוש תיקיות ואפליקציות…"), folderQuery, OnFolderQuery);
+        folderBar.Margin = new Thickness(36, 18, 36, 0);
+        var folderBody = new StackPanel();
+        folderBody.Children.Add(folderBar);
+        folderBody.Children.Add(g);
+        folderScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = folderBody, Focusable = false };
         folderScroll.PreviewMouseWheel += (s, e) =>
         {   // wheel anywhere over the folder pane (including over the color tracks / hex box) scrolls the pane
             if (folderScroll.ScrollableHeight <= 0) return;
             folderScroll.ScrollToVerticalOffset(folderScroll.VerticalOffset - e.Delta * 0.6);
             e.Handled = true;
         };
-        var folderHost = new DockPanel();
-        var folderBar = MakeSearchBar("folders", L.T("חיפוש תיקיות ואפליקציות…"), folderQuery, OnFolderQuery);
-        folderBar.Margin = new Thickness(36, 18, 36, 0);
-        DockPanel.SetDock(folderBar, Dock.Top);
-        folderHost.Children.Add(folderBar);
-        folderHost.Children.Add(folderScroll);
-        mainHost.Child = folderHost;
+        mainHost.Child = folderScroll;
         BuildApps();
         if (dirty) MarkDirty();
     }
