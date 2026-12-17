@@ -855,18 +855,18 @@ static class WidgetSelfTest
                 {
                     DeskCard.NoPlace = true; L.Apply("en"); Market.StopAll();
                     string dlDir = Path.Combine(tmp, "lang-dl"); string capDir = Path.Combine(tmp, "lang-cap"); Directory.CreateDirectory(dlDir); Directory.CreateDirectory(capDir);
-                    DlFolder.DirOverride = dlDir; ScreenCap.DirOverride = capDir; ScreenCap.TestShot = (r, p) => false; ScreenCap.TestLaunch = p => { };
+                    DlFolder.DirOverride = dlDir; ScreenCap.DirOverride = capDir; ScreenCap.TestShot = (shotRect, shotPath) => false; ScreenCap.TestLaunch = p => { };
                     NetProbe.TestPing = h => 42; NetProbe.TestInfo = () => new NetInfo { Up = true, Kind = "wifi", Speed = 100000000, Name = "Test" };
                     Oref.TestFetch = () => ""; Batteries.TestRead = () => new List<BattItem> { new BattItem { Name = "Desk Mouse", Level = 80, Kind = "mouse" } };
                     string rss = "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>T</title><item><title>Lang headline</title><link>https://news.example/lang</link><pubDate>Tue, 15 Dec 2026 08:00:00 +0200</pubDate></item></channel></rss>";
                     News.TestGet = u => { newsGets++; return rss; }; RadioWidget.TestPlay = u => plays++; CookingWidget.TestBeep = () => { };
-                    MicMute.TestGet = () => { bool? v = false; return v; }; PrivacyUse.TestUse = cap => new List<string>();
+                    MicMute.TestGet = () => { bool? v = false; return v; }; PrivacyUse.TestUse = useKind => new List<string>();
                     SteamWidget.ResetForTest(); SteamData.TestSnap = () => new SteamSnap { NoSteam = true, At = DateTime.UtcNow, Games = new List<GameInfo>(), Ach = new List<SteamAchItem>() };
                     WeatherWidget.DemoData = new WxData { City = "Paris", Temp = 21, Feels = 19, Hum = 40, Wind = 5, Code = 0, Day = true, Days = new List<WxDay> { new WxDay { Date = DateTime.Today, Code = 0, Max = 24, Min = 12 } } };
                     Market.PutDemo(new Quote { Sym = "AAPL", Name = "Apple", Price = 123.45, Cur = "USD", Pct = 1.5, State = "live", Spark = new double[] { 1, 2, 3 }, Prev = 120 });
                     string pj = "{\"format\":1,\"type\":\"declarative\",\"id\":\"tt.lang\",\"name\":{\"en\":\"Clocks\"},\"description\":\"d\",\"author\":\"a\",\"version\":\"1.0.0\",\"sample\":{\"r\":{\"f\":7}},\"layout\":[{\"type\":\"title\",\"text\":\"Hello\",\"text_i18n\":{\"he\":\"שלום\",\"ar\":\"مرحبا\"}},{\"type\":\"text\",\"text\":\"Forks: {r.f|int}\",\"text_i18n\":{\"he\":\"פורקים: {r.f|int}\",\"ar\":\"شوك: {r.f|int}\"}}]}";
-                    List<string> pe; var pkg = CwPackage.Parse(pj, out pe);
-                    if (pkg == null) throw new InvalidOperationException(string.Join("; ", pe.ToArray()));
+                    List<string> pkgErr; var pkg = CwPackage.Parse(pj, out pkgErr);
+                    if (pkg == null) throw new InvalidOperationException(string.Join("; ", pkgErr.ToArray()));
                     var clock = new ClockWidget(new WCfg { on = true, design = "digital", h24 = true, seconds = false, placed = true, x = -18100, y = 40 });
                     var cal = new CalendarWidget(new WCfg { on = true, hebrew = false, placed = true, x = -18240, y = 60 });
                     var note = new NoteWidget(new WCfg { on = true, text = "Buy milk", placed = true, x = -18380, y = 80 });
@@ -893,14 +893,14 @@ static class WidgetSelfTest
                     var music = new MusicWidget(new WCfg { on = true });
                     var cam = new CamMicWidget(new WCfg { on = true });
                     var steam = new SteamWidget(new WCfg { on = true }); steam.LoadForTest();
-                    foreach (var w in new DeskCard[] { clock, cal, note, timerW, water, habits, cook, radio, world, daily, comm, stocks, pin, ping, weather, news, alerts, dl, batt, cap, disc, listen, perf, music, cam, steam }) { open.Add(w); w.Apply(w.C); ShowOff(w, -20000, 40); }
+                    foreach (var card in new DeskCard[] { clock, cal, note, timerW, water, habits, cook, radio, world, daily, comm, stocks, pin, ping, weather, news, alerts, dl, batt, cap, disc, listen, perf, music, cam, steam }) { open.Add(card); card.Apply(card.C); ShowOff(card, -20000, 40); }
                     cal.ShowForTest(new DateTime(2026, 3, 15));
                     int spins = 0;
                     while (spins < 30 && (ping.Hist.Count == 0 || !Texts9(news).Contains("Lang headline") || !Texts9(weather).Contains("Paris") || !Texts9(batt).Contains("Desk Mouse") || alerts.State == "wait")) { PumpW(50); spins++; }
                     string camKey = Texts9(cam).Contains(L.T("המיקרופון מושתק")) ? "המיקרופון מושתק" : Texts9(cam).Contains(L.T("המיקרופון פועל")) ? "המיקרופון פועל" : "לא נמצא מיקרופון";
                     string discKey = Texts9(disc).Contains(L.T("Discord פתוח")) ? "Discord פתוח" : "Discord סגור";
                     bool musicEmpty = Texts9(music).Contains(L.T("שום דבר לא מתנגן")) || Texts9(music).Contains(L.T("לא נתמך בגרסת Windows הזו"));
-                    string musicMark = ""; if (!musicEmpty) foreach (var s in Texts9(music)) if (s.Length > musicMark.Length) musicMark = s;
+                    string musicMark = ""; if (!musicEmpty) foreach (var line in Texts9(music)) if (line.Length > musicMark.Length) musicMark = line;
                     bool musicBroken = Texts9(music).Contains(L.T("לא נתמך בגרסת Windows הזו"));
                     int newsAtRest = newsGets;
                     TextBox box = null;
@@ -957,7 +957,7 @@ static class WidgetSelfTest
                         if (Math.Abs(note.Left - (-18380)) > 0.5 || Math.Abs(note.Top - 80) > 0.5 || note.C.x != -18380 || note.C.y != 80) b.Add("pos-note");
                         if (Math.Abs(timerW.Left - (-18520)) > 0.5 || timerW.C.x != -18520 || timerW.C.y != 100) b.Add("pos-timer");
                         if (Math.Abs(cal.Left - (-18240)) > 0.5 || cal.C.x != -18240 || cal.C.y != 60) b.Add("pos-cal");
-                        foreach (var w in open) if (w.FlowDirection != L.Flow) { b.Add("flow-" + w.Kind); break; }
+                        foreach (var card in open) if (card.FlowDirection != L.Flow) { b.Add("flow-" + card.Kind); break; }
                         return b.Count == 0 ? "" : string.Join(", ", b.ToArray());
                     };
                     mwLang = new ManagerWindow(true); mwLang.ShowActivated = false; mwLang.WindowStartupLocation = WindowStartupLocation.Manual; mwLang.Left = -20000; mwLang.Top = 0; mwLang.Show(); mwLang.OpenWidget("mine"); PumpW(80);
@@ -981,15 +981,15 @@ static class WidgetSelfTest
                     bool setEn = Texts9(mwLang).Contains(L.T("הצג על שולחן העבודה")) && Tagged(mwLang, t => t == "widget-page:clock").Count == 1 && mwLang.FlowDirection == FlowDirection.LeftToRight;
                     pageOk = pageWhy == "" && detWhy == "" && detHe && setWhy == "" && setEn;
                     if (!pageOk) pageWhy += (detWhy == "" ? "" : " det " + detWhy) + (detHe ? "" : " det-page") + (setWhy == "" ? "" : " set " + setWhy) + (setEn ? "" : " set-page");
-                    L.Apply("ar"); arWhy = problems(); bool arRtl = open.All(w => w.FlowDirection == FlowDirection.RightToLeft) && Texts9(daily).Contains(L.T("מילה וציטוט יומי"));
-                    L.Apply("en"); string backWhy = problems(); bool backLtr = open.All(w => w.FlowDirection == FlowDirection.LeftToRight);
+                    L.Apply("ar"); arWhy = problems(); bool arRtl = open.All(card => card.FlowDirection == FlowDirection.RightToLeft) && Texts9(daily).Contains(L.T("מילה וציטוט יומי"));
+                    L.Apply("en"); string backWhy = problems(); bool backLtr = open.All(card => card.FlowDirection == FlowDirection.LeftToRight);
                     arOk = arWhy == "" && arRtl && backWhy == "" && backLtr;
                     if (!arRtl && arWhy == "") arWhy = "rtl"; if (backWhy != "") arWhy += " back " + backWhy; if (!backLtr) arWhy += " ltr";
                 }
                 catch (Exception ex) { setupErr = ex.GetType().Name + ": " + ex.Message; }
                 finally
                 {
-                    try { foreach (var w in open) { try { w.Stop(); } catch { } try { w.Close(); } catch { } } } catch { }
+                    try { foreach (var card in open) { try { card.Stop(); } catch { } try { card.Close(); } catch { } } } catch { }
                     try { if (mwLang != null) mwLang.Close(); } catch { }
                     WeatherWidget.DemoData = wxWas; NetProbe.TestPing = pingWas; NetProbe.TestInfo = infoWas; Oref.TestFetch = orefWas; Batteries.TestRead = battWas;
                     DlFolder.DirOverride = dlWas; ScreenCap.DirOverride = capWas; ScreenCap.TestShot = shotWas; ScreenCap.TestLaunch = launchWas;
