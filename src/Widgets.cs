@@ -196,7 +196,7 @@ static class WidgetStore
         });
     }
     public static readonly string[] Kinds = { "stocks", "music", "clock", "weather", "perf", "note", "timer", "calendar", "listen", "worldclock", "cammic", "steam", "ping", "downloads", "battery", "capture", "alerts", "water", "daily", "habits", "radio", "news", "cooking", "discord" };
-    // v0.14.0 new widgets Matan hasn't tested or used yet: the store marks them only "created by the creator" (not recommended, not verified)
+    // v0.14.0 new widgets Matan hasn't tested or used yet: the store marks them only "created by the developer" (not recommended, not verified)
     public static readonly string[] CreatorOnly = { "cammic", "steam", "ping", "downloads", "battery", "capture", "alerts", "water", "daily", "habits", "radio", "news", "cooking", "discord" };
     public static string FilePath { get { return Path.Combine(Store.Dir, "widgets.json"); } }
     static readonly JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
