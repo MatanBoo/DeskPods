@@ -204,6 +204,13 @@ static class Updater
         }
         throw new Exception("too many redirects");
     }
+    // shared by the updater and the About page (release published_at). Same TLS and allowlist as every other GitHub call.
+    public static string GetTrustedText(string url)
+    {
+        using (var rs = Http(url, "application/vnd.github+json"))
+        using (var sr = new StreamReader(rs.GetResponseStream(), Encoding.UTF8))
+            return sr.ReadToEnd();
+    }
     public static string FriendlyError(Exception ex)
     {
         var w = ex as WebException;

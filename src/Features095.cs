@@ -200,6 +200,7 @@ static class SettingsBackup
         imported.hostMode = current.hostMode; imported.takeover = current.takeover; imported.autostart = current.autostart;
         imported.origDoubleClick = current.origDoubleClick; imported.firstRunDone = current.firstRunDone || imported.firstRunDone;
         imported.lastSeenVersion = current.lastSeenVersion ?? ""; imported.pendingUpdateNotice = current.pendingUpdateNotice ?? ""; imported.lastUpdateCheckUtc = current.lastUpdateCheckUtc ?? "";
+        imported.installedVersion = current.installedVersion ?? ""; imported.lastUpdatedUtc = current.lastUpdatedUtc ?? "";
         imported.starDone = current.starDone || imported.starDone;
         if (current.usageSec > imported.usageSec) imported.usageSec = current.usageSec;
         if (current.starDueSec > imported.starDueSec) imported.starDueSec = current.starDueSec;
