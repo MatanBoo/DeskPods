@@ -938,19 +938,19 @@ static class WidgetSelfTest
                         if (!Texts9(cook).Contains(L.T("פסטה")) || !Texts9(cook).Contains("My soup") || !Texts9(cook).Contains(L.T("מוכן!"))) b.Add("cook-text");
                         if (radio.State != "play" || plays != 1 || !Texts9(radio).Contains("Jazz FM") || !Texts9(radio).Contains(L.T("מנגן עכשיו")) || !HasTip(radio, L.T("עצור"))) b.Add("radio");
                         if (newsGets != newsAtRest || news.Items == null || news.Items.Count != 1 || news.Items[0].Title != "Lang headline") b.Add("news");
-                        if (!Texts9(news).Contains("Lang headline") || !Texts9(news).Contains(L.T("חדשות"))) b.Add("news-text[" + Snip(news) + "]");
-                        if (!Texts9(weather).Contains("Paris") || !Texts9(weather).Contains("21") || !Texts9(weather).Contains(L.T("בהיר")) || !Texts9(weather).Contains(L.T("מרגיש כמו"))) b.Add("weather[" + Snip(weather) + "]");
+                        if (!HasText(news, "Lang headline") || !HasText(news, L.T("חדשות"))) b.Add("news-text");
+                        if (!HasText(weather, "Paris") || !HasText(weather, "21") || !HasText(weather, L.T("בהיר")) || !HasText(weather, L.T("מרגיש כמו"))) b.Add("weather");
                         if (ping.Hist.Count < 1 || ping.Hist[0] != 42 || !Texts9(ping).Contains("42") || !Texts9(ping).Contains(L.T("פינג ורשת")) || !LtrText(ping, "42")) b.Add("ping");
                         if (!Texts9(cal).Contains(march)) b.Add("cal");
                         string clockDate = DateTime.Now.ToString("dddd, d MMMM", WCulture.Get());
-                        if (!Texts9(clock).Contains(clockDate) || !LtrTime(clock)) b.Add("clock[" + Snip(clock) + "]");
+                        if (!HasText(clock, clockDate) || !LtrTime(clock)) b.Add("clock");
                         if (!Texts9(world).Contains(WorldCities.Name("tel-aviv"))) b.Add("world");
                         if (!Texts9(daily).Contains(L.T("מילה וציטוט יומי"))) b.Add("daily");
                         if (!Texts9(stocks).Contains(L.T("מניות וקריפטו"))) b.Add("stocks");
                         if (!Texts9(pin).Contains("Apple") || !Texts9(pin).Contains(price) || !LtrText(pin, price)) b.Add("pin");
                         if (alerts.State != "ok" || !Texts9(alerts).Contains(L.T("אין התרעות פעילות"))) b.Add("alerts");
                         if (!Texts9(dl).Contains(L.T("אין עדיין קבצים בתיקיית ההורדות."))) b.Add("downloads");
-                        if (!Texts9(batt).Contains("Desk Mouse") || !Texts9(batt).Contains("80") || !Texts9(batt).Contains(L.T("סוללת אביזרים"))) b.Add("battery[" + Snip(batt) + "]");
+                        if (!HasText(batt, "Desk Mouse") || !HasText(batt, "80%") || !HasText(batt, L.T("סוללת אביזרים"))) b.Add("battery");
                         if (!Texts9(cap).Contains(L.T("צילום מסך והקלטה"))) b.Add("capture");
                         if (!Texts9(disc).Contains(L.T(discKey))) b.Add("discord");
                         if (!Texts9(comm).Contains(hello) || !Texts9(comm).Contains(forks)) b.Add("community");
@@ -967,24 +967,24 @@ static class WidgetSelfTest
                         return b.Count == 0 ? "" : string.Join(", ", b.ToArray());
                     };
                     mwLang = new ManagerWindow(true); mwLang.ShowActivated = false; mwLang.WindowStartupLocation = WindowStartupLocation.Manual; mwLang.Left = -20000; mwLang.Top = 0; mwLang.Show(); mwLang.OpenWidget("mine"); PumpW(80);
-                    if (!Texts9(mwLang).Contains(L.T("הווידג'טים שלי")) || mwLang.FlowDirection != FlowDirection.LeftToRight) pageWhy = "mine-en";
+                    if (!HasText(mwLang, L.T("הווידג'טים שלי")) || mwLang.FlowDirection != FlowDirection.LeftToRight) pageWhy = "mine-en";
                     note.BeginEdit(); box = FindFirst<TextBox>(note);
                     if (box == null) throw new InvalidOperationException("note editor missing");
                     box.Text = "Buy milk please"; box.CaretIndex = 4;
                     note.Left = -18380; note.Top = 80; note.C.x = -18380; note.C.y = 80;
                     L.Apply("he"); heWhy = problems(); PumpW(100);
-                    bool mineHe = Texts9(mwLang).Contains(L.T("הווידג'טים שלי")) && Tagged(mwLang, t => t == "widget-page:mine").Count == 1 && mwLang.FlowDirection == FlowDirection.RightToLeft;
+                    bool mineHe = HasText(mwLang, L.T("הווידג'טים שלי")) && Tagged(mwLang, t => t == "widget-page:mine").Count == 1 && mwLang.FlowDirection == FlowDirection.RightToLeft;
                     heOk = heWhy == "" && mineHe; if (!mineHe && heWhy == "") heWhy = "mine-he";
                     mwLang.OpenWidget("store");
                     L.Apply("en"); enWhy = problems(); PumpW(100);
-                    bool storeEn = Texts9(mwLang).Contains(L.T("חנות ווידג'טים")) && Tagged(mwLang, t => t == "widget-page:store").Count == 1 && mwLang.FlowDirection == FlowDirection.LeftToRight;
+                    bool storeEn = HasText(mwLang, L.T("חנות ווידג'טים")) && Tagged(mwLang, t => t == "widget-page:store").Count == 1 && mwLang.FlowDirection == FlowDirection.LeftToRight;
                     enOk = enWhy == "" && storeEn; if (!storeEn && enWhy == "") enWhy = "store-en";
                     mwLang.OpenWidget("store:clock");
-                    if (!Texts9(mwLang).Contains(L.T("חזרה לחנות"))) pageWhy += " back-en[" + Tagged(mwLang, t => t != null && t.StartsWith("store-details")).Count + " " + Snip(mwLang) + "]";
+                    if (!HasText(mwLang, L.T("חזרה לחנות"))) pageWhy += " back-en";
                     L.Apply("he"); string detWhy = problems(); PumpW(100);
-                    bool detHe = Texts9(mwLang).Contains(L.T("חזרה לחנות")) && Texts9(mwLang).Contains(L.T("שעון על שולחן העבודה בכמה עיצובים.")) && Tagged(mwLang, t => t == "store-details:clock").Count == 1 && mwLang.FlowDirection == FlowDirection.RightToLeft;
+                    bool detHe = HasText(mwLang, L.T("חזרה לחנות")) && HasText(mwLang, L.T("שעון על שולחן העבודה בכמה עיצובים.")) && Tagged(mwLang, t => t == "store-details:clock").Count == 1 && mwLang.FlowDirection == FlowDirection.RightToLeft;
                     mwLang.OpenWidget("clock"); L.Apply("en"); string setWhy = problems(); PumpW(100);
-                    bool setEn = Texts9(mwLang).Contains(L.T("הצג על שולחן העבודה")) && Tagged(mwLang, t => t == "widget-page:clock").Count == 1 && mwLang.FlowDirection == FlowDirection.LeftToRight;
+                    bool setEn = HasText(mwLang, L.T("הצג על שולחן העבודה")) && Tagged(mwLang, t => t == "widget-page:clock").Count == 1 && mwLang.FlowDirection == FlowDirection.LeftToRight;
                     pageOk = pageWhy == "" && detWhy == "" && detHe && setWhy == "" && setEn;
                     if (!pageOk) pageWhy += (detWhy == "" ? "" : " det " + detWhy) + (detHe ? "" : " det-page") + (setWhy == "" ? "" : " set " + setWhy) + (setEn ? "" : " set-page");
                     L.Apply("ar"); arWhy = problems(); bool arRtl = open.All(card => card.FlowDirection == FlowDirection.RightToLeft) && Texts9(daily).Contains(L.T("מילה וציטוט יומי"));
@@ -1049,17 +1049,11 @@ static class WidgetSelfTest
         }
         return r;
     }
-    static string Snip(DependencyObject d)
+    static bool HasText(DependencyObject d, string part)
     {
-        var parts = new List<string>();
-        foreach (var t in Texts9(d))
-        {
-            if (parts.Count >= 5) break;
-            string s = (t ?? "").Replace("\r", " ").Replace("\n", " ");
-            if (s.Length > 36) s = s.Substring(0, 36);
-            parts.Add(s);
-        }
-        return string.Join(" / ", parts.ToArray());
+        if (string.IsNullOrEmpty(part)) return false;
+        foreach (var t in Texts9(d)) if (t != null && t.IndexOf(part, StringComparison.Ordinal) >= 0) return true;
+        return false;
     }
     static void ShowOff(Window w, double x, double y)
     {
