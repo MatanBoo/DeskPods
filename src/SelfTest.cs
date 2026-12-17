@@ -63,6 +63,7 @@ static class SelfTest
     {
         string outDir = a.Length > 1 ? a[1] : Store.Dir; Directory.CreateDirectory(outDir);
         var log = new List<string>(); Action<string, bool> chk = (n, ok) => log.Add((ok ? "PASS " : "FAIL ") + n);
+        AboutInfo.AllowLiveFetch = false;
         string tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "deskpods_selftest_" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(tmp);
         try
         {
@@ -313,6 +314,92 @@ static class SelfTest
                 chk("i18n: " + Updater.LangKeys.Length + " new welcome / updates strings translated in all 9 languages and format-safe ({0})" + (updBad.Count > 0 ? " " + string.Join(",", updBad.Distinct().Take(6).ToArray()) : ""), updK);
                 chk("updater: the self-test made 0 network calls", Updater.NetCalls == netBefore && netBefore == 0);
             }
+            try
+            {   // ---- About page: source, GitHub published_at, cache, offline fallback, last-updated, 9 languages (no network)
+                bool? pkgWas = Pkg.ForceForTest; string cacheWas = AboutInfo.CacheFile; string pinV = AboutInfo.PinVersion, pinU = AboutInfo.PinUtc;
+                try
+                {
+                    Pkg.ForceForTest = false;
+                    chk("about: GitHub build is not the Store, support link is allowed, source name is GitHub", !AboutInfo.IsStore && AboutInfo.ShowSupport() && AboutInfo.ShowSupport(false) && AboutInfo.SourceName(false) == "GitHub");
+                    Pkg.ForceForTest = true;
+                    chk("about: Microsoft Store flag hides support and names the source Microsoft Store", AboutInfo.IsStore && !AboutInfo.ShowSupport() && !AboutInfo.ShowSupport(true) && AboutInfo.SourceName(true) == "Microsoft Store");
+                    chk("about: version label is the assembly informational version (" + AboutInfo.VersionLabel() + ")", AboutInfo.VersionLabel() == "v" + Updater.Current && AboutInfo.VersionCore() == Updater.Current && AboutInfo.TagOf(Updater.Current) == "v" + Updater.Current && AboutInfo.TagOf("v" + Updater.Current) == "v" + Updater.Current);
+                    string api = AboutInfo.ReleaseApiUrl("v0.14.2-beta");
+                    chk("about: release API url is the installed tag on the trusted DeskPods repo", api == "https://api.github.com/repos/MatanBoo/DeskPods/releases/tags/v0.14.2-beta" && Updater.IsTrustedUpdateUrl(api));
+                    string body = "{\"tag_name\":\"v0.14.2-beta\",\"published_at\":\"2026-11-20T15:04:05Z\",\"html_url\":\"https://github.com/MatanBoo/DeskPods/releases/tag/v0.14.2-beta\"}";
+                    chk("about: published_at parses, normalizes milliseconds, and rejects junk", AboutInfo.ParsePublishedAt(body) == "2026-11-20T15:04:05Z" && AboutInfo.ParsePublishedAt("{\"published_at\":\"2026-11-20T15:04:05.123Z\"}") == "2026-11-20T15:04:05Z" && AboutInfo.ParsePublishedAt("{\"published_at\":\"2026-11-20T17:04:05+02:00\"}") == "2026-11-20T15:04:05Z" && AboutInfo.ParsePublishedAt("{\"published_at\":null}") == null && AboutInfo.ParsePublishedAt("[]") == null && AboutInfo.ParsePublishedAt("") == null && AboutInfo.ParsePublishedAt("{\"published_at\":\"yesterday\"}") == null);
+                    string ghCache = AboutInfo.CacheUpsert("", "v0.14.2-beta", "2020-01-02T03:04:05Z");
+                    ghCache = AboutInfo.CacheUpsert(ghCache, "v0.14.1-beta", "2019-08-01T00:00:00Z");
+                    string kStore; string dStore = AboutInfo.ResolvePublishedUtc(true, "v0.14.2-beta", ghCache, body, null, out kStore);
+                    string kMeta; string dMeta = AboutInfo.ResolvePublishedUtc(true, "v0.14.2-beta", ghCache, body, "2024-05-06T07:08:09Z", out kMeta);
+                    string kFetch; string dFetch = AboutInfo.ResolvePublishedUtc(false, "v0.14.2-beta", "", body, "2024-05-06T07:08:09Z", out kFetch);
+                    string kHit; string dHit = AboutInfo.ResolvePublishedUtc(false, "v0.14.2-beta", ghCache, body, null, out kHit);
+                    string kEmb; string dEmb = AboutInfo.ResolvePublishedUtc(false, "v9.9.9", ghCache, "not json", "2024-05-06T07:08:09Z", out kEmb);
+                    chk("about: Store date is package metadata or the embedded Store stamp, never a GitHub published_at", kStore == AboutInfo.KindStoreEmbedded && dStore == AboutInfo.StoreReleaseUtc && dStore != "2020-01-02T03:04:05Z" && dStore != "2026-11-20T15:04:05Z" && kMeta == AboutInfo.KindStoreMeta && dMeta == "2024-05-06T07:08:09Z");
+                    chk("about: GitHub uses cached published_at, else the fetched body, else the embedded build date (a Store stamp is ignored)", kFetch == AboutInfo.KindGitHubFetch && dFetch == "2026-11-20T15:04:05Z" && dFetch != "2024-05-06T07:08:09Z" && kHit == AboutInfo.KindGitHubCache && dHit == "2020-01-02T03:04:05Z" && kEmb == AboutInfo.KindGitHubEmbedded && dEmb == AboutInfo.GitHubReleaseUtc);
+                    string cfile = System.IO.Path.Combine(tmp, "about-releases.json"); AboutInfo.CacheFile = cfile;
+                    AboutInfo.Remember("v0.14.2-beta", "2026-11-20T15:04:05Z");
+                    AboutInfo.Remember("v0.14.1-beta", "2026-08-01T00:00:00Z");
+                    AboutInfo.Remember("v0.14.2-beta", "nope");
+                    string disk = AboutInfo.ReadCache();
+                    chk("about: published_at is cached per version and a bad value does not wipe it (" + disk + ")", AboutInfo.CacheLookup(disk, "v0.14.2-beta") == "2026-11-20T15:04:05Z" && AboutInfo.CacheLookup(disk, "v0.14.1-beta") == "2026-08-01T00:00:00Z" && AboutInfo.CacheLookup(disk, "v9.9.9") == null && File.Exists(cfile));
+                    string offKind; string off = AboutInfo.ResolvePublishedUtc(false, "v0.14.2-beta", disk, null, null, out offKind);
+                    string offMiss; string miss = AboutInfo.ResolvePublishedUtc(false, "v0.9.0-beta", disk, null, null, out offMiss);
+                    chk("about: offline open uses the cached date for that version and the embedded date when that version was never cached", offKind == AboutInfo.KindGitHubCache && off == "2026-11-20T15:04:05Z" && offMiss == AboutInfo.KindGitHubEmbedded && miss == AboutInfo.GitHubReleaseUtc);
+                    var sA = new Settings();
+                    var t1 = new DateTime(2026, 3, 4, 5, 6, 7, DateTimeKind.Utc);
+                    var t2 = t1.AddDays(9);
+                    var t3 = t1.AddDays(40);
+                    bool n1 = AboutInfo.NoteVersion(sA, "0.14.1-beta", t1);
+                    bool n2 = AboutInfo.NoteVersion(sA, "0.14.1-BETA", t2);
+                    string kept = sA.lastUpdatedUtc, verKept = sA.installedVersion;
+                    bool n3 = AboutInfo.NoteVersion(sA, "0.14.2-beta", t3);
+                    chk("about: last-updated is recorded on a new version and kept across later starts of the same version", n1 && !n2 && kept == "2026-03-04T05:06:07Z" && verKept == "0.14.1-beta" && n3 && sA.installedVersion == "0.14.2-beta" && sA.lastUpdatedUtc == "2026-04-13T05:06:07Z");
+                    string exe = System.IO.Path.Combine(tmp, "DeskPods.exe"); File.WriteAllText(exe, "x");
+                    var exeWhen = new DateTime(2026, 6, 7, 8, 9, 10);
+                    File.SetLastWriteTime(exe, exeWhen);
+                    var fb = AboutInfo.LastUpdatedLocal(new Settings(), exe);
+                    var stamped = AboutInfo.LastUpdatedLocal(new Settings { lastUpdatedUtc = "2026-01-02T03:04:05Z" }, exe);
+                    DateTime expectUtc; AboutInfo.TryParseUtc("2026-01-02T03:04:05Z", out expectUtc);
+                    chk("about: with no stored stamp, last-updated falls back to DeskPods.exe last-write time", Math.Abs((fb - exeWhen).TotalSeconds) < 2 && Math.Abs((stamped - expectUtc.ToLocalTime()).TotalSeconds) < 2 && fb != stamped);
+                    var pinned = new Settings { installedVersion = "old", lastUpdatedUtc = "1999-01-01T00:00:00Z" };
+                    AboutInfo.PinVersion = "0.14.2-beta"; AboutInfo.PinUtc = "2026-04-05T06:07:08Z"; AboutInfo.ApplyPin(pinned);
+                    AboutInfo.PinVersion = null; var unpinned = new Settings { installedVersion = "keep", lastUpdatedUtc = "2026-01-01T00:00:00Z" }; AboutInfo.ApplyPin(unpinned);
+                    var reset = Fx.ResetVisual(new Settings { installedVersion = "0.14.2-beta", lastUpdatedUtc = "2026-04-05T06:07:08Z", hoverOn = false });
+                    var merged = SettingsBackup.Merge(new Settings { installedVersion = "9.9.9", lastUpdatedUtc = "1999-01-01T00:00:00Z", accent = "#FF0000" }, new Settings { installedVersion = "0.14.2-beta", lastUpdatedUtc = "2026-02-02T00:00:00Z", hostMode = true });
+                    var round = Store.ParseSettings(new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new Settings { installedVersion = "0.14.1-beta", lastUpdatedUtc = "2026-05-05T06:07:08Z" }));
+                    var old = Store.ParseSettings("{\"hostMode\":true}");
+                    chk("about: the stamp survives reset and is this PC's on import; old settings.json gets empty fields", pinned.installedVersion == "0.14.2-beta" && pinned.lastUpdatedUtc == "2026-04-05T06:07:08Z" && unpinned.installedVersion == "keep" && reset.installedVersion == "0.14.2-beta" && reset.lastUpdatedUtc == "2026-04-05T06:07:08Z" && reset.hoverOn && merged.installedVersion == "0.14.2-beta" && merged.lastUpdatedUtc == "2026-02-02T00:00:00Z" && merged.hostMode && round.installedVersion == "0.14.1-beta" && round.lastUpdatedUtc == "2026-05-05T06:07:08Z" && old.installedVersion == "" && old.lastUpdatedUtc == "");
+                    int calls = Updater.NetCalls; AboutInfo.AllowLiveFetch = true; Pkg.ForceForTest = true;
+                    string live = AboutInfo.TryFetchPublished("v0.14.2-beta");
+                    AboutInfo.AllowLiveFetch = false; Pkg.ForceForTest = false;
+                    string quiet = AboutInfo.TryFetchPublished("v0.14.2-beta");
+                    chk("about: a Store build never calls GitHub, and a GitHub build does not call it while fetch is off", live == null && quiet == null && Updater.NetCalls == calls);
+                    bool urls = AboutInfo.CanOpen(AboutInfo.GitHubUrl) && AboutInfo.CanOpen(AboutInfo.ReleasesUrl) && AboutInfo.CanOpen(AboutInfo.IssuesUrl) && AboutInfo.CanOpen(AboutInfo.PrivacyUrl) && AboutInfo.CanOpen(AboutInfo.XUrl) && AboutInfo.CanOpen(AboutInfo.KofiUrl) && AboutInfo.CanOpen(AboutInfo.GitHubUrl + "/") && AboutInfo.CanOpen(AboutInfo.PrivacyUrl + "/");
+                    bool badUrls = !AboutInfo.CanOpen("http://github.com/MatanBoo/DeskPods") && !AboutInfo.CanOpen("https://github.com/Other/DeskPods") && !AboutInfo.CanOpen("https://ko-fi.com/someone") && !AboutInfo.CanOpen("https://x.com/MatanBoo1/status/1") && !AboutInfo.CanOpen("https://github.com/MatanBoo/DeskPods/issues/1") && !AboutInfo.CanOpen("https://github.com/MatanBoo/DeskPods/blob/main/README.md") && !AboutInfo.CanOpen(AboutInfo.PrivacyUrl + "?x=1") && !AboutInfo.CanOpen("https://evil.com") && !AboutInfo.CanOpen(null) && !AboutInfo.CanOpen("");
+                    chk("about: credit links are only the DeskPods repo, releases, issues, privacy policy, X and Ko-fi", urls && badUrls);
+                    string info = AboutInfo.SystemInfo("v0.14.2-beta", "GitHub", "Windows 11 Pro 24H2 (build 26100.1)", 2, "he");
+                    string expectInfo = "DeskPods v0.14.2-beta\r\nSource: GitHub\r\nWindows: Windows 11 Pro 24H2 (build 26100.1)\r\nMonitors: 2\r\nLanguage: he";
+                    string who = Environment.UserName ?? "", pc = Environment.MachineName ?? "";
+                    string poisoned = AboutInfo.SystemInfo("v0.14.2-beta " + who, "GitHub " + pc, "Windows 11 C:\\Users\\" + who + "\\AppData 10.1.2.3 " + pc, 2, "zh");
+                    bool clean = !AboutInfo.ContainsIdentity(poisoned, who) && !AboutInfo.ContainsIdentity(poisoned, pc) && poisoned.IndexOf('\\') < 0 && poisoned.IndexOf('/') < 0 && poisoned.IndexOf("10.1.2.3") < 0 && poisoned.IndexOf("Monitors: 2") >= 0 && poisoned.IndexOf("Language: zh") >= 0;
+                    string liveInfo = AboutInfo.DiagnosticText();
+                    bool liveClean = liveInfo.IndexOf("DeskPods ") == 0 && (liveInfo.IndexOf("\r\nSource: GitHub") >= 0 || liveInfo.IndexOf("\r\nSource: Microsoft Store") >= 0) && liveInfo.IndexOf("\r\nWindows: ") >= 0 && liveInfo.IndexOf("\r\nMonitors: ") >= 0 && liveInfo.IndexOf("\r\nLanguage: ") >= 0 && liveInfo.IndexOf('\\') < 0 && liveInfo.IndexOf('/') < 0 && !AboutInfo.ContainsIdentity(liveInfo, who) && !AboutInfo.ContainsIdentity(liveInfo, pc);
+                    chk("about: system info is version, source, Windows, monitors and language, and drops a planted user name, PC name, path and IP", info == expectInfo && clean && liveClean && AboutInfo.FormatWindows("Windows 10 Pro", "24H2", "26100", "1742") == "Windows 11 Pro 24H2 (build 26100.1742)" && AboutInfo.FormatWindows("Windows 10 Home", "22H2", "19045", "3803") == "Windows 10 Home 22H2 (build 19045.3803)");
+                    int missingLang = 0; bool phrase = true;
+                    foreach (var k in AboutInfo.LangKeys) foreach (var c in L.Codes)
+                    {
+                        string v = L.In(c, k);
+                        if (string.IsNullOrEmpty(v) || (c != "he" && v == k)) missingLang++;
+                        if ((v ?? "").IndexOf("iPhone", StringComparison.OrdinalIgnoreCase) >= 0) phrase = false;
+                    }
+                    chk("about: " + AboutInfo.LangKeys.Length + " strings are non-empty in all 9 languages (missing " + missingLang + ")", missingLang == 0 && phrase && AboutInfo.LangKeys.Length == 19 && L.Codes.Length == 9);
+                    string pretty = AboutInfo.FormatUtcIso("2026-12-17T15:04:05Z");
+                    chk("about: dates format in the local culture (" + pretty + ")", pretty.IndexOf("2026") >= 0 && pretty.Length > 6);
+                }
+                finally { Pkg.ForceForTest = pkgWas; AboutInfo.CacheFile = cacheWas; AboutInfo.AllowLiveFetch = false; AboutInfo.PinVersion = pinV; AboutInfo.PinUtc = pinU; AboutInfo.StoreMetaOverride = null; }
+            }
+            catch (Exception ex) { log.Add("FAIL about metadata " + (ex.InnerException ?? ex)); }
             var m = Metrics.Compute(Store.LoadSettings()); log.Add("INFO metrics icon=" + m.Icon + " cell=" + m.CellW + "x" + m.CellH + " font=" + m.Face + " " + m.FontSize);
             log.Add("INFO takeover state file present: " + Take.Applied + ", HideIcons=" + Take.HideIcons());
         }
@@ -683,6 +770,49 @@ static class SelfTest
                 mnw4.Close();
             }
             catch (Exception ex) { log.Add("FAIL settings navigation " + (ex.InnerException ?? ex)); }
+            string aboutLang = L.Setting; bool? aboutPkg = Pkg.ForceForTest;
+            try
+            {   // ---- About page in Settings: nav, facts, links, Ko-fi only on GitHub builds (offscreen, no network)
+                Func<DependencyObject, string, bool> hasA = null;
+                hasA = (d, txt) => { if (d == null) return false; var tb = d as TextBlock; if (tb != null && tb.Text == txt) return true; var cc = d as ContentControl; if (cc != null && cc.Content is string && (string)cc.Content == txt) return true; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) if (hasA(VisualTreeHelper.GetChild(d, i), txt)) return true; return false; };
+                Func<DependencyObject, string, bool> tagA = null;
+                tagA = (d, tag) => { if (d == null) return false; var fe = d as FrameworkElement; if (fe != null && (fe.Tag as string) == tag) return true; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) if (tagA(VisualTreeHelper.GetChild(d, i), tag)) return true; return false; };
+                Func<DependencyObject, string, string> textA = null;
+                textA = (d, tag) => { if (d == null) return null; var tb = d as TextBlock; if (tb != null && (tb.Tag as string) == tag) return tb.Text ?? ""; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) { var r = textA(VisualTreeHelper.GetChild(d, i), tag); if (r != null) return r; } return null; };
+                var bfnA = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
+                L.Apply("he"); Pkg.ForceForTest = false; AboutInfo.AllowLiveFetch = false;
+                var aw = new ManagerWindow(true); aw.ShowActivated = false; aw.Left = -20000; aw.Top = 0; aw.Show();
+                typeof(ManagerWindow).GetField("settingsPage", bfnA).SetValue(aw, 3);
+                typeof(ManagerWindow).GetMethod("BuildSettings", bfnA, null, Type.EmptyTypes, null).Invoke(aw, null);
+                aw.UpdateLayout();
+                var rootA = aw.Content as DependencyObject;
+                string verA = AboutInfo.VersionLabel();
+                bool gh = aw.FlowDirection == FlowDirection.RightToLeft && hasA(rootA, L.T(AboutInfo.KeyAbout)) && hasA(rootA, L.T(AboutInfo.KeyUpdated)) && hasA(rootA, L.T(AboutInfo.KeyPublished)) && hasA(rootA, L.T(AboutInfo.KeyLicense)) && hasA(rootA, L.T(AboutInfo.KeyNotes)) && hasA(rootA, L.T(AboutInfo.KeyKofi)) && hasA(rootA, L.T(AboutInfo.KeyNote)) && hasA(rootA, L.T(AboutInfo.KeyIssues));
+                gh &= hasA(rootA, L.T(AboutInfo.KeyPrivacy)) && hasA(rootA, L.T(AboutInfo.KeyPrivacyLink)) && hasA(rootA, L.T(AboutInfo.KeyReport)) && hasA(rootA, L.T(AboutInfo.KeyCopy)) && hasA(rootA, L.T(AboutInfo.KeyCopyHint));
+                gh &= textA(rootA, "about-version") == verA && textA(rootA, "about-installed") == verA && textA(rootA, "about-source") == "GitHub" && tagA(rootA, "about-icon") && tagA(rootA, "about-name") && tagA(rootA, AboutInfo.GitHubUrl) && tagA(rootA, AboutInfo.ReleasesUrl) && tagA(rootA, AboutInfo.XUrl) && tagA(rootA, AboutInfo.IssuesUrl) && tagA(rootA, AboutInfo.PrivacyUrl) && tagA(rootA, AboutInfo.KofiUrl) && tagA(rootA, "about-report") && tagA(rootA, "about-copy");
+                gh &= !string.IsNullOrEmpty(textA(rootA, "about-published")) && !string.IsNullOrEmpty(textA(rootA, "about-updated")) && !hasA(rootA, L.T("השתלטות על שולחן העבודה"));
+                Func<DependencyObject, string, Button> btnA = null;
+                btnA = (d, tag) => { if (d == null) return null; var b = d as Button; if (b != null && (b.Tag as string) == tag) return b; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) { var r = btnA(VisualTreeHelper.GetChild(d, i), tag); if (r != null) return r; } return null; };
+                var copyBtn = btnA(rootA, "about-copy");
+                if (copyBtn != null) copyBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                string fb = textA(rootA, "about-copied");
+                bool fbOk = fb == L.T(AboutInfo.KeyCopied) || fb == L.T(AboutInfo.KeyCopyFail);
+                string clip = ""; bool clipRead = false; try { clip = System.Windows.Clipboard.GetText() ?? ""; clipRead = true; } catch { }
+                bool clipOk = fb != L.T(AboutInfo.KeyCopied) || (clipRead && clip == AboutInfo.DiagnosticText() && clip.IndexOf('\\') < 0 && clip.IndexOf('/') < 0 && !AboutInfo.ContainsIdentity(clip, Environment.UserName) && !AboutInfo.ContainsIdentity(clip, Environment.MachineName));
+                gh &= copyBtn != null && fbOk && clipOk;
+                chk("about page (GitHub, Hebrew, RTL): icon, version " + verA + ", dates, source, privacy, report / copy buttons, repo / releases / X / issues, and the Ko-fi line", gh);
+                Pkg.ForceForTest = true;
+                typeof(ManagerWindow).GetMethod("BuildSettings", bfnA, null, Type.EmptyTypes, null).Invoke(aw, null);
+                aw.UpdateLayout(); rootA = aw.Content as DependencyObject;
+                bool storeUi = textA(rootA, "about-source") == "Microsoft Store" && !hasA(rootA, L.T(AboutInfo.KeyKofi)) && !tagA(rootA, AboutInfo.KofiUrl) && !tagA(rootA, "about-kofi");
+                storeUi &= tagA(rootA, AboutInfo.GitHubUrl) && tagA(rootA, AboutInfo.ReleasesUrl) && tagA(rootA, AboutInfo.IssuesUrl) && tagA(rootA, AboutInfo.PrivacyUrl) && tagA(rootA, "about-report") && tagA(rootA, "about-copy") && hasA(rootA, L.T(AboutInfo.KeyNote)) && hasA(rootA, L.T(AboutInfo.KeyReport)) && textA(rootA, "about-version") == verA;
+                chk("about page (Microsoft Store): Ko-fi is hidden, source is Microsoft Store, privacy / report / copy / repo / releases / issues stay", storeUi);
+                Pkg.ForceForTest = false; L.Apply("en"); aw.ApplyLang(); aw.UpdateLayout(); rootA = aw.Content as DependencyObject;
+                chk("about page: live switch to English (LTR) rebuilds the page, including privacy, report, copy and the Ko-fi line", aw.FlowDirection == FlowDirection.LeftToRight && hasA(rootA, "About") && hasA(rootA, L.In("en", AboutInfo.KeyKofi)) && hasA(rootA, L.In("en", AboutInfo.KeyNotes)) && hasA(rootA, "Privacy Policy") && hasA(rootA, "Report a bug / Suggest an idea") && hasA(rootA, "Copy system info") && textA(rootA, "about-source") == "GitHub" && tagA(rootA, AboutInfo.KofiUrl) && tagA(rootA, AboutInfo.PrivacyUrl));
+                try { aw.Close(); } catch { }
+            }
+            catch (Exception ex) { log.Add("FAIL about page " + (ex.InnerException ?? ex)); }
+            finally { try { Pkg.ForceForTest = aboutPkg; L.Apply(aboutLang); AboutInfo.AllowLiveFetch = false; } catch { } }
             try
             {   // ---- rubber-band multi-select (pure logic + an off-screen overlay; no live input, no real user files)
                 var ra = DeskSel.Norm(new Point(300, 200), new Point(100, 50));

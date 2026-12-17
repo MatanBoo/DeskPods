@@ -70,7 +70,9 @@ static class UpdateNotice
         string pending = s == null ? "" : (s.pendingUpdateNotice ?? "");
         if (show) pending = Updater.Current;
         Store.PendingNotice = pending;
-        if (existed && s != null && (s.lastSeenVersion != Updater.Current || (s.pendingUpdateNotice ?? "") != pending)) { try { Store.SaveSettings(Store.LoadSettings()); } catch { } }
+        bool stamped = false;
+        try { if (s != null) stamped = AboutInfo.NoteVersion(s, Updater.Current, DateTime.UtcNow); } catch { }
+        if (existed && s != null && (s.lastSeenVersion != Updater.Current || (s.pendingUpdateNotice ?? "") != pending || stamped)) { try { Store.SaveSettings(Store.LoadSettings()); } catch { } }
         return show;
     }
     public static void OpenUrl(string url)
