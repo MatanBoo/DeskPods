@@ -89,7 +89,11 @@ class WelcomeWindow : Window
         L.Apply(St.language);
         Build();
     }
-    public void SetAutoUpdate(bool on) { St.autoUpdate = on; Build(); }
+    public void SetAutoUpdate(bool on)
+    {
+        if (Pkg.IsPackaged) on = false;   // Microsoft Store builds have no GitHub auto-update switch
+        St.autoUpdate = on; Build();
+    }
     public void SetGamesFolder(bool on) { St.gamesFolder = on; Build(); }
     // accent swatch: the window repaints with it right away and it is saved to settings.json
     public void SelectAccent(string hex)
@@ -103,6 +107,7 @@ class WelcomeWindow : Window
     }
     public void Finish()
     {
+        if (Pkg.IsPackaged) St.autoUpdate = false;   // the Store updates this build; don't keep a GitHub auto-update switch on
         St.language = L.Norm(St.language); St.firstRunDone = true; St.lastSeenVersion = Updater.Current; Done = true;
         bool gamesWas = false;
         if (Reopened)
@@ -174,17 +179,20 @@ class WelcomeWindow : Window
         }
         sp.Children.Add(sw);
 
-        // automatic updates (off by default)
-        var box = new Border { Background = new SolidColorBrush(W(0x12)), CornerRadius = new CornerRadius(16), Padding = new Thickness(18, 14, 18, 14), Margin = new Thickness(0, 0, 0, 10) };
-        var g = new Grid();
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var tx = new StackPanel();
-        tx.Children.Add(UI.Lbl(L.T("עדכונים אוטומטיים"), 15.5, true, 1));
-        var pn = UI.Lbl(L.T("בדיקה אוטומטית של GitHub Releases לעדכונים (אפס טלמטריה; כשכבוי, DeskPods נשאר אופליין לגמרי)."), 12.5, false, 0.6); pn.Margin = new Thickness(0, 3, 16, 0); tx.Children.Add(pn);
-        g.Children.Add(tx);
-        var tog = Toggle(St.autoUpdate, v => { St.autoUpdate = v; }); tog.Tag = "autoUpdate"; Grid.SetColumn(tog, 1); g.Children.Add(tog);
-        box.Child = g; sp.Children.Add(box);
+        // automatic updates (off by default). Hidden in the Microsoft Store build: the Store updates the app.
+        if (!Pkg.IsPackaged)
+        {
+            var box = new Border { Background = new SolidColorBrush(W(0x12)), CornerRadius = new CornerRadius(16), Padding = new Thickness(18, 14, 18, 14), Margin = new Thickness(0, 0, 0, 10) };
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var tx = new StackPanel();
+            tx.Children.Add(UI.Lbl(L.T("עדכונים אוטומטיים"), 15.5, true, 1));
+            var pn = UI.Lbl(L.T("בדיקה אוטומטית של GitHub Releases לעדכונים (אפס טלמטריה; כשכבוי, DeskPods נשאר אופליין לגמרי)."), 12.5, false, 0.6); pn.Margin = new Thickness(0, 3, 16, 0); tx.Children.Add(pn);
+            g.Children.Add(tx);
+            var tog = Toggle(St.autoUpdate, v => { St.autoUpdate = v; }); tog.Tag = "autoUpdate"; Grid.SetColumn(tog, 1); g.Children.Add(tog);
+            box.Child = g; sp.Children.Add(box);
+        }
         // Games folder (opt-in): asked once here, can be changed anytime in Settings
         var gbox = new Border { Background = new SolidColorBrush(W(0x12)), CornerRadius = new CornerRadius(16), Padding = new Thickness(18, 14, 18, 14), Margin = new Thickness(0, 0, 0, 10) };
         var gg = new Grid();

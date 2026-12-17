@@ -3214,11 +3214,13 @@ partial class ManagerWindow : Window
     Button lockBtn;
     public void OpenSettingsForAudit() { OpenSettings(); }
     // ---- updates: version, opt-in automatic updates, manual check + install (all network work on a background thread)
+    // Microsoft Store (MSIX) builds hide the GitHub controls and only show the version plus a Store note.
     TextBlock updStatus; Button updCheck, updInstall; bool updBusy;
     FrameworkElement UpdatesCard()
     {
+        if (Pkg.IsPackaged) return StoreUpdatesCard();
         var auto = SRow(L.T("עדכונים אוטומטיים (GitHub Releases)"), L.T("בודק פעם ב-12 שעות אם יצאה גרסה חדשה ומציע להתקין אותה. בלי טלמטריה; כשכבוי, DeskPods לא מתחבר לאינטרנט בכלל."),
-            Toggle(st.autoUpdate, v => { st.autoUpdate = v; SaveSt(); if (v) { try { Updater.StartAuto(Dispatcher); } catch { } } }), false);
+            Toggle(st.autoUpdate, v => { st.autoUpdate = v; SaveSt(); if (v && !Pkg.IsPackaged) { try { Updater.StartAuto(Dispatcher); } catch { } } }), false);
         updCheck = UI.Btn(rd, L.T("בדוק עדכונים"), Color.FromArgb(0x2E, 255, 255, 255), Colors.White); updCheck.Padding = new Thickness(18, 8, 18, 8); updCheck.Tag = "update:check";
         updInstall = UI.Btn(rd, L.T("התקן עדכון"), Accent, Colors.White); updInstall.Padding = new Thickness(18, 8, 18, 8); updInstall.Margin = new Thickness(8, 0, 0, 0); updInstall.Tag = "update:install";
         updCheck.Click += (s, e) => CheckUpdates();
@@ -3237,6 +3239,16 @@ partial class ManagerWindow : Window
         PaintUpdate();
         return Card(auto, check, pick, updStatus);
     }
+    // Microsoft Store build: version stays, GitHub auto-update / check / version picker stay hidden.
+    FrameworkElement StoreUpdatesCard()
+    {
+        var block = new StackPanel { Margin = new Thickness(0, 14, 0, 14), Tag = "update:store" };
+        block.Children.Add(UI.Lbl(string.Format(L.T("גרסה נוכחית: {0}"), "v" + Updater.Current), 15.5, true, 1));
+        var note = UI.Lbl(L.T("העדכונים מנוהלים אוטומטית על ידי Microsoft Store."), 12.5, false, 0.72);
+        note.TextWrapping = TextWrapping.Wrap; note.Margin = new Thickness(0, 6, 0, 0); note.Tag = "update:store-note";
+        block.Children.Add(note);
+        return Card(block);
+    }
     void PaintUpdate()
     {
         if (updStatus != null) { updStatus.Text = Updater.Status ?? ""; updStatus.Visibility = string.IsNullOrEmpty(updStatus.Text) ? Visibility.Collapsed : Visibility.Visible; }
@@ -3246,12 +3258,12 @@ partial class ManagerWindow : Window
     void SetUpd(string status) { Updater.Status = status; PaintUpdate(); }
     public void UpdateFound(UpdateInfo u)
     {
-        if (u == null) return;
+        if (Pkg.IsPackaged || u == null) return;
         Updater.Found = u; SetUpd(string.Format(L.T("יש עדכון: {0}"), "v" + u.Version));
     }
     void CheckUpdates()
     {
-        if (updBusy) return;
+        if (Pkg.IsPackaged || updBusy) return;
         updBusy = true; SetUpd(L.T("בודק עדכונים…"));
         ThreadPool.QueueUserWorkItem(_ =>
         {
@@ -3269,7 +3281,7 @@ partial class ManagerWindow : Window
     }
     public void PromptInstall(UpdateInfo u)
     {
-        if (u == null || updBusy) return;
+        if (Pkg.IsPackaged || u == null || updBusy) return;
         int r = Dlg.Show(this, L.T("יש עדכון ל-DeskPods"), string.Format(L.T("להתקין את {0} ולהפעיל מחדש את DeskPods?\nהקובץ הנוכחי יגובה כ-DeskPods.exe.bak, והתיקיות והקבצים שלך לא ישתנו."), "v" + u.Version),
             new[] { L.T("התקן והפעל מחדש"), L.T("אחר כך") }, 0, -1);
         if (r != 0) return;
@@ -4706,8 +4718,8 @@ static class Program
             LockedVault.AutoLock += lid => { try { var hp = HostApp.Current; if (hp != null && hp.HasPopup(lid)) { var pw = hp.EnsurePopup(lid); if (pw != null && pw.IsOpen) pw.Quit(); } } catch { } };
             app.Exit += (s0, e0) => LockedVault.Shutdown();
             try { WidgetHost.Start(app.Dispatcher); app.Exit += (s0, e0) => WidgetHost.Stop(); } catch (Exception ex) { Crash.Log("widgets", ex); }   // desktop widgets (fresh install: clock and calendar on; an existing setup is kept)
-            Updater.OnAutoFound = u => { if (!GameMode.Active) Ipc.UpdateBalloon(u); };   // never a popup while a game runs
-            Updater.StartAuto(app.Dispatcher);   // does nothing (no network) unless Settings.autoUpdate is on
+            Updater.OnAutoFound = u => { if (!Pkg.IsPackaged && !GameMode.Active) Ipc.UpdateBalloon(u); };   // never a popup while a game runs; Store builds never offer a GitHub install
+            if (!Pkg.IsPackaged) Updater.StartAuto(app.Dispatcher);   // does nothing (no network) unless Settings.autoUpdate is on; Store builds never check GitHub
             // v0.9.5: no floating corner popup any more; Decide stored the notice and the DeskPods window shows it as an in-app banner
             app.Run();
             HardExit.Exit(0); return 0;   // v0.12.3: hooks off first, then end without a second runtime shutdown (that was the 0xc0020001 exit crash)
@@ -4780,8 +4792,8 @@ static class Program
             var mw = new ManagerWindow(a.Length >= 1 && a[0] == "--settings");
             Ipc.ListenManager(mw);
             app.MainWindow = mw; app.ShutdownMode = ShutdownMode.OnMainWindowClose;
-            Updater.OnAutoFound = u => mw.UpdateFound(u);
-            if (!Store.HostRunning()) Updater.StartAuto(app.Dispatcher);   // the host runs its own check
+            Updater.OnAutoFound = u => { if (!Pkg.IsPackaged) mw.UpdateFound(u); };
+            if (!Pkg.IsPackaged && !Store.HostRunning()) Updater.StartAuto(app.Dispatcher);   // the host runs its own check; Store builds never check GitHub
             if (showUpd) { }   // v0.9.5: shown as an in-app banner inside this window
             app.Run(mw);
             Environment.Exit(0); return 0;
