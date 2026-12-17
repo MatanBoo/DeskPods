@@ -162,7 +162,7 @@ static class SearchSelfTest
             w.Show(); w.UpdateLayout(); Pump(60);
             int tabs = w.SettingsTabCountForTest;
             chk("settings search discovers every nav tab", tabs >= 4);
-            var snapshot = new List<AppSearchHit>(w.SettingsIndexForTest());
+            var snapshot = new List<AppSearchHit>(w.SettingsIndexForTest);
             chk("settings index is built from the real pages", snapshot.Count > 0 && snapshot.All(h => h.Scope == AppSearch.ScopeSettings));
             var perTab = new List<List<string>>();
             for (int i = 0; i < tabs; i++)
