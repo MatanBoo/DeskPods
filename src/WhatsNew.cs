@@ -38,7 +38,7 @@ static class UpdateNotice
     // v0.9.5-beta highlights (Welcome button in Settings, live refresh) + the faster startup from v0.9.4 + the always-true "featherweight" line
     // v0.9.5: type-to-search, smart sort, folder color + symbol, settings backup, smooth mixed-refresh-rate animations
     // v0.10.0: Games folder, Game Mode, All folders view, smoothness, safe folder delete, Recycle Bin
-    public static readonly string[] Highlights = Release0141.LangKeys;   // v0.14.1
+    public static readonly string[] Highlights = Release0142.LangKeys;   // v0.14.2
 
     // pure decision (self-tested):
     //  * same lastSeenVersion as this build            -> no notice
@@ -336,5 +336,18 @@ static class Release0141
         "אפשר להוסיף או למחוק כל ווידג'ט בכל רגע, ומחיקה שואלת קודם.",
         "הסימונים \"מאומת\" ו\"מומלץ\" מופיעים רק על ווידג'טים שנבדקו באמת, כולל בדיקת אבטחה.",
         "חברים מחוברים ב-Steam עובדים עכשיו בלי מפתח API ובלי התחברות.",
+    };
+}
+
+// ---------------------------------------------------------------- v0.14.2-beta: built-in "What's new" lines (all 9 languages, self-tested)
+static class Release0142
+{
+    // the version these lines describe: the self-test fails if the app version moves on without new lines
+    public const string Version = "0.14.2-beta";
+    public static readonly string[] LangKeys = {
+        "שימוש נמוך בהרבה בזיכרון בזמן מנוחה: כ-41 MB במקום כ-91 MB, אחרי שתוקן שעון שחרור הזיכרון במנוחה.",
+        "תוקנו 9 באגים של יציבות ודליפות משאבים מאחורי הקלעים, כולל תפריטי מערכת ויעדי גרירה, ניקוי מעקב כרטיס המסך, שמירת גיבוי של הווידג'טים, ניקוי מעקב הקבצים, ועוד.",
+        "עבודה קלה ומהירה יותר ברקע: גופנים והשפה נשמרים בזיכרון, פחות ציור מיותר של ווידג'טים, וקוד שלא בשימוש הוסר.",
+        "אותו מראה ואותה התנהגות. הכל עובד בדיוק כמו קודם, רק נקי וקל יותר.",
     };
 }
