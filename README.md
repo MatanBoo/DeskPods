@@ -112,6 +112,17 @@ The installer is a single file with `DeskPods.exe` inside (checked against its S
 
 DeskPods keeps its settings next to `DeskPods.exe`. If that folder is read-only (for example `C:\Program Files\DeskPods`), it automatically uses `%LOCALAPPDATA%\DeskPods` instead.
 
+### Option 3 – Scoop (community bucket)
+
+If you use [Scoop](https://scoop.sh/), DeskPods is also available through the community-maintained [`kiro5678/kirobucket`](https://github.com/kiro5678/kirobucket) bucket (downloads the official portable ZIP from this repo's Releases):
+
+```powershell
+scoop bucket add kirobucket https://github.com/kiro5678/kirobucket
+scoop install kirobucket/DeskPods
+```
+
+> **Note:** This bucket is maintained by a third party, not by the DeskPods author.
+
 ## Clean uninstall & emergency restore
 
 DeskPods only changes a few reversible Windows settings (it can hide the normal desktop icons while it draws its own, optionally switch to single-click opening, and optionally start with Windows). You can undo all of it, without deleting a single file or folder:
