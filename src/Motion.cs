@@ -337,7 +337,7 @@ static class Ipc
     static EventHandler balloonClick;
     public static void UpdateBalloon(UpdateInfo u)
     {
-        if (u == null) return;
+        if (u == null || Pkg.IsPackaged) return;   // Microsoft Store builds never offer a GitHub install from the tray
         try { if (man != null) man.UpdateFound(u); } catch { }
         try
         {

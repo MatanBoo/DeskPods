@@ -311,6 +311,48 @@ static class SelfTest
                     else if (k.Contains("{0}")) { try { string.Format(v, "v1"); } catch { updK = false; updBad.Add(c + ":fmt"); } }
                 }
                 chk("i18n: " + Updater.LangKeys.Length + " new welcome / updates strings translated in all 9 languages and format-safe ({0})" + (updBad.Count > 0 ? " " + string.Join(",", updBad.Distinct().Take(6).ToArray()) : ""), updK);
+                {   // Microsoft Store (MSIX): GitHub self-update is refused. Pkg.ForceForTest stands in for GetCurrentPackageFullName.
+                    bool storeLang = true; var storeLangBad = new List<string>();
+                    string storeNoteKey = "העדכונים מנוהלים אוטומטית על ידי Microsoft Store.";
+                    foreach (var storeCode in L.Codes)
+                    {
+                        string storeTxt = L.In(storeCode, storeNoteKey);
+                        if (string.IsNullOrEmpty(storeTxt) || (storeCode != "he" && storeTxt == storeNoteKey)) { storeLang = false; storeLangBad.Add(storeCode); }
+                    }
+                    chk("store updater: the Microsoft Store note is translated in all 9 languages" + (storeLangBad.Count > 0 ? " " + string.Join(",", storeLangBad.ToArray()) : ""), storeLang && Updater.LangKeys.Contains(storeNoteKey));
+                    bool? storeWas = Pkg.ForceForTest;
+                    Pkg.ForceForTest = true;
+                    try
+                    {
+                        var storeNow = new DateTime(2026, 12, 17, 12, 0, 0, DateTimeKind.Utc);
+                        bool storeOff = !Updater.ShouldAutoCheck(new Settings { autoUpdate = true, lastUpdateCheckUtc = "" }, storeNow);
+                        int storeNet = Updater.NetCalls;
+                        string storeStatus0 = Updater.Status ?? "";
+                        string storeUtc0 = ""; try { storeUtc0 = Store.LoadSettings().lastUpdateCheckUtc ?? ""; } catch { }
+                        UpdateInfo storeHit = Updater.Check();
+                        string storeUtc1 = ""; try { storeUtc1 = Store.LoadSettings().lastUpdateCheckUtc ?? ""; } catch { }
+                        string storeJson = Updater.ReleasesJson();
+                        string storeZip = System.IO.Path.Combine(Updater.UpdDir, "DeskPods-update.zip");
+                        bool storeZip0 = File.Exists(storeZip);
+                        string storeDl = Updater.Download(new UpdateInfo { Version = "9.9.9", ZipUrl = "https://github.com/MatanBoo/DeskPods/releases/download/v9.9.9/DeskPods-v9.9.9.zip" });
+                        bool storeZip1 = File.Exists(storeZip);
+                        string storeApplyErr; bool storeApplied = Updater.Apply(new UpdateInfo { Version = "9.9.9", HtmlUrl = Updater.ReleasesPage }, storeDl, out storeApplyErr);
+                        Updater.OpenPage(new UpdateInfo { HtmlUrl = Updater.ReleasesPage });
+                        Updater.StartAuto(null);
+                        Ipc.UpdateBalloon(new UpdateInfo { Version = "9.9.9" });
+                        VersionList.TestJson = () => { throw new Exception("store fetch must not read GitHub"); };
+                        List<VerEntry> storeList = null; bool storeFetchThrew = false;
+                        try { storeList = VersionList.Fetch(); } catch { storeFetchThrew = true; }
+                        chk("store updater: a Microsoft Store build never checks, downloads or swaps DeskPods.exe from GitHub (no network, no settings write, no tray install)",
+                            Pkg.IsPackaged && !Pkg.CommunityAllowed && storeOff && storeHit == null && storeUtc0 == storeUtc1 && storeJson == "[]"
+                            && storeDl == null && storeZip0 == storeZip1 && !storeApplied && storeApplyErr == null
+                            && !storeFetchThrew && storeList != null && storeList.Count == 0
+                            && Updater.NetCalls == storeNet && (Updater.Status ?? "") == storeStatus0);
+                    }
+                    finally { VersionList.TestJson = null; Pkg.ForceForTest = storeWas; }
+                    var storeNow2 = new DateTime(2026, 12, 17, 12, 0, 0, DateTimeKind.Utc);
+                    chk("store updater: GitHub / portable builds still auto-check when automatic updates are on", !Pkg.IsPackaged && Updater.ShouldAutoCheck(new Settings { autoUpdate = true, lastUpdateCheckUtc = "" }, storeNow2));
+                }
                 chk("updater: the self-test made 0 network calls", Updater.NetCalls == netBefore && netBefore == 0);
             }
             var m = Metrics.Compute(Store.LoadSettings()); log.Add("INFO metrics icon=" + m.Icon + " cell=" + m.CellW + "x" + m.CellH + " font=" + m.Face + " " + m.FontSize);
@@ -881,6 +923,68 @@ static class SelfTest
                 L.Apply(Store.LoadSettings().language);
             }
             catch (Exception ex) { log.Add("FAIL welcome click fix " + (ex.InnerException ?? ex)); }
+            string stStoreLang = L.Setting;
+            try
+            {   // Microsoft Store settings + welcome: hide GitHub update controls, keep the version, show the Store note in every language
+                Func<DependencyObject, string, bool> stStoreHas = null;
+                stStoreHas = (d, txt) => { if (d == null) return false; var tb = d as TextBlock; if (tb != null && tb.Text == txt) return true; var cc = d as ContentControl; if (cc != null && cc.Content is string && (string)cc.Content == txt) return true; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) if (stStoreHas(VisualTreeHelper.GetChild(d, i), txt)) return true; return false; };
+                Func<DependencyObject, string, bool> stStoreTag = null;
+                stStoreTag = (d, tag) => { if (d == null) return false; var fe = d as FrameworkElement; if (fe != null && (fe.Tag as string) == tag) return true; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) if (stStoreTag(VisualTreeHelper.GetChild(d, i), tag)) return true; return false; };
+                string stStoreNote = "העדכונים מנוהלים אוטומטית על ידי Microsoft Store.";
+                bool? stStoreWas = Pkg.ForceForTest;
+                Pkg.ForceForTest = true;
+                ManagerWindow stStoreMw = null; WelcomeWindow stStoreWw = null;
+                try
+                {
+                    stStoreMw = new ManagerWindow(true); stStoreMw.ShowActivated = false; stStoreMw.WindowStartupLocation = WindowStartupLocation.Manual; stStoreMw.Left = -20000; stStoreMw.Top = 0; stStoreMw.Show();
+                    foreach (var stStoreCode in L.Codes)
+                    {
+                        L.Apply(stStoreCode); stStoreMw.ApplyLang(); stStoreMw.UpdateLayout();
+                        var stStoreRoot = stStoreMw.Content as DependencyObject;
+                        string stStoreVer = string.Format(L.In(stStoreCode, "גרסה נוכחית: {0}"), "v" + Updater.Current);
+                        bool stStoreUi = stStoreHas(stStoreRoot, L.In(stStoreCode, "עדכונים")) && stStoreHas(stStoreRoot, stStoreVer) && stStoreHas(stStoreRoot, L.In(stStoreCode, stStoreNote)) && stStoreTag(stStoreRoot, "update:store")
+                            && !stStoreHas(stStoreRoot, L.In(stStoreCode, "עדכונים אוטומטיים (GitHub Releases)")) && !stStoreHas(stStoreRoot, L.In(stStoreCode, "בדוק עדכונים")) && !stStoreHas(stStoreRoot, L.In(stStoreCode, "בחירת גרסה"))
+                            && !stStoreTag(stStoreRoot, "update:check") && !stStoreTag(stStoreRoot, "update:install") && !stStoreTag(stStoreRoot, "version:pick");
+                        chk("store updater: Settings in '" + stStoreCode + "' shows the version and the Microsoft Store note, and hides automatic updates, Check for updates and Choose a version", stStoreUi);
+                    }
+                    int stStoreNet = Updater.NetCalls; string stStoreStatus0 = Updater.Status ?? ""; UpdateInfo stStoreFound0 = Updater.Found;
+                    stStoreMw.PromptInstall(new UpdateInfo { Version = "9.9.9", ZipUrl = "https://github.com/MatanBoo/DeskPods/releases/download/v9.9.9/DeskPods-v9.9.9.zip", HtmlUrl = Updater.ReleasesPage });
+                    stStoreMw.UpdateFound(new UpdateInfo { Version = "9.9.9" });
+                    stStoreMw.LoadVersions();
+                    stStoreMw.InstallVersion(new VerEntry { U = new UpdateInfo { Version = "0.9.0-beta", ZipUrl = "https://github.com/MatanBoo/DeskPods/releases/download/v0.9.0-beta/DeskPods-v0.9.0-beta.zip" } });
+                    var stStoreCheck = typeof(ManagerWindow).GetMethod("CheckUpdates", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                    if (stStoreCheck != null) stStoreCheck.Invoke(stStoreMw, null);
+                    chk("store updater: Settings actions (check, install, version list, tray-style prompt) do not call GitHub",
+                        stStoreCheck != null && Updater.NetCalls == stStoreNet && (Updater.Status ?? "") == stStoreStatus0 && Updater.Found == stStoreFound0);
+                    try { stStoreMw.Close(); } catch { } stStoreMw = null;   // so a language switch on the welcome screen does not rebuild Settings behind it
+                    stStoreWw = new WelcomeWindow(new Settings { firstRunDone = false, language = "en", autoUpdate = true }); stStoreWw.Saver = x => { }; stStoreWw.ShowActivated = false; stStoreWw.WindowStartupLocation = WindowStartupLocation.Manual; stStoreWw.Left = -20000; stStoreWw.Top = 0; stStoreWw.Show();
+                    bool stStoreWelcome = true;
+                    foreach (var stStoreCode in L.Codes)
+                    {
+                        stStoreWw.SelectLanguage(stStoreCode); stStoreWw.UpdateLayout();
+                        bool stStoreOne = !stStoreTag(stStoreWw, "autoUpdate") && !stStoreHas(stStoreWw, L.In(stStoreCode, "עדכונים אוטומטיים")) && stStoreTag(stStoreWw, "gamesFolder") && stStoreHas(stStoreWw, L.In(stStoreCode, "בואו נתחיל"));
+                        if (!stStoreOne) stStoreWelcome = false;
+                        chk("store updater: Welcome in '" + stStoreCode + "' hides the automatic-updates switch and still shows Get Started and the Games folder", stStoreOne);
+                    }
+                    stStoreWw.SetAutoUpdate(true);
+                    chk("store updater: Welcome cannot turn GitHub automatic updates on in a Store build", stStoreWelcome && !stStoreWw.St.autoUpdate && !stStoreTag(stStoreWw, "autoUpdate"));
+                }
+                finally
+                {
+                    Pkg.ForceForTest = stStoreWas; VersionList.TestJson = null;
+                    try { if (stStoreWw != null) stStoreWw.Close(); } catch { }
+                    try { if (stStoreMw != null) stStoreMw.Close(); } catch { }
+                }
+                L.Apply("en");
+                var stStoreBack = new ManagerWindow(true); stStoreBack.ShowActivated = false; stStoreBack.WindowStartupLocation = WindowStartupLocation.Manual; stStoreBack.Left = -20000; stStoreBack.Top = 0; stStoreBack.Show(); stStoreBack.ApplyLang(); stStoreBack.UpdateLayout();
+                var stStoreBackRoot = stStoreBack.Content as DependencyObject;
+                chk("store updater: GitHub / portable builds still show automatic updates, Check for updates and Choose a version",
+                    !Pkg.IsPackaged && stStoreHas(stStoreBackRoot, L.T("עדכונים אוטומטיים (GitHub Releases)")) && stStoreHas(stStoreBackRoot, L.T("בדוק עדכונים")) && stStoreHas(stStoreBackRoot, L.T("בחירת גרסה")) && stStoreTag(stStoreBackRoot, "update:check") && stStoreTag(stStoreBackRoot, "version:pick")
+                    && !stStoreHas(stStoreBackRoot, L.T(stStoreNote)));
+                try { stStoreBack.Close(); } catch { }
+                L.Apply(stStoreLang);
+            }
+            catch (Exception ex) { log.Add("FAIL store updater " + (ex.InnerException ?? ex)); try { Pkg.ForceForTest = null; } catch { } }
             Settings ibKeep = null; string ibPendWas = null;
             try
             {   // ---- v0.9.5: "update succeeded" is an in-app banner inside the DeskPods window, not a floating corner popup (offscreen; settings restored afterwards)
