@@ -91,6 +91,8 @@ public class Settings
     public string lastUpdateCheckUtc { get; set; } // ISO-8601 UTC of the last update check, "" = never
     public string lastSeenVersion { get; set; }    // v0.9.3: the DeskPods version that already showed its "update succeeded" banner, "" = none yet
     public string pendingUpdateNotice { get; set; } // v0.9.5: version whose "update succeeded" notice waits as an in-app banner in the DeskPods window, "" = none
+    public string installedVersion { get; set; }     // the DeskPods version this PC last started; "" until that start is recorded
+    public string lastUpdatedUtc { get; set; }       // ISO-8601 UTC of that start (install, or the first launch of a new version)
     public bool gamesFolder { get; set; }         // Games folder (opt-in): off = no scanning, no watchers, no monitor and no games data on disk
     public bool gamesNoDetails { get; set; }      // Games folder: a click launches the game right away (no details window)
     public bool gamesOnlineArt { get; set; }
@@ -105,7 +107,7 @@ public class Settings
     public List<string> folderCustom { get; set; } // custom order (folder ids)         // Game Mode is ON by default (false = on): DeskPods goes quiet while a game runs      // Games folder: download missing Steam art once (off = the Games folder never goes online)
     public Settings()
     {
-        autoUpdate = false; firstRunDone = false; lastUpdateCheckUtc = ""; lastSeenVersion = ""; pendingUpdateNotice = "";
+        autoUpdate = false; firstRunDone = false; lastUpdateCheckUtc = ""; lastSeenVersion = ""; pendingUpdateNotice = ""; installedVersion = ""; lastUpdatedUtc = "";
         hoverOn = true; hoverInFolders = true; hoverDesktop = true; hoverScale = 1.12; hoverSpeed = 100; glowIntensity = 100;
         folderAnim = true; folderAnimSpeed = 100; folderZoom = true; folderFade = true;
         dragGhost = true; dragTilt = true; snapPreview = true; dragSettle = true; dragSmooth = 15; autostart = true; language = "auto";
@@ -137,6 +139,7 @@ static class Fx
         var d = new Settings();
         d.hostMode = cur.hostMode; d.takeover = cur.takeover; d.origDoubleClick = cur.origDoubleClick; d.autostart = cur.autostart; d.language = string.IsNullOrEmpty(cur.language) ? "auto" : cur.language;
         d.autoUpdate = cur.autoUpdate; d.firstRunDone = cur.firstRunDone; d.lastUpdateCheckUtc = cur.lastUpdateCheckUtc ?? ""; d.lastSeenVersion = cur.lastSeenVersion ?? ""; d.pendingUpdateNotice = cur.pendingUpdateNotice ?? "";
+        d.installedVersion = cur.installedVersion ?? ""; d.lastUpdatedUtc = cur.lastUpdatedUtc ?? "";
         d.lockWarnSkip = cur.lockWarnSkip;
         d.usageSec = cur.usageSec; d.starDueSec = cur.starDueSec; d.starDone = cur.starDone;
         d.gamesFolder = cur.gamesFolder; d.gamesOnlineArt = cur.gamesOnlineArt; d.gamesNoDetails = cur.gamesNoDetails;
@@ -505,13 +508,15 @@ static class Store
         if (s.lastUpdateCheckUtc == null) s.lastUpdateCheckUtc = "";
         if (s.lastSeenVersion == null) s.lastSeenVersion = "";
         if (s.pendingUpdateNotice == null) s.pendingUpdateNotice = "";
+        if (s.installedVersion == null) s.installedVersion = "";
+        if (s.lastUpdatedUtc == null) s.lastUpdatedUtc = "";
         return s;
     }
     // set once at startup (UpdateNotice.Decide): every save keeps the current lastSeenVersion, even from a Settings object loaded earlier
     public static string SeenVersion;
     // v0.9.5: the in-app update notice is shared by the host and the settings window; a Settings object loaded before it was set / dismissed must not undo it
     public static string PendingNotice;
-    public static void SaveSettings(Settings s) { if (SeenVersion != null && s != null) s.lastSeenVersion = SeenVersion; if (PendingNotice != null && s != null) s.pendingUpdateNotice = PendingNotice; WriteAtomic(System.IO.Path.Combine(Dir, "settings.json"), js.Serialize(s)); }
+    public static void SaveSettings(Settings s) { if (SeenVersion != null && s != null) s.lastSeenVersion = SeenVersion; if (PendingNotice != null && s != null) s.pendingUpdateNotice = PendingNotice; AboutInfo.ApplyPin(s); WriteAtomic(System.IO.Path.Combine(Dir, "settings.json"), js.Serialize(s)); }
     // v0.13.5 a save never leaves a half-written file (a crash / power cut mid-write used to make a folder or the settings vanish):
     // the full text goes to a temp file first, then replaces the old one in one step; if that fails it falls back to the old direct write
     public static void WriteAtomic(string path, string text)
@@ -4372,8 +4377,8 @@ partial class ManagerWindow : Window
         BuildMain();
     }
 
-    int settingsPage;   // 0 = כללי ושולחן עבודה, 1 = אנימציות
-    readonly double[] settingsScroll = new double[3];   // 2 = משחקים
+    int settingsPage;   // 0 = כללי ושולחן עבודה, 1 = אנימציות, 2 = משחקים, 3 = אודות
+    readonly double[] settingsScroll = new double[4];
     Border paneBorder;   // content pane of the settings page (selftest)
     Border NavItem(int page, string glyph, string title, string desc) { return NavItem(page, glyph, title, desc, null); }
     Border NavItem(int page, string glyph, string title, string desc, FrameworkElement side)
@@ -4520,6 +4525,124 @@ partial class ManagerWindow : Window
     ScrollViewer paneScroll;
     public ScrollViewer folderScroll;   // v0.9.5: scrolls the whole folder settings pane
 
+    TextBlock AboutValue(string text, string tag)
+    {
+        var val = UI.Lbl(text, 14.5, false, 0.88);
+        val.Tag = tag; val.FlowDirection = FlowDirection.LeftToRight; val.TextWrapping = TextWrapping.NoWrap;
+        val.Margin = new Thickness(16, 0, 0, 0); val.VerticalAlignment = VerticalAlignment.Center;
+        return val;
+    }
+    FrameworkElement AboutFact(string label, FrameworkElement value)
+    {
+        var g = new Grid { Margin = new Thickness(0, 11, 0, 11) };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var lab = UI.Lbl(label, 14.5, true, 0.95); lab.VerticalAlignment = VerticalAlignment.Center;
+        g.Children.Add(lab);
+        Grid.SetColumn(value, 1); g.Children.Add(value);
+        return g;
+    }
+    TextBlock AboutLink(string text, string url, double size)
+    {
+        var tb = UI.Lbl(text, size, true, 1);
+        tb.Foreground = new SolidColorBrush(Accent); tb.TextDecorations = TextDecorations.Underline; tb.Cursor = Cursors.Hand; tb.Tag = url;
+        tb.Margin = new Thickness(0, 0, 16, 6);
+        string u = url;
+        tb.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; AboutInfo.Open(u); };
+        return tb;
+    }
+    FrameworkElement AboutFoot()
+    {
+        var box = new StackPanel { Margin = new Thickness(8, 10, 8, 2) };
+        var note = UI.Lbl(L.T(AboutInfo.KeyNote), 11, false, 0.4); note.TextAlignment = TextAlignment.Center; note.Tag = "about-note";
+        box.Children.Add(note);
+        var issues = AboutLink(L.T(AboutInfo.KeyIssues), AboutInfo.IssuesUrl, 11);
+        issues.FontWeight = FontWeights.Normal; issues.Foreground = new SolidColorBrush(Color.FromArgb(0x73, 255, 255, 255));
+        issues.HorizontalAlignment = HorizontalAlignment.Center; issues.Margin = new Thickness(0, 3, 0, 0);
+        box.Children.Add(issues);
+        return box;
+    }
+    void BuildAboutPage(StackPanel sp)
+    {
+        bool store = AboutInfo.IsStore;
+        string ver = AboutInfo.VersionLabel();
+        string tag = AboutInfo.TagOf(AboutInfo.VersionCore());
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 8, 6, 16) };
+        var img = new System.Windows.Controls.Image { Width = 72, Height = 72, Margin = new Thickness(0, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center, Tag = "about-icon" };
+        try { var src = AppIcon.Wpf(); if (src != null) img.Source = src; } catch { }
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+        head.Children.Add(img);
+        var ht = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var nm = UI.Lbl("DeskPods", 28, true, 1); nm.Tag = "about-name"; ht.Children.Add(nm);
+        var vl = UI.Lbl(ver, 14, true, 0.72); vl.Tag = "about-version"; vl.FlowDirection = FlowDirection.LeftToRight; vl.Margin = new Thickness(0, 2, 0, 0); ht.Children.Add(vl);
+        head.Children.Add(ht);
+        sp.Children.Add(head);
+
+        string cache = store ? "" : AboutInfo.ReadCache();
+        string meta = store ? AboutInfo.StoreMetaUtc() : null;
+        string kind;
+        string iso = AboutInfo.ResolvePublishedUtc(store, tag, cache, null, meta, out kind);
+        var pub = AboutValue(AboutInfo.FormatUtcIso(iso), "about-published");
+        sp.Children.Add(Card(
+            AboutFact(L.T(AboutInfo.KeyInstalled), AboutValue(ver, "about-installed")),
+            new Border { Height = 1, Background = new SolidColorBrush(W(0x12)) },
+            AboutFact(L.T(AboutInfo.KeyUpdated), AboutValue(AboutInfo.FormatLocal(AboutInfo.LastUpdatedLocal(st, Store.Exe)), "about-updated")),
+            new Border { Height = 1, Background = new SolidColorBrush(W(0x12)) },
+            AboutFact(L.T(AboutInfo.KeySource), AboutValue(AboutInfo.SourceName(store), "about-source")),
+            new Border { Height = 1, Background = new SolidColorBrush(W(0x12)) },
+            AboutFact(L.T(AboutInfo.KeyPublished), pub)));
+
+        var credit = new StackPanel { Margin = new Thickness(0, 14, 0, 12) };
+        var line = UI.Lbl(L.T(AboutInfo.KeyLicense), 13.5, false, 0.78); line.Tag = "about-license"; credit.Children.Add(line);
+        var links = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+        links.Children.Add(AboutLink("GitHub", AboutInfo.GitHubUrl, 14));
+        links.Children.Add(AboutLink(L.T(AboutInfo.KeyNotes), AboutInfo.ReleasesUrl, 14));
+        links.Children.Add(AboutLink("X", AboutInfo.XUrl, 14));
+        credit.Children.Add(links);
+        var priv = UI.Lbl(L.T(AboutInfo.KeyPrivacy), 13, false, 0.72); priv.Tag = "about-privacy"; priv.Margin = new Thickness(0, 12, 0, 0); credit.Children.Add(priv);
+        var plink = AboutLink(L.T(AboutInfo.KeyPrivacyLink), AboutInfo.PrivacyUrl, 13.5); plink.Margin = new Thickness(0, 4, 0, 0); credit.Children.Add(plink);
+        var actions = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 14, 0, 0) };
+        var report = UI.Btn(rd, L.T(AboutInfo.KeyReport), Accent, Colors.White);
+        report.Padding = new Thickness(18, 9, 18, 9); report.Margin = new Thickness(0, 0, 10, 8); report.Tag = "about-report"; report.FontSize = 14.5; report.FontWeight = FontWeights.SemiBold;
+        report.Click += delegate(object s, RoutedEventArgs e) { AboutInfo.Open(AboutInfo.IssuesUrl); };
+        var copy = UI.Btn(rd, L.T(AboutInfo.KeyCopy), Color.FromArgb(0x2E, 255, 255, 255), Colors.White);
+        copy.Padding = new Thickness(16, 9, 16, 9); copy.Margin = new Thickness(0, 0, 10, 8); copy.Tag = "about-copy"; copy.FontSize = 14;
+        var copied = UI.Lbl("", 13, true, 0.95); copied.Tag = "about-copied"; copied.VerticalAlignment = VerticalAlignment.Center; copied.Margin = new Thickness(0, 0, 0, 8);
+        copy.Click += delegate(object s, RoutedEventArgs e)
+        {
+            bool ok = AboutInfo.CopyText(AboutInfo.DiagnosticText());
+            copied.Text = L.T(ok ? AboutInfo.KeyCopied : AboutInfo.KeyCopyFail);
+            copied.Foreground = new SolidColorBrush(ok ? Color.FromRgb(0x6C, 0xE6, 0x8A) : Color.FromRgb(0xFF, 0x7A, 0x70));
+        };
+        actions.Children.Add(report); actions.Children.Add(copy); actions.Children.Add(copied);
+        credit.Children.Add(actions);
+        var hint = UI.Lbl(L.T(AboutInfo.KeyCopyHint), 12, false, 0.48); hint.Tag = "about-copy-hint"; hint.Margin = new Thickness(0, 2, 0, 0); credit.Children.Add(hint);
+        sp.Children.Add(Card(credit));
+
+        if (AboutInfo.ShowSupport())
+        {
+            var coffee = new Border { Tag = AboutInfo.KofiUrl, Cursor = Cursors.Hand, CornerRadius = new CornerRadius(16), Padding = new Thickness(18, 14, 18, 14), Margin = new Thickness(0, 0, 0, 8),
+                Background = new SolidColorBrush(Color.FromArgb(0x18, Accent.R, Accent.G, Accent.B)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0x55, Accent.R, Accent.G, Accent.B)), BorderThickness = new Thickness(1) };
+            var ct = UI.Lbl(L.T(AboutInfo.KeyKofi), 14.5, false, 1); ct.Foreground = new SolidColorBrush(Accent); ct.TextDecorations = TextDecorations.Underline; ct.Tag = "about-kofi";
+            coffee.Child = ct;
+            coffee.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; AboutInfo.Open(AboutInfo.KofiUrl); };
+            sp.Children.Add(coffee);
+        }
+
+        if (!store && kind == AboutInfo.KindGitHubEmbedded && AboutInfo.AllowLiveFetch && !Glass.Offscreen)
+        {
+            string tagFetch = tag;
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate(object _)
+            {
+                string got = null;
+                try { got = AboutInfo.TryFetchPublished(tagFetch); } catch { }
+                if (!AboutInfo.IsIsoUtc(got)) return;
+                string text = AboutInfo.FormatUtcIso(got);
+                try { pub.Dispatcher.BeginInvoke(new Action(delegate { try { pub.Text = text; } catch { } })); } catch { }
+            });
+        }
+    }
     void BuildSettings() { BuildSettings(false); }
     void BuildSettings(bool animate)
     {
@@ -4535,13 +4658,17 @@ partial class ManagerWindow : Window
         np.Children.Add(NavItem(1, "\uE945", L.T("אנימציות"), L.T("מעבר עכבר, פתיחה, גרירה וקצב רענון")));
         GamesNavToggle = Toggle(st.gamesFolder, SetGamesOn); GamesNavToggle.Tag = "games-nav-toggle";
         np.Children.Add(NavItem(2, "\uE7FC", L.T("משחקים"), L.T("תיקיית המשחקים האוטומטית"), GamesNavToggle));
+        np.Children.Add(NavItem(3, "\uE946", L.T(AboutInfo.KeyAbout), L.T(AboutInfo.KeyNav)));
         nav.Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = np };
         outer.Children.Add(nav);
 
         var sp = new StackPanel { Margin = new Thickness(34, 30, 34, 30) };
         {
-            string title = settingsPage == 2 ? L.T("משחקים") : settingsPage == 1 ? L.T("אנימציות") : L.T("כללי ושולחן עבודה");
-            string sub2 = settingsPage == 2 ? L.T("תיקיית המשחקים: הפעלה, חלון פרטים, הוספה והסתרה של משחקים") : settingsPage == 1 ? L.T("כל הגדרות האנימציה, מחולקות לפי קטגוריות") : L.T("שולחן העבודה, התיקיות וההתנהגות של התוכנה");
+            string title, sub2;
+            if (settingsPage == 3) { title = L.T(AboutInfo.KeyAbout); sub2 = L.T(AboutInfo.KeyBlurb); }
+            else if (settingsPage == 2) { title = L.T("משחקים"); sub2 = L.T("תיקיית המשחקים: הפעלה, חלון פרטים, הוספה והסתרה של משחקים"); }
+            else if (settingsPage == 1) { title = L.T("אנימציות"); sub2 = L.T("כל הגדרות האנימציה, מחולקות לפי קטגוריות"); }
+            else { title = L.T("כללי ושולחן עבודה"); sub2 = L.T("שולחן העבודה, התיקיות וההתנהגות של התוכנה"); }
             var t = UI.Lbl(title, 24, true, 1); t.Margin = new Thickness(6, 0, 0, 2); sp.Children.Add(t);
             var sub = UI.Lbl(sub2, 12.5, false, 0.55); sub.Margin = new Thickness(6, 0, 0, 10); sp.Children.Add(sub);
         }
@@ -4591,6 +4718,7 @@ partial class ManagerWindow : Window
 
         }
         else if (settingsPage == 2) BuildGamesPage(sp);
+        else if (settingsPage == 3) BuildAboutPage(sp);
         else
         {
         // ===== 5. desktop, folders, behaviour
@@ -4676,6 +4804,7 @@ partial class ManagerWindow : Window
             var wlc = Card(SRow(L.T("מסך פתיחה"), L.T("הצג שוב את מסך הפתיחה: הסבר קצר על DeskPods, שפה, צבע הדגשה ועדכונים אוטומטיים."), wlb, true));
             wlc.Margin = new Thickness(0, 10, 0, 6); sp.Children.Add(wlc);
         }
+        if (settingsPage == 3) sp.Children.Add(AboutFoot());
 
         var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = sp };
         paneScroll = sv;
