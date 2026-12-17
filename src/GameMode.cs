@@ -93,6 +93,7 @@ static class GameMode
         Entered++;
         try { Crash.Note("[gamemode] on (" + state.Game + ")"); } catch { }
         try { host.EnterGameMode(); } catch (Exception ex) { Crash.Log("gamemode on", ex); }
+        try { StarPrompt.NotifyGameMode(); } catch { }
     }
     static void Wake()
     {
@@ -100,5 +101,6 @@ static class GameMode
         try { Crash.Note("[gamemode] off"); } catch { }
         try { host.LeaveGameMode(); } catch (Exception ex) { Crash.Log("gamemode off", ex); }
         try { if (GamesHost.HasEngine) GamesHost.Engine.Resort(); } catch { }
+        try { StarPrompt.NotifyGameMode(); } catch { }
     }
 }
