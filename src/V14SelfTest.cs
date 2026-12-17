@@ -438,7 +438,7 @@ static class V14SelfTest
             ManagerWindow pw = null;
             try
             {
-                pw = new ManagerWindow(true); pw.ShowActivated = false; pw.Left = -20000; pw.Top = 0; pw.Show(); pw.OpenSettingsForAudit(); pw.UpdateLayout(); Pump(40);
+                pw = new ManagerWindow(true); pw.ShowActivated = false; pw.Left = -20000; pw.Top = 0; pw.Show(); pw.OpenSettingsForAudit(); pw.ShowSettingsSubForTest("sys.updates"); pw.UpdateLayout(); Pump(40);
                 if (Tagged(pw, t => t == "version:pick").Count != 1) eV += " button";
                 pw.LoadVersionsNowForTest(); pw.UpdateLayout(); Pump(30);
                 if (Tagged(pw, t => t.StartsWith("version-row:")).Count != 9 || Tagged(pw, t => t.StartsWith("version-install:")).Count != 8) eV += " rows";

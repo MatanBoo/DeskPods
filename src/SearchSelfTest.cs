@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 // Search is indexed from live data. These checks fail when a new setting's label is drawn but missing from that index.
@@ -145,7 +146,7 @@ static class SearchSelfTest
             chk("F alone is not the find chord", !AppSearch.IsFindChord(Key.F, ModifierKeys.None));
             chk("a blank query matches nothing in a result list", AppSearch.Match(new List<AppSearchHit>(), "   ").Count == 0);
 
-            foreach (var key in SearchLang.KeysForTest)
+            foreach (var key in SearchLang.KeysForTest.Concat(SettingsTreeLang.KeysForTest))
             {
                 string kk = key;
                 foreach (var code in L.Codes)
@@ -164,6 +165,12 @@ static class SearchSelfTest
             chk("settings search discovers every nav tab", tabs >= 4);
             var snapshot = new List<AppSearchHit>(w.SettingsIndexForTest);
             chk("settings index is built from the real pages", snapshot.Count > 0 && snapshot.All(h => h.Scope == AppSearch.ScopeSettings));
+            string[] must = { "שפה", "צבע הדגשה", "גודל התיקיות על שולחן העבודה", "הצג שמות אפליקציות", "מספר עמודות", "גודל אייקונים בתיקייה", "מיקום פתיחה", "אנימציות מעבר עכבר", "סגנון", "ריחוף בתוך תיקיות", "ריחוף על שולחן העבודה", "עוצמת ההגדלה", "מהירות", "עוצמת הזוהר", "אנימציית פתיחה וסגירה", "זום", "דהייה", "טשטוש הרקע", "אטימות הלוח", "אייקון רוח רפאים", "הטיה וצל", "מסגרת יעד", "נחיתה אלסטית", "חלקות המעקב", "אנימציות קטנות נוספות", "פתיחה בלחיצה אחת", "מצב מארח (תוכנה קטנה ברקע)", "הפעלה עם Windows", "תיקיות Windows רגילות", "התיקיות אמיתיות", "ייצוא וייבוא הגדרות", "איפוס הגדרות לברירת מחדל", "איפוס Windows והסרה נקייה", "מצב משחק", "הסתר סמלים כשמשחק במסך מלא", "תיקיית משחקים אוטומטית", "המשחקים בתיקייה", "מסך פתיחה", "גרסה מותקנת" };
+            foreach (var mk in must) { string title = L.T(mk); chk("every setting stays reachable: " + Short(mk), snapshot.Any(h => h.Title == title || (h.Title != null && h.Title.StartsWith(title)))); }
+            chk("takeover stays reachable", snapshot.Any(h => h.Title != null && h.Title.StartsWith(L.T("השתלטות על שולחן העבודה"))));
+            chk("refresh rate stays reachable", snapshot.Any(h => h.Title != null && h.Title.StartsWith(L.T("קצב רענון לכל האנימציות"))));
+            if (!Pkg.IsPackaged) chk("updates stay reachable", snapshot.Any(h => h.Title == L.T("עדכונים אוטומטיים (GitHub Releases)")) && snapshot.Any(h => h.Title == L.T("בדוק עדכונים")) && snapshot.Any(h => h.Title == L.T("בחירת גרסה")));
+            if (Store.LoadSettings().gamesFolder) chk("the game list actions stay reachable", snapshot.Any(h => h.Title == L.T("הוסף משחק…")) && snapshot.Any(h => h.Title == L.T("חלון פרטי משחק")) && snapshot.Any(h => h.Title == L.T("הורד תמונות משחקים חסרות")));
             var perTab = new List<List<string>>();
             for (int i = 0; i < tabs; i++)
             {
@@ -208,6 +215,26 @@ static class SearchSelfTest
                 var empty = FindTag(w.Content as DependencyObject, "search-empty");
                 chk("settings search shows no results", empty != null && empty.Visibility == Visibility.Visible);
             }
+            chk("settings hides the app navigation", w.AppNavHiddenForTest());
+            w.ShowSettingsSubForTest("design.color");
+            w.SetSettingsCategoryOpenForTest("appear", false); w.UpdateLayout();
+            chk("a collapsed category hides its sub-categories", FindTag(w.Content as DependencyObject, "settings-sub:appear.hover") == null && FindTag(w.Content as DependencyObject, "settings-sub-on:appear.hover") == null);
+            var expand = snapshot.FirstOrDefault(h => h.Tab == w.SettingsPageForSub("appear.hover"));
+            if (expand != null)
+            {
+                w.JumpToSetting(expand.Tab, expand.Title, expand.Desc);
+                w.UpdateLayout(); Pump(200);
+                chk("a search jump expands the category and selects the sub-category", w.SettingsCategoryOpenForTest("appear") && w.SettingsSubIdForTest() == "appear.hover" && w.LastRevealedSetting == expand.Title);
+            }
+            else chk("a search jump expands the category and selects the sub-category", false);
+            w.OpenWidget("mine"); w.UpdateLayout();
+            chk("leaving settings for my widgets restores the app navigation", w.WidgetPageForTest == "mine" && !w.AppNavHiddenForTest());
+            w.OpenSettingsForAudit(); w.UpdateLayout();
+            chk("opening settings again hides the app navigation", w.AppNavHiddenForTest());
+            var backBtn = FindTag(w.Content as DependencyObject, "settings-back") as Button;
+            if (backBtn != null) backBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            w.UpdateLayout(); Pump(40);
+            chk("Back returns to my widgets and shows the app navigation", backBtn != null && w.WidgetPageForTest == "mine" && !w.AppNavHiddenForTest());
 
             w.OpenWidget("store"); w.UpdateLayout(); Pump(40);
             var storeBox = FindBox(w.Content as DependencyObject, "search:store");
@@ -289,11 +316,18 @@ static class SearchSelfTest
             try { L.Apply("en"); } catch { }
             Pump(80);
             var ltr = FindTag(w.Content as DependencyObject, "search-bar:settings");
+            var ltrIcon = FindTag(w.Content as DependencyObject, "settings-back-icon") as TextBlock;
+            var ltrScale = ltrIcon == null ? null : ltrIcon.RenderTransform as ScaleTransform;
             chk("search bars follow LTR", ltr != null && ltr.FlowDirection == FlowDirection.LeftToRight);
+            var ltrLab = FindTag(w.Content as DependencyObject, "settings-back-label") as TextBlock;
+            chk("Back points left in English", ltrIcon != null && ltrLab != null && ltrLab.Text == "Back" && (ltrScale == null || ltrScale.ScaleX > 0));
             try { L.Apply("ar"); } catch { }
             Pump(80);
             var rtl = FindTag(w.Content as DependencyObject, "search-bar:settings");
+            var rtlIcon = FindTag(w.Content as DependencyObject, "settings-back-icon") as TextBlock;
+            var rtlScale = rtlIcon == null ? null : rtlIcon.RenderTransform as ScaleTransform;
             chk("search bars follow RTL", rtl != null && rtl.FlowDirection == FlowDirection.RightToLeft);
+            chk("Back points right in Arabic", rtlIcon != null && rtlScale != null && rtlScale.ScaleX < 0);
         }
         catch (Exception ex)
         {

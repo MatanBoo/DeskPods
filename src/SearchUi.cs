@@ -103,9 +103,11 @@ partial class ManagerWindow
     }
     public void ShowSettingsTabForTest(int page)
     {
+        if (!showSettings) CaptureBack();
         showSettings = true; showAll = false; cur = null; widgetPage = null;
         settingsPage = page;
-        if (page >= 0 && page < settingsScroll.Length) settingsScroll[page] = 0;
+        SettingsScrollSet(page, 0);
+        OpenCategoryForPage(page);
         settingsQuery = "";
         BuildSide(); BuildMain();
     }
@@ -326,9 +328,11 @@ partial class ManagerWindow
     {
         CloseGlobal();
         settingsQuery = "";
+        if (!showSettings) CaptureBack();
         showSettings = true; showAll = false; cur = null; widgetPage = null;
         settingsPage = tab;
-        if (tab >= 0 && tab < settingsScroll.Length) settingsScroll[tab] = 0;
+        SettingsScrollSet(tab, 0);
+        OpenCategoryForPage(tab);
         pendingJumpTitle = title ?? "";
         pendingJumpDesc = desc ?? "";
         BuildSide(); BuildMain();

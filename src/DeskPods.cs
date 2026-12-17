@@ -3127,9 +3127,11 @@ partial class ManagerWindow : Window
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
 
         var root = new Grid();
-        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(290) });
+        appSideCol = new ColumnDefinition { Width = new GridLength(290) };
+        root.ColumnDefinitions.Add(appSideCol);
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var side = new Border { Background = new SolidColorBrush(Color.FromArgb(0x55, 0, 0, 0)), BorderBrush = new SolidColorBrush(W(0x14)), BorderThickness = new Thickness(0, 0, 1, 0) };
+        appSide = new Border { Tag = "app-nav", Background = new SolidColorBrush(Color.FromArgb(0x55, 0, 0, 0)), BorderBrush = new SolidColorBrush(W(0x14)), BorderThickness = new Thickness(0, 0, 1, 0) };
+        var side = appSide;
         var sg = new Grid { Margin = new Thickness(18, 22, 18, 18) };
         sg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         sg.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -3160,7 +3162,7 @@ partial class ManagerWindow : Window
 
         Closing += (s, e) => { if (!ConfirmLeave()) { e.Cancel = true; return; } if (HideOnClose) { e.Cancel = true; Hide(); } };
         if (folders.Count > 0) cur = folders[0];
-        if (openSettings) { showSettings = true; cur = null; }
+        if (openSettings) { CaptureBack(); showSettings = true; cur = null; widgetPage = null; }
         BuildSide(); BuildMain(); RefreshUpdateBanner(); RefreshStarPrompt();
         IsVisibleChanged += (s, e) => { if (IsVisible) { RefreshUpdateBanner(); RefreshStarPrompt(); } };
         Action onLang = () => Dispatcher.BeginInvoke(new Action(ApplyLang));
@@ -3273,6 +3275,7 @@ partial class ManagerWindow : Window
     {
         Title = L.T("DeskPods"); FlowDirection = L.Flow;
         settingsHits = null;
+        settingsTabTitles.Clear();
         if (sideHd != null) sideHd.Text = L.T("התיקיות שלי");
         if (newBtn != null) newBtn.Content = L.T("＋  תיקייה חדשה");
         if (settingsBtn != null) settingsBtn.Content = L.T("הגדרות");
@@ -3425,7 +3428,8 @@ partial class ManagerWindow : Window
     void OpenSettings()
     {
         if (!ConfirmLeave()) return;
-        showSettings = true; showAll = false; cur = null; BuildSide(); BuildMain();
+        CaptureBack();
+        showSettings = true; showAll = false; cur = null; widgetPage = null; BuildSide(); BuildMain();
     }
     public void RequestNewFolder() { NewFolder(); }
     void NewLockedFolder()
@@ -3476,6 +3480,7 @@ partial class ManagerWindow : Window
     // ---- sidebar
     void BuildSide()
     {
+        SyncAppNav();
         sideList.Children.Clear();
         if (foldersOpen) sideList.Children.Add(AllRow());
         if (foldersOpen) foreach (var f in Ordered())
@@ -3517,6 +3522,7 @@ partial class ManagerWindow : Window
     // ---- main pane
     void BuildMain()
     {
+        SyncAppNav();
         nameBox = null; statusTxt = null; appsPanel = null; previewImg = null; appsCount = null;
         if (showSettings) { BuildSettings(); return; }
         if (OnWidgetPage) { BuildWidgetPage(); return; }
@@ -4410,50 +4416,9 @@ partial class ManagerWindow : Window
         BuildMain();
     }
 
-    int settingsPage;   // 0 = כללי ושולחן עבודה, 1 = אנימציות, 2 = משחקים, 3 = אודות
-    readonly double[] settingsScroll = new double[4];
+    int settingsPage;   // index into SettingsCatalog (category + sub-category)
+    readonly List<double> settingsScroll = new List<double>();
     Border paneBorder;   // content pane of the settings page (selftest)
-    Border NavItem(int page, string glyph, string title, string desc) { return NavItem(page, glyph, title, desc, null); }
-    Border NavItem(int page, string glyph, string title, string desc, FrameworkElement side)
-    {
-        RememberSettingsTab(page, title);
-        bool on = settingsPage == page; Color acc = Accent;
-        var b = new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 8), Cursor = Cursors.Hand,
-            Background = new SolidColorBrush(on ? Color.FromArgb(0x3A, acc.R, acc.G, acc.B) : W(0x0A)),
-            BorderBrush = new SolidColorBrush(on ? Color.FromArgb(0xB0, acc.R, acc.G, acc.B) : W(0x10)), BorderThickness = new Thickness(1.4) };
-        var g = new Grid();
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
-        var ic = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center,
-            Background = new SolidColorBrush(on ? acc : W(0x1C)),
-            Child = new TextBlock { Text = glyph, FontFamily = Glass.Face("Segoe MDL2 Assets"), FontSize = 16, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
-        g.Children.Add(ic);
-        var tx = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        tx.Children.Add(UI.Lbl(title, 15, true, on ? 1 : 0.85));
-        var d = UI.Lbl(desc, 11.5, false, 0.5); d.Margin = new Thickness(0, 2, 0, 0); tx.Children.Add(d);
-        Grid.SetColumn(tx, 1); g.Children.Add(tx);
-        var bar = new Border { CornerRadius = new CornerRadius(2), Background = new SolidColorBrush(acc), Opacity = on ? 1 : 0, Margin = new Thickness(0, 6, 0, 6) };
-        if (side != null)
-        {   // a switch right on the category button: works without opening the category (the click doesn't navigate)
-            g.ColumnDefinitions.Insert(2, new ColumnDefinition { Width = GridLength.Auto });
-            side.Margin = new Thickness(8, 0, 4, 0); side.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(side, 2); g.Children.Add(side);
-            side.MouseLeftButtonUp += (s, e) => e.Handled = true; side.MouseLeftButtonDown += (s, e) => e.Handled = true;
-            Grid.SetColumn(bar, 3);
-        }
-        else Grid.SetColumn(bar, 2);
-        g.Children.Add(bar);
-        b.Child = g;
-        b.MouseEnter += (s, e) => { if (!on) b.Background = new SolidColorBrush(W(0x18)); };
-        b.MouseLeave += (s, e) => { if (!on) b.Background = new SolidColorBrush(W(0x0A)); };
-        b.MouseLeftButtonUp += (s, e) =>
-        {
-            if (settingsPage == page) return;
-            if (paneScroll != null) settingsScroll[settingsPage] = paneScroll.VerticalOffset;
-            settingsPage = page; settingsScroll[page] = 0; BuildSettings(true);
-        };
-        return b;
-    }
 
     // ---- Games category: on/off (also right on its nav button), details window, online art, rescan, and the user's own list (hide / add / remove)
     void SetGamesOn(bool v)
@@ -4503,59 +4468,7 @@ partial class ManagerWindow : Window
         if (err != null) Dlg.Info(this, L.T("הוסף משחק"), err);
         BuildMain();
     }
-    void BuildGamesPage(StackPanel sp)
-    {
-        // v0.10: Game Mode is the first thing in the Games category, in its own card (the one place for it), with "hide icons" beside it
-        sp.Children.Add(Sec(L.T("מצב משחק")));
-        var gmT = Toggle(!st.gameModeOff, v =>
-        {
-            st.gameModeOff = !v; SaveSt();
-            var hc = HostApp.Current; if (hc != null) hc.Settings.gameModeOff = !v;
-            try { GameMode.SettingChanged(); } catch { }   // live: off -> full look at once; on -> a running game is picked up right away
-        }); gmT.Tag = "game-mode";
-        string gmDesc = L.T("כשמשחק פתוח, DeskPods עובר למצב קל בלי שום אפקטים: בלי אנימציות, בלי זכוכית מטושטשת ובלי עבודה ברקע. הסמלים והתיקיות נשארים על שולחן העבודה. אפשר להדליק ולכבות מתי שרוצים, וזה חל מיד.");
-        if (!st.gamesFolder) gmDesc += "\n" + L.T("מצב משחק מזהה משחקים דרך תיקיית המשחקים, לכן היא צריכה להיות דלוקה.");
-        else if (GameMode.Active) gmDesc += "\n" + L.T("עכשיו: משחק פתוח, מצב קל פועל.");
-        var hideT = Toggle(st.gameHideIcons, v => { st.gameHideIcons = v; SaveSt(); var hc = HostApp.Current; if (hc != null) { hc.Settings.gameHideIcons = v; hc.FullscreenSettingChanged(); } }); hideT.Tag = "toggle";
-        sp.Children.Add(Card(SRow(L.T("מצב משחק"), gmDesc, gmT, false),
-            SRow(L.T("הסתר סמלים כשמשחק במסך מלא"), L.T("כבוי (מומלץ): הסמלים והתיקיות נשארים על שולחן העבודה גם כשמשחק או חלון אחר במסך מלא. דלוק: הם מוסתרים עד שחוזרים לשולחן העבודה."), hideT, true)));
-        sp.Children.Add(Sec(L.T("תיקיית משחקים")));
-        var rows = new List<FrameworkElement>();
-        rows.Add(SRow(L.T("תיקיית משחקים אוטומטית"), L.T("מוצאת לבד משחקים מותקנים מ-Steam, Epic ו-Xbox ומציגה אותם בתיקייה אחת עם התמונות שלהם. בלי חשבון ובלי אינטרנט, והמשחקים לא זזים ממקומם. כיבוי מוחק את כל נתוני המשחקים של DeskPods."), Toggle(st.gamesFolder, SetGamesOn), !st.gamesFolder));
-        if (st.gamesFolder)
-        {
-            rows.Add(SRow(L.T("חלון פרטי משחק"), L.T("לחיצה על משחק פותחת חלון עם התמונה, זמן המשחק והכפתורים. כשכבוי, לחיצה על משחק פשוט מפעילה אותו."),
-                Toggle(!st.gamesNoDetails, v => { st.gamesNoDetails = !v; SaveSt(); GamesHost.SetNoDetails(!v); }), false));
-            rows.Add(SRow(L.T("הורד תמונות משחקים חסרות"), L.T("כשל-Steam אין תמונה של משחק במחשב, DeskPods מוריד אותה פעם אחת משרת התמונות של Steam ושומר אותה. כשכבוי, תיקיית המשחקים לא מתחברת לאינטרנט בכלל."),
-                Toggle(st.gamesOnlineArt, v => { st.gamesOnlineArt = v; SaveSt(); try { GamesHost.ArtSettingChanged(v); } catch { } }), false));
-            string sortNow = GamesHost.SortMode();
-            var sortSeg = Segmented(new[] { L.T("לפי שם"), L.T("שוחק לאחרונה") }, sortNow == GameSort.Recent ? 1 : 0, i => { GamesHost.SetSort(i == 1 ? GameSort.Recent : GameSort.ByName); }); sortSeg.Tag = "games-sort";
-            rows.Add(SRow(L.T("מיון המשחקים"), L.T("לפי שם (א'-ת') או לפי המשחק ששיחקת בו לאחרונה. משחקים שעוד לא שוחקו מופיעים בסוף."), sortSeg, false));
-            var rb = UI.Btn(rd, L.T("סרוק משחקים מחדש"), W(0x2E), Colors.White); rb.Padding = new Thickness(18, 8, 18, 8); rb.Tag = "games-rescan";
-            rb.Click += (s, e) => { GamesHost.Rescan(); };
-            rows.Add(SRow(L.T("סריקה"), L.T("DeskPods בודק לבד כשמתקינים או מסירים משחק. אפשר גם לבדוק עכשיו."), rb, true));
-        }
-        sp.Children.Add(Card(rows.ToArray()));
-        if (!st.gamesFolder)
-        {
-            var off = UI.Lbl(L.T("כשהתיקייה כבויה, DeskPods לא סורק משחקים ולא שומר עליהם שום מידע."), 12.5, false, 0.55); off.Margin = new Thickness(6, 0, 0, 12); sp.Children.Add(off);
-            return;
-        }
-        if (!st.hostMode) { var hm = UI.Lbl(L.T("תיקיית המשחקים מופיעה על שולחן העבודה כשמצב מארח פעיל."), 12.5, false, 0.7); hm.Margin = new Thickness(6, 0, 0, 12); sp.Children.Add(hm); }
-        var e2 = GamesHost.Engine;
-        try { if (!e2.Enabled) e2.Enable(false); } catch { }
-        sp.Children.Add(Sec(L.T("המשחקים בתיקייה")));
-        var help = UI.Lbl(L.T("כבה משחק כדי להסתיר אותו מהתיקייה, או הוסף משחק ש-DeskPods לא מצא לבד. הבחירות נשמרות גם אחרי סריקה, ונמחקות כשמכבים את תיקיית המשחקים."), 12.5, false, 0.55);
-        help.Margin = new Thickness(6, 0, 0, 10); sp.Children.Add(help);
-        var ab = UI.Btn(rd, L.T("הוסף משחק…"), Accent, Colors.White); ab.Padding = new Thickness(18, 8, 18, 8); ab.Margin = new Thickness(6, 0, 0, 14); ab.HorizontalAlignment = HorizontalAlignment.Left; ab.Tag = "games-add";
-        ab.Click += (s, e) => AddGameDialog();
-        sp.Children.Add(ab);
-        var list = e2.AllGames;
-        if (list.Count == 0) { var none = UI.Lbl(L.T("עוד לא נמצאו משחקים. אם יש לך משחקים מותקנים, נסה סריקה מחדש או הוסף אותם ידנית."), 12.5, false, 0.55); none.Margin = new Thickness(6, 0, 0, 12); sp.Children.Add(none); return; }
-        var gl = new List<FrameworkElement>(); foreach (var g in list) gl.Add(GameRow(g, e2));
-        var cnt = UI.Lbl(string.Format(L.T("{0} משחקים · {1} מוסתרים"), list.Count, list.Count(x => e2.IsHidden(x.Key))), 12, false, 0.5); cnt.Margin = new Thickness(6, 0, 0, 8); sp.Children.Add(cnt);
-        sp.Children.Add(Card(gl.ToArray()));
-    }
+    
     ScrollViewer paneScroll;
     public ScrollViewer folderScroll;   // v0.9.5: scrolls the whole folder settings pane
 
@@ -4679,201 +4592,39 @@ partial class ManagerWindow : Window
     }
     void AddSettingsNav(Panel np)
     {
-        np.Children.Add(NavItem(0, "\uE713", L.T("כללי ושולחן עבודה"), L.T("שולחן עבודה, תיקיות והתנהגות")));
-        np.Children.Add(NavItem(1, "\uE945", L.T("אנימציות"), L.T("מעבר עכבר, פתיחה, גרירה וקצב רענון")));
-        GamesNavToggle = Toggle(st.gamesFolder, SetGamesOn); GamesNavToggle.Tag = "games-nav-toggle";
-        np.Children.Add(NavItem(2, "\uE7FC", L.T("משחקים"), L.T("תיקיית המשחקים האוטומטית"), GamesNavToggle));
-        np.Children.Add(NavItem(3, "\uE946", L.T(AboutInfo.KeyAbout), L.T(AboutInfo.KeyNav)));
+        RememberAllTabs();
     }
+
     void FillSettingsBody(StackPanel sp)
     {
-        if (settingsPage == 1)
-        {
-        // ===== 1. hover
-
-        // ===== 1. hover
-        sp.Children.Add(Sec(L.T("אנימציות מעבר עכבר")));
-        string[] hvKeys = { "bounce", "glow", "subtle", "off" };
-        int hvSel = Math.Max(0, Array.IndexOf(hvKeys, string.IsNullOrEmpty(st.hoverStyle) ? "bounce" : st.hoverStyle));
-        sp.Children.Add(Card(
-            SRow(L.T("אנימציות מעבר עכבר"), L.T("מתג ראשי לכל אנימציות הריחוף (בתוך תיקיות, על התיקיות ועל אייקוני שולחן העבודה)"), Toggle(st.hoverOn, v => { st.hoverOn = v; SaveSt(); }), false),
-            SRow(L.T("סגנון"), L.T("קפיצה: הגדלה קפיצית עם זוהר  ·  זוהר: הילה צבעונית והגדלה קלה  ·  עדין: הגדלה קטנה ושקטה  ·  כבוי: רק הדגשה"), Segmented(new[] { L.T("קפיצה"), L.T("זוהר"), L.T("עדין"), L.T("כבוי") }, hvSel, i => { st.hoverStyle = hvKeys[i]; SaveSt(); }), false),
-            SRow(L.T("ריחוף בתוך תיקיות"), L.T("האפליקציות שבחלונית התיקייה הפתוחה"), Toggle(st.hoverInFolders, v => { st.hoverInFolders = v; SaveSt(); }), false),
-            SRow(L.T("ריחוף על שולחן העבודה"), L.T("התיקיות ושאר האייקונים בשולחן העבודה"), Toggle(st.hoverDesktop, v => { st.hoverDesktop = v; SaveSt(); }), false),
-            SliderRow(L.T("עוצמת ההגדלה"), L.T("כמה האייקון גדל במעבר עכבר"), 102, 125, (int)Math.Round(Fx.Scale(st) * 100), v => "×" + (v / 100.0).ToString("0.00"), v => { st.hoverScale = v / 100.0; SaveSt(); }, false),
-            SliderRow(L.T("מהירות"), L.T("100% = רגיל. ערך גבוה = אנימציה מהירה יותר"), 50, 200, st.hoverSpeed <= 0 ? 100 : st.hoverSpeed, v => v + "%", v => { st.hoverSpeed = v; SaveSt(); }, false),
-            SliderRow(L.T("עוצמת הזוהר"), L.T("ההילה הצבעונית וההדגשה מסביב לאייקון"), 0, 100, Math.Max(0, Math.Min(100, st.glowIntensity)), v => v + "%", v => { st.glowIntensity = v; SaveSt(); }, true)));
-
-        // ===== 2. folder open / close
-        sp.Children.Add(Sec(L.T("אנימציית פתיחה וסגירה של תיקייה")));
-        sp.Children.Add(Card(
-            SRow(L.T("אנימציית פתיחה וסגירה"), L.T("כבוי = התיקייה מופיעה ונעלמת מיד"), Toggle(st.folderAnim, v => { st.folderAnim = v; SaveSt(); }), false),
-            SliderRow(L.T("מהירות"), L.T("100% = רגיל. ערך גבוה = פתיחה וסגירה מהירות יותר"), 50, 200, st.folderAnimSpeed <= 0 ? 100 : st.folderAnimSpeed, v => v + "%", v => { st.folderAnimSpeed = v; SaveSt(); }, false),
-            SRow(L.T("זום"), L.T("החלונית גדלה מעט בזמן הפתיחה וקטנה בסגירה"), Toggle(st.folderZoom, v => { st.folderZoom = v; SaveSt(); }), false),
-            SRow(L.T("דהייה"), L.T("הופעה והיעלמות הדרגתית"), Toggle(st.folderFade, v => { st.folderFade = v; SaveSt(); }), false),
-            SRow(L.T("טשטוש הרקע"), L.T("טשטוש והחשכה של שולחן העבודה מאחורי התיקייה"), Toggle(st.backdropBlur, v => { st.backdropBlur = v; SaveSt(); }), false),
-            SliderRow(L.T("אטימות הלוח"), L.T("כמה הלוח של התיקייה כהה ואטום"), 30, 100, (int)Math.Round(Math.Max(0.3, Math.Min(1, st.panelOpacity)) * 100), v => v + "%", v => { st.panelOpacity = v / 100.0; SaveSt(); }, true)));
-
-        // ===== 3. drag
-        sp.Children.Add(Sec(L.T("אנימציית גרירה")));
-        sp.Children.Add(Card(
-            SRow(L.T("אייקון רוח רפאים"), L.T("אייקון גדול שעוקב אחרי העכבר בזמן גרירה (כבוי = סמן הגרירה הרגיל של Windows)"), Toggle(st.dragGhost, v => { st.dragGhost = v; SaveSt(); }), false),
-            SRow(L.T("הטיה וצל"), L.T("האייקון הנגרר נוטה לכיוון התנועה ומטיל צל"), Toggle(st.dragTilt, v => { st.dragTilt = v; SaveSt(); }), false),
-            SRow(L.T("מסגרת יעד"), L.T("מסגרת שמראה איפה התיקייה תינחת ברשת של שולחן העבודה"), Toggle(st.snapPreview, v => { st.snapPreview = v; SaveSt(); }), false),
-            SRow(L.T("נחיתה אלסטית"), L.T("קפיצה קטנה כשהפריט נוחת במקומו"), Toggle(st.dragSettle, v => { st.dragSettle = v; SaveSt(); }), false),
-            SliderRow(L.T("חלקות המעקב"), L.T("0 = צמוד לעכבר, ערך גבוה = רך ומאחר יותר"), 0, 100, Math.Max(0, Math.Min(100, st.dragSmooth)), v => v.ToString(), v => { st.dragSmooth = v; SaveSt(); }, true)));
-
-        // ===== 4. refresh rate + performance
-        sp.Children.Add(Sec(L.T("קצב רענון וביצועים")));
-        sp.Children.Add(Card(
-            RateRow(),
-            RateManualRow(),
-            new Border { Height = 1, Background = new SolidColorBrush(W(0x12)) },
-            SRow(L.T("אנימציות קטנות נוספות"), L.T("הסרת פריט, לחיצה על אפליקציה, הבהוב של אזור השחרור"), Toggle(st.animations, v => { st.animations = v; SaveSt(); }), true)));
-
-        }
-        else if (settingsPage == 2) BuildGamesPage(sp);
-        else if (settingsPage == 3) BuildAboutPage(sp);
-        else
-        {
-        // ===== 5. desktop, folders, behaviour
-        if (!st.hostMode && folders.Count == 0)
-        {
-            var tipTb = UI.Lbl(L.T("טיפ להתחלה: צור את התיקייה הראשונה שלך והפעל את ״מצב מארח״ כדי שהתיקיות יופיעו על שולחן העבודה."), 13, false, 0.95); tipTb.TextWrapping = TextWrapping.Wrap;
-            var tipB = new Border { Background = new SolidColorBrush(Color.FromArgb(0x38, Accent.R, Accent.G, Accent.B)), BorderBrush = new SolidColorBrush(Color.FromArgb(0x90, Accent.R, Accent.G, Accent.B)), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 11, 16, 11), Margin = new Thickness(0, 4, 0, 14), Child = tipTb };
-            sp.Children.Add(tipB);
-        }
-        sp.Children.Add(Sec(L.T("שולחן עבודה, תיקיות והתנהגות")));
-        string[] wsKeys = { "match", "small", "medium", "large", "custom" };
-        int wsSel = Math.Max(0, Array.IndexOf(wsKeys, string.IsNullOrEmpty(st.widgetSize) ? "match" : st.widgetSize));
-        string[] posKeys = { "mouse", "center", "folder" };
-        int posSel = Math.Max(0, Array.IndexOf(posKeys, string.IsNullOrEmpty(st.position) ? "center" : st.position));
-        int[] colOpts = { 0, 2, 3, 4, 5 };
-        var rows = new List<FrameworkElement>();
-        rows.Add(LangRow());
-        rows.Add(SRow(L.T("פתיחה בלחיצה אחת"), L.T("הגדרת Windows עצמה (אפשרויות תיקייה ← לחיצה אחת לפתיחת פריט). חלה על כל האייקונים בשולחן העבודה ובסייר הקבצים. כיבוי מחזיר בדיוק את המצב שהיה לפני."), Toggle(!Native.IsDoubleClick(), SetSingleClick), false));
-        rows.Add(SRow(L.T("מצב מארח (תוכנה קטנה ברקע)"), L.T("מציגה כל תיקייה כווידג׳ט על שולחן העבודה: לחיצה אחת פותחת מיד ואפשר לגרור אליה קבצים. כיבוי סוגר אותה."), Toggle(st.hostMode, SetHost), false));
-        rows.Add(SRow(L.T("השתלטות על שולחן העבודה") + (st.hostMode ? "" : L.T(" (דורש מצב מארח)")), L.T("כל האייקונים בשולחן העבודה מוצגים על ידי התוכנה ומתנהגים כמו התיקיות (לחיצה אחת, ריחוף, גרירה, תפריט מותאם). האייקונים של Windows מוסתרים באופן הפיך וחוזרים מיד בכיבוי, סגירה או קריסה. למקרה חירום: ״DeskPods RESTORE desktop.bat״ בתיקיית התוכנה."),
-            Toggle(st.hostMode && st.takeover, v => { if (!st.hostMode) { sysNote = L.T("השתלטות על שולחן העבודה זמינה רק כשמצב מארח פעיל."); BuildMain(); return; } st.takeover = v; SaveSt(); }), false));
-        rows.Add(SRow(L.T("הפעלה עם Windows"), L.T("התוכנה עולה אוטומטית כשנכנסים ל-Windows (רק במצב מארח)"), Toggle(st.autostart && Fx.AutostartOn(), v => { st.autostart = v; SaveSt(); try { Fx.SetAutostart(v && st.hostMode); } catch (Exception ex) { sysNote = L.T("שגיאה: ") + ex.Message; } BuildMain(); }), false));
-        rows.Add(SRow(L.T("גודל התיקיות על שולחן העבודה"), L.T("״כמו שולחן העבודה״ מתאים את עצמו לגודל ולרווחים של האייקונים של Windows (גם אחרי Ctrl+גלגלת)."),
-            Segmented(new[] { L.T("כמו שולחן העבודה"), L.T("קטן"), L.T("בינוני"), L.T("גדול"), L.T("מותאם") }, wsSel, i => { st.widgetSize = wsKeys[i]; SaveSt(); BuildMain(); }), false));
-        if (wsSel == 4) rows.Add(SliderRow(L.T("גודל מותאם"), L.T("בפיקסלים"), 24, 160, st.widgetCustom <= 0 ? 56 : st.widgetCustom, v => v + "px", v => { st.widgetCustom = v; SaveSt(); }, false));
-        rows.Add(SRow(L.T("הצג שמות אפליקציות"), L.T("בתוך חלונית התיקייה"), Toggle(st.showNames, v => { st.showNames = v; SaveSt(); }), false));
-        rows.Add(SRow(L.T("מספר עמודות"), L.T("אוטומטי: 3 עמודות, ו-4 כשיש יותר מ-9 אפליקציות"), Segmented(new[] { L.T("אוטומטי"), "2", "3", "4", "5" }, Math.Max(0, Array.IndexOf(colOpts, st.columns)), i => { st.columns = colOpts[i]; SaveSt(); }), false));
-        rows.Add(SliderRow(L.T("גודל אייקונים בתיקייה"), null, 48, 128, Math.Max(48, Math.Min(128, st.iconSize)), v => v + "px", v => { st.iconSize = v; SaveSt(); }, false));
-        rows.Add(SRow(L.T("מיקום פתיחה"), null, Segmented(new[] { L.T("ליד העכבר"), L.T("מרכז המסך"), L.T("ליד התיקייה") }, posSel, i => { st.position = posKeys[i]; SaveSt(); }), false));
-        rows.Add(SRow(L.T("צבע הדגשה"), L.T("כפתורים, בחירה, זוהר והדגשת אייקון בעת מעבר עכבר"), Swatches(), false));
-        {
-            var wb = UI.Btn(rd, L.T("＋  תיקיית Windows חדשה"), Color.FromArgb(0x2E, 255, 255, 255), Colors.White); wb.Padding = new Thickness(18, 8, 18, 8);
-            wb.Click += (s, e) => { Ipc.NewWinFolder(); sysNote = L.T("נוצרה תיקיית Windows חדשה בשולחן העבודה (") + Store.Desktop + ")."; BuildMain(); };
-            rows.Add(SRow(L.T("תיקיות Windows רגילות"), L.T("תיקייה רגילה נפתחת בסייר הקבצים. קליק ימני עליה ← ״הפוך לתיקיית אפליקציות״ הופך אותה לתיקייה של התוכנה, ומתפריט התיקייה אפשר להחזיר אותה לתיקייה רגילה."), wb, false));
-        }
-        {
-            var ob = UI.Btn(rd, L.T("פתח בסייר"), Color.FromArgb(0x2E, 255, 255, 255), Colors.White); ob.Padding = new Thickness(18, 8, 18, 8);
-            ob.Click += (s, e) => { try { Process.Start("explorer.exe", "\"" + Store.Desktop + "\""); } catch { } };
-            rows.Add(SRow(L.T("התיקיות אמיתיות"), L.T("כל תיקיית אפליקציות היא תיקייה אמיתית בתוך ") + Store.Desktop + L.T(" עם הקבצים והקיצורים עצמם. גרירה פנימה מעבירה את הקובץ לתיקייה, ״הסר מהתיקייה״ מחזיר אותו לשולחן העבודה, ומחיקה הולכת לסל המיחזור."), ob, true));
-        }
-        if (sysNote.Length > 0) { var n = UI.Lbl(sysNote, 12.5, false, 0.7); n.Margin = new Thickness(0, 0, 0, 14); rows.Add(n); }
-        sp.Children.Add(Card(rows.ToArray()));
-
-        // ===== v0.9.5: backup (export / import settings.json)
-        sp.Children.Add(Sec(L.T("גיבוי")));
-        sp.Children.Add(Card(BackupRow()));
-
-        // ===== updates (opt-in, GitHub Releases only)
-        sp.Children.Add(Sec(L.T("עדכונים")));
-        sp.Children.Add(UpdatesCard());
-
-        // ===== reset
-        {
-            var rb = UI.Btn(rd, L.T("איפוס הגדרות לברירת מחדל"), Color.FromArgb(0x40, 0xFF, 0x45, 0x3A), Colors.White); rb.Padding = new Thickness(22, 10, 22, 10);
-            rb.HorizontalAlignment = HorizontalAlignment.Center; rb.Margin = new Thickness(0, 4, 0, 10);
-            rb.Click += (s, e) =>
-            {
-                int r = Dlg.Show(this, L.T("איפוס הגדרות"), L.T("להחזיר את כל הגדרות התצוגה והאנימציה לברירת המחדל?\nהתיקיות, האפליקציות שבהן, מצב המארח וההשתלטות על שולחן העבודה לא ישתנו."), new[] { L.T("אפס"), L.T("ביטול") }, -1, 0);
-                if (r != 0) return;
-                st = Fx.ResetVisual(st); Motion.Apply(st); SaveSt(); sysNote = L.T("הגדרות התצוגה והאנימציה אופסו לברירת המחדל."); BuildSide(); BuildMain();
-            };
-            sp.Children.Add(rb);
-        }
-        // ===== clean reset / uninstall
-        {
-            var ub = UI.Btn(rd, L.T("אפס והסר"), Color.FromArgb(0x40, 0xFF, 0x45, 0x3A), Colors.White); ub.Padding = new Thickness(18, 8, 18, 8);
-            ub.Click += (s, e) =>
-            {
-                int r = Dlg.Show(this, L.T("איפוס Windows והסרה נקייה"), L.T("הפעולה תחזיר את אייקוני שולחן העבודה של Windows, תחזיר את מצב הלחיצה המקורי (כפולה / אחת), תסיר את ההפעלה האוטומטית ותסגור את DeskPods.\nשום קובץ או תיקייה לא יימחקו, והתיקיות שלך יישארו בשולחן העבודה.\nלהמשיך?"), new[] { L.T("אפס והסר"), L.T("ביטול") }, -1, 0);
-                if (r != 0) return;
-                try { Process.Start(new ProcessStartInfo(Store.Exe, "--uninstall") { UseShellExecute = false }); }
-                catch (Exception ex) { sysNote = L.T("שגיאה: ") + ex.Message; BuildMain(); return; }
-                var qt = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) }; qt.Tick += (s2, e2) => Environment.Exit(0); qt.Start();
-            };
-            sp.Children.Add(Card(SRow(L.T("איפוס Windows והסרה נקייה"), L.T("מחזיר את אייקוני שולחן העבודה ואת מצב הלחיצה של Windows, מסיר את ההפעלה האוטומטית ועוצר את התוכנה. שום קובץ או תיקייה לא נמחקים."), ub, true)));
-        }
-        }
-        // ===== v0.9.5: the very bottom of Settings (every page): opens the welcome screen again
-        {
-            var wlb = UI.Btn(rd, L.T("פתח מסך פתיחה"), Color.FromArgb(0x2E, 255, 255, 255), Colors.White); wlb.Padding = new Thickness(18, 8, 18, 8);
-            wlb.Tag = "welcome-open"; welcomeBtn = wlb;
-            wlb.Click += (s, e) => OpenWelcome();
-            var wlc = Card(SRow(L.T("מסך פתיחה"), L.T("הצג שוב את מסך הפתיחה: הסבר קצר על DeskPods, שפה, צבע הדגשה ועדכונים אוטומטיים."), wlb, true));
-            wlc.Margin = new Thickness(0, 10, 0, 6); sp.Children.Add(wlc);
-        }
-        if (settingsPage == 3) sp.Children.Add(AboutFoot());
+        string id = CurrentSubId();
+        if (id == "design.color") FillDesignColor(sp);
+        else if (id == "design.size") FillDesignSize(sp);
+        else if (id == "appear.hover") FillAppearHover(sp);
+        else if (id == "appear.open") FillAppearOpen(sp);
+        else if (id == "appear.drag") FillAppearDrag(sp);
+        else if (id == "appear.rate") FillAppearRate(sp);
+        else if (id == "desk.lang") FillDeskLang(sp);
+        else if (id == "desk.host") FillDeskHost(sp);
+        else if (id == "desk.win") FillDeskWin(sp);
+        else if (id == "sys.backup") FillSysBackup(sp);
+        else if (id == "sys.updates") FillSysUpdates(sp);
+        else if (id == "sys.reset") FillSysReset(sp);
+        else if (id == "games.mode") FillGameMode(sp);
+        else if (id == "games.folder") FillGameFolder(sp);
+        else if (id == "games.list") FillGameList(sp);
+        else if (id == "about.main") FillAbout(sp);
+        else FillDesignColor(sp);
+        AddSettingsWelcome(sp);
+        if (id == "about.main") sp.Children.Add(AboutFoot());
     }
+
     void BuildSettings() { BuildSettings(false); }
     void BuildSettings(bool animate)
     {
-        InvalidateSettingsIndex();
-        var outer = new Grid();
-        outer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(236) });
-        outer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        // navigation column (right side in RTL)
-        var nav = new Border { Background = new SolidColorBrush(Color.FromArgb(0x30, 0, 0, 0)), BorderBrush = new SolidColorBrush(W(0x12)), BorderThickness = new Thickness(1, 0, 0, 0) };
-        var np = new StackPanel { Margin = new Thickness(16, 30, 16, 16) };
-        var nt = UI.Lbl(L.T("הגדרות"), 26, true, 1); nt.Margin = new Thickness(6, 0, 0, 2); np.Children.Add(nt);
-        var ns = UI.Lbl(L.T("כל שינוי נשמר ומוחל מיד"), 12, false, 0.5); ns.Margin = new Thickness(6, 0, 0, 18); np.Children.Add(ns);
-        AddSettingsNav(np);
-        nav.Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = np };
-        outer.Children.Add(nav);
-
-        var sp = new StackPanel { Margin = new Thickness(34, 30, 34, 30) };
-        {
-            string title, sub2;
-            if (settingsPage == 3) { title = L.T(AboutInfo.KeyAbout); sub2 = L.T(AboutInfo.KeyBlurb); }
-            else if (settingsPage == 2) { title = L.T("משחקים"); sub2 = L.T("תיקיית המשחקים: הפעלה, חלון פרטים, הוספה והסתרה של משחקים"); }
-            else if (settingsPage == 1) { title = L.T("אנימציות"); sub2 = L.T("כל הגדרות האנימציה, מחולקות לפי קטגוריות"); }
-            else { title = L.T("כללי ושולחן עבודה"); sub2 = L.T("שולחן העבודה, התיקיות וההתנהגות של התוכנה"); }
-            var t = UI.Lbl(title, 24, true, 1); t.Margin = new Thickness(6, 0, 0, 2); sp.Children.Add(t);
-            var sub = UI.Lbl(sub2, 12.5, false, 0.55); sub.Margin = new Thickness(6, 0, 0, 10); sp.Children.Add(sub);
-        }
-        var settingsBar = MakeSearchBar("settings", L.T("חיפוש בהגדרות…"), settingsQuery, OnSettingsQuery);
-        settingsBar.Margin = new Thickness(6, 4, 6, 6);
-        sp.Children.Add(settingsBar);
-        settingsResultsHost = new StackPanel { Tag = "search-results:settings", Visibility = Visibility.Collapsed };
-        sp.Children.Add(settingsResultsHost);
-        var body = new StackPanel { Tag = "settings-body" };
-        settingsBodyHost = body;
-        FillSettingsBody(body);
-        sp.Children.Add(body);
-        ApplySettingsFilter();
-
-
-        var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = sp };
-        paneScroll = sv;
-        ScheduleSettingReveal(sv);
-        double keep = settingsScroll[settingsPage];
-        if (keep > 0) sv.Loaded += (s, e) => sv.ScrollToVerticalOffset(keep);
-        var slide = new TranslateTransform(0, 0); sp.RenderTransform = slide;
-        paneBorder = new Border { Child = sv };
-        Grid.SetColumn(paneBorder, 1); outer.Children.Add(paneBorder);
-        mainHost.Child = outer;
-        if (animate)
-        {
-            Motion.From(paneBorder, UIElement.OpacityProperty, 0, 1, 220, Motion.Out);
-            Motion.From(slide, TranslateTransform.YProperty, 14, 0, 300, Motion.Out);
-        }
+        RenderSettings(animate);
     }
+
 }
 
 // ---------------------------------------------------------------- clean reset / uninstall (never deletes files or folders)
