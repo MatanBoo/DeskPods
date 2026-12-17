@@ -239,7 +239,7 @@ public static class AppSearch
         return list;
     }
 
-    public static List<string> StoreFields(StoreItem it)
+    internal static List<string> StoreFields(StoreItem it)
     {
         var list = new List<string>();
         if (it == null) return list;
@@ -262,7 +262,7 @@ public static class AppSearch
         return list;
     }
 
-    public static List<StoreItem> FilterStore(IEnumerable<StoreItem> items, string query)
+    internal static List<StoreItem> FilterStore(IEnumerable<StoreItem> items, string query)
     {
         var r = new List<StoreItem>();
         if (items == null) return r;
