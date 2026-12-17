@@ -101,6 +101,9 @@ public class Settings
     public bool recycleTile { get; set; }         // show the Recycle Bin as a tile on DeskPods' desktop (takeover), without changing Windows' own setting
     public string folderOrder { get; set; }       // "My folders" list order: "name" (default) | "color" | "custom"
     public bool lockWarnSkip { get; set; }        // v0.11: "Don't show this again" on the locked-folder warning
+    public int usageSec { get; set; }             // cumulative seconds DeskPods has actually been running (the star prompt waits for a few hours of this)
+    public int starDueSec { get; set; }           // show the star prompt once usageSec reaches this; 0 = the first threshold (3 hours). "Later" pushes it forward
+    public bool starDone { get; set; }            // GitHub star, Microsoft Store rating, or the X: the prompt never comes back
     public List<string> folderCustom { get; set; } // custom order (folder ids)         // Game Mode is ON by default (false = on): DeskPods goes quiet while a game runs      // Games folder: download missing Steam art once (off = the Games folder never goes online)
     public Settings()
     {
@@ -138,6 +141,7 @@ static class Fx
         d.autoUpdate = cur.autoUpdate; d.firstRunDone = cur.firstRunDone; d.lastUpdateCheckUtc = cur.lastUpdateCheckUtc ?? ""; d.lastSeenVersion = cur.lastSeenVersion ?? ""; d.pendingUpdateNotice = cur.pendingUpdateNotice ?? "";
         d.installedVersion = cur.installedVersion ?? ""; d.lastUpdatedUtc = cur.lastUpdatedUtc ?? "";
         d.lockWarnSkip = cur.lockWarnSkip;
+        d.usageSec = cur.usageSec; d.starDueSec = cur.starDueSec; d.starDone = cur.starDone;
         d.gamesFolder = cur.gamesFolder; d.gamesOnlineArt = cur.gamesOnlineArt; d.gamesNoDetails = cur.gamesNoDetails;
         return d;
     }
@@ -2552,6 +2556,7 @@ class HostApp
         WarmPopups();
         try { GamesHost.Attach(this); } catch (Exception ex) { Crash.Log("games attach", ex); }
         try { GameMode.Attach(this); } catch (Exception ex) { Crash.Log("game mode attach", ex); }
+        try { StarPrompt.StartClock(App.Dispatcher); } catch (Exception ex) { Crash.Log("star prompt", ex); }
         if (Perf.On)
         {   // --bench only: open + close the first folder twice after warm-up so the open latency lands in hostperf.log
             var bt = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2500) }; int n = 0;
@@ -3143,22 +3148,77 @@ partial class ManagerWindow : Window
         // v0.9.5: the "update succeeded" notice is an in-app banner pinned above the main area (Folders and Settings alike)
         var mainCol = new Grid();
         mainCol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        mainCol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         mainCol.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         mainCol.Children.Add(updateBannerHost);
-        Grid.SetRow(mainHost, 1); mainCol.Children.Add(mainHost);
+        Grid.SetRow(starHost, 1); mainCol.Children.Add(starHost);
+        Grid.SetRow(mainHost, 2); mainCol.Children.Add(mainHost);
         Grid.SetColumn(mainCol, 1); root.Children.Add(mainCol);
         Content = root;
 
         Closing += (s, e) => { if (!ConfirmLeave()) { e.Cancel = true; return; } if (HideOnClose) { e.Cancel = true; Hide(); } };
         if (folders.Count > 0) cur = folders[0];
         if (openSettings) { showSettings = true; cur = null; }
-        BuildSide(); BuildMain(); RefreshUpdateBanner();
-        IsVisibleChanged += (s, e) => { if (IsVisible) RefreshUpdateBanner(); };
+        BuildSide(); BuildMain(); RefreshUpdateBanner(); RefreshStarPrompt();
+        IsVisibleChanged += (s, e) => { if (IsVisible) { RefreshUpdateBanner(); RefreshStarPrompt(); } };
         Action onLang = () => Dispatcher.BeginInvoke(new Action(ApplyLang));
-        L.Changed += onLang; Closed += (s, e) => L.Changed -= onLang;
+        L.Changed += onLang;
+        Action onGm = () => { try { Dispatcher.BeginInvoke(new Action(RefreshStarPrompt)); } catch { } };
+        Action<Settings> onUse = OnStarUsage;
+        StarPrompt.GameModeChanged += onGm; StarPrompt.UsageSaved += onUse;
+        Closed += (s, e) => { L.Changed -= onLang; StarPrompt.GameModeChanged -= onGm; StarPrompt.UsageSaved -= onUse; };
     }
     // ---- v0.9.5: in-app "update succeeded" banner (replaces the floating corner popup)
     readonly Border updateBannerHost = new Border { Visibility = Visibility.Collapsed };
+    readonly Border starHost = new Border { Visibility = Visibility.Collapsed };
+    public Border StarPromptHost { get { return starHost; } }
+    public StarPromptBanner StarBanner { get { return starHost.Child as StarPromptBanner; } }
+    public int UsageForTest { get { return st.usageSec; } }
+    public int DueForTest { get { return st.starDueSec; } }
+    public bool StarDoneForTest { get { return st.starDone; } }
+    public void SetStarStateForTest(int usageSec, int dueSec, bool done, bool firstRun)
+    {
+        st.usageSec = usageSec; st.starDueSec = dueSec; st.starDone = done; st.firstRunDone = firstRun;
+        try
+        {
+            // the next button save merges these three fields from disk and will not clear a dismiss, so the test state has to be the file too
+            var disk = Store.LoadSettings();
+            disk.usageSec = usageSec; disk.starDueSec = dueSec; disk.starDone = done; disk.firstRunDone = firstRun;
+            Store.SaveSettings(disk);
+        }
+        catch { }
+        RefreshStarPrompt();
+    }
+    public void RefreshStarPrompt()
+    {
+        bool show = false;
+        try { show = StarPrompt.ShouldShow(st, GameMode.Lite); } catch { }
+        if (!show) { starHost.Child = null; starHost.Visibility = Visibility.Collapsed; return; }
+        bool store = false; try { store = Pkg.IsPackaged; } catch { }
+        var b = starHost.Child as StarPromptBanner;
+        if (b == null || b.Lang != L.Code || b.Accent != Accent || b.StoreBuild != store)
+        {
+            b = new StarPromptBanner(Accent, store, () => st, () => { try { SaveSt(); } catch { } RefreshStarPrompt(); });
+            starHost.Child = b; b.Opacity = 0;
+            b.BeginAnimation(OpacityProperty, Motion.P(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))));
+        }
+        starHost.Visibility = Visibility.Visible;
+    }
+    void OnStarUsage(Settings s)
+    {
+        if (s == null) return;
+        try
+        {
+            if (!object.ReferenceEquals(s, st))
+            {
+                if (s.usageSec > st.usageSec) st.usageSec = s.usageSec;
+                if (s.starDone) st.starDone = true;
+                if (s.starDueSec > st.starDueSec) st.starDueSec = s.starDueSec;
+            }
+            if (IsLoaded) RefreshStarPrompt();
+        }
+        catch { }
+    }
     public Border UpdateBannerHost { get { return updateBannerHost; } }
     public InAppUpdateBanner UpdateBanner { get { return updateBannerHost.Child as InAppUpdateBanner; } }
     public void RefreshUpdateBanner()
@@ -3204,7 +3264,7 @@ partial class ManagerWindow : Window
         try { st = Store.LoadSettings(); } catch { return; }
         if (applyLang) { L.Apply(st.language); FlowDirection = L.Flow; Title = L.T("DeskPods"); if (sideHd != null) sideHd.Text = L.T("התיקיות שלי"); if (lockBtn != null) lockBtn.Content = L.T("＋  תיקייה נעולה חדשה"); if (newBtn != null) newBtn.Content = L.T("＋  תיקייה חדשה"); if (settingsBtn != null) settingsBtn.Content = L.T("הגדרות"); }
         if (newBtn != null) newBtn.Background = new SolidColorBrush(Accent);
-        BuildSide(); BuildMain(); RefreshUpdateBanner();
+        BuildSide(); BuildMain(); RefreshUpdateBanner(); RefreshStarPrompt();
     }
     // language switched: new texts + reading direction, rebuilt in place (keeps the open page)
     public void ApplyLang()
@@ -3214,16 +3274,18 @@ partial class ManagerWindow : Window
         if (newBtn != null) newBtn.Content = L.T("＋  תיקייה חדשה");
         if (settingsBtn != null) settingsBtn.Content = L.T("הגדרות");
         if (lockBtn != null) lockBtn.Content = L.T("＋  תיקייה נעולה חדשה");   // v0.13.2 was left in the first language
-        BuildSide(); BuildMain(); RefreshUpdateBanner();
+        BuildSide(); BuildMain(); RefreshUpdateBanner(); RefreshStarPrompt();
     }
     Button lockBtn;
     public void OpenSettingsForAudit() { OpenSettings(); }
     // ---- updates: version, opt-in automatic updates, manual check + install (all network work on a background thread)
+    // Microsoft Store (MSIX) builds hide the GitHub controls and only show the version plus a Store note.
     TextBlock updStatus; Button updCheck, updInstall; bool updBusy;
     FrameworkElement UpdatesCard()
     {
+        if (Pkg.IsPackaged) return StoreUpdatesCard();
         var auto = SRow(L.T("עדכונים אוטומטיים (GitHub Releases)"), L.T("בודק פעם ב-12 שעות אם יצאה גרסה חדשה ומציע להתקין אותה. בלי טלמטריה; כשכבוי, DeskPods לא מתחבר לאינטרנט בכלל."),
-            Toggle(st.autoUpdate, v => { st.autoUpdate = v; SaveSt(); if (v) { try { Updater.StartAuto(Dispatcher); } catch { } } }), false);
+            Toggle(st.autoUpdate, v => { st.autoUpdate = v; SaveSt(); if (v && !Pkg.IsPackaged) { try { Updater.StartAuto(Dispatcher); } catch { } } }), false);
         updCheck = UI.Btn(rd, L.T("בדוק עדכונים"), Color.FromArgb(0x2E, 255, 255, 255), Colors.White); updCheck.Padding = new Thickness(18, 8, 18, 8); updCheck.Tag = "update:check";
         updInstall = UI.Btn(rd, L.T("התקן עדכון"), Accent, Colors.White); updInstall.Padding = new Thickness(18, 8, 18, 8); updInstall.Margin = new Thickness(8, 0, 0, 0); updInstall.Tag = "update:install";
         updCheck.Click += (s, e) => CheckUpdates();
@@ -3242,6 +3304,16 @@ partial class ManagerWindow : Window
         PaintUpdate();
         return Card(auto, check, pick, updStatus);
     }
+    // Microsoft Store build: version stays, GitHub auto-update / check / version picker stay hidden.
+    FrameworkElement StoreUpdatesCard()
+    {
+        var block = new StackPanel { Margin = new Thickness(0, 14, 0, 14), Tag = "update:store" };
+        block.Children.Add(UI.Lbl(string.Format(L.T("גרסה נוכחית: {0}"), "v" + Updater.Current), 15.5, true, 1));
+        var note = UI.Lbl(L.T("העדכונים מנוהלים אוטומטית על ידי Microsoft Store."), 12.5, false, 0.72);
+        note.TextWrapping = TextWrapping.Wrap; note.Margin = new Thickness(0, 6, 0, 0); note.Tag = "update:store-note";
+        block.Children.Add(note);
+        return Card(block);
+    }
     void PaintUpdate()
     {
         if (updStatus != null) { updStatus.Text = Updater.Status ?? ""; updStatus.Visibility = string.IsNullOrEmpty(updStatus.Text) ? Visibility.Collapsed : Visibility.Visible; }
@@ -3251,12 +3323,12 @@ partial class ManagerWindow : Window
     void SetUpd(string status) { Updater.Status = status; PaintUpdate(); }
     public void UpdateFound(UpdateInfo u)
     {
-        if (u == null) return;
+        if (Pkg.IsPackaged || u == null) return;
         Updater.Found = u; SetUpd(string.Format(L.T("יש עדכון: {0}"), "v" + u.Version));
     }
     void CheckUpdates()
     {
-        if (updBusy) return;
+        if (Pkg.IsPackaged || updBusy) return;
         updBusy = true; SetUpd(L.T("בודק עדכונים…"));
         ThreadPool.QueueUserWorkItem(_ =>
         {
@@ -3274,7 +3346,7 @@ partial class ManagerWindow : Window
     }
     public void PromptInstall(UpdateInfo u)
     {
-        if (u == null || updBusy) return;
+        if (Pkg.IsPackaged || u == null || updBusy) return;
         int r = Dlg.Show(this, L.T("יש עדכון ל-DeskPods"), string.Format(L.T("להתקין את {0} ולהפעיל מחדש את DeskPods?\nהקובץ הנוכחי יגובה כ-DeskPods.exe.bak, והתיקיות והקבצים שלך לא ישתנו."), "v" + u.Version),
             new[] { L.T("התקן והפעל מחדש"), L.T("אחר כך") }, 0, -1);
         if (r != 0) return;
@@ -4094,7 +4166,7 @@ partial class ManagerWindow : Window
     }
 
     // ---- settings
-    void SaveSt() { try { Store.SaveSettings(st); } catch { } }
+    void SaveSt() { try { StarPrompt.SaveUser(st); } catch { } }
 
     FrameworkElement Toggle(bool on, Action<bool> cb)
     {
@@ -4835,8 +4907,8 @@ static class Program
             LockedVault.AutoLock += lid => { try { var hp = HostApp.Current; if (hp != null && hp.HasPopup(lid)) { var pw = hp.EnsurePopup(lid); if (pw != null && pw.IsOpen) pw.Quit(); } } catch { } };
             app.Exit += (s0, e0) => LockedVault.Shutdown();
             try { WidgetHost.Start(app.Dispatcher); app.Exit += (s0, e0) => WidgetHost.Stop(); } catch (Exception ex) { Crash.Log("widgets", ex); }   // desktop widgets (fresh install: clock and calendar on; an existing setup is kept)
-            Updater.OnAutoFound = u => { if (!GameMode.Active) Ipc.UpdateBalloon(u); };   // never a popup while a game runs
-            Updater.StartAuto(app.Dispatcher);   // does nothing (no network) unless Settings.autoUpdate is on
+            Updater.OnAutoFound = u => { if (!Pkg.IsPackaged && !GameMode.Active) Ipc.UpdateBalloon(u); };   // never a popup while a game runs; Store builds never offer a GitHub install
+            if (!Pkg.IsPackaged) Updater.StartAuto(app.Dispatcher);   // does nothing (no network) unless Settings.autoUpdate is on; Store builds never check GitHub
             // v0.9.5: no floating corner popup any more; Decide stored the notice and the DeskPods window shows it as an in-app banner
             app.Run();
             HardExit.Exit(0); return 0;   // v0.12.3: hooks off first, then end without a second runtime shutdown (that was the 0xc0020001 exit crash)
@@ -4909,9 +4981,10 @@ static class Program
             var mw = new ManagerWindow(a.Length >= 1 && a[0] == "--settings");
             Ipc.ListenManager(mw);
             app.MainWindow = mw; app.ShutdownMode = ShutdownMode.OnMainWindowClose;
-            Updater.OnAutoFound = u => mw.UpdateFound(u);
-            if (!Store.HostRunning()) Updater.StartAuto(app.Dispatcher);   // the host runs its own check
+            Updater.OnAutoFound = u => { if (!Pkg.IsPackaged) mw.UpdateFound(u); };
+            if (!Pkg.IsPackaged && !Store.HostRunning()) Updater.StartAuto(app.Dispatcher);   // the host runs its own check; Store builds never check GitHub
             if (showUpd) { }   // v0.9.5: shown as an in-app banner inside this window
+            try { StarPrompt.StartClock(app.Dispatcher); } catch (Exception ex) { Crash.Log("star prompt", ex); }
             app.Run(mw);
             Environment.Exit(0); return 0;
         }

@@ -765,7 +765,26 @@ static class Pkg
 {
     [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     static extern int GetCurrentPackageFullName(ref int length, StringBuilder name);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int GetCurrentPackageFamilyName(ref int length, StringBuilder name);
     public static bool? ForceForTest;
+    public static string TestFamilyName;   // selftest: "" = no family name, null = ask Windows, otherwise the name to use
+    public static string FamilyName()
+    {
+        if (TestFamilyName != null) return TestFamilyName.Length == 0 ? null : TestFamilyName;
+        if (!IsPackaged) return null;
+        try
+        {
+            int len = 0;
+            GetCurrentPackageFamilyName(ref len, null);
+            if (len <= 1 || len > 1024) return null;
+            var sb = new StringBuilder(len);
+            if (GetCurrentPackageFamilyName(ref len, sb) != 0) return null;
+            string n = sb.ToString();
+            return string.IsNullOrEmpty(n) ? null : n;
+        }
+        catch { return null; }
+    }
     static bool? cached;
     public static bool IsPackaged
     {

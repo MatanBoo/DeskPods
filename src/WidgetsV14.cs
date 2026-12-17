@@ -312,52 +312,108 @@ class CaptureWidget : V14Card
     }
 }
 
-// ---------------------------------------------------------------- 5. emergency alerts (Home Front Command)
+// ---------------------------------------------------------------- 5. emergency alerts (official source for the user's country, or one they pick)
 class AlertsWidget : V14Card
 {
-    public OrefAlert Active, Last; public string State = "wait"; public DateTime Checked; bool busy; string lastId = "";
+    public OrefAlert Active, Last; public AlertSource Source; public List<OrefAlert> Shown = new List<OrefAlert>();
+    public int Elsewhere, More; public string State = "wait"; public DateTime Checked; bool busy, shownMine; string lastId = "", armedKey, shownMineKey = ""; DispatcherTimer pulse;
     public AlertsWidget(WCfg c) : base("alerts", c)
     {
-        if (Demo) { State = "ok"; Checked = DateTime.Now; Last = new OrefAlert { Title = "ירי רקטות וטילים", Areas = new List<string> { "Sample area" }, Seen = DateTime.Now.AddHours(-5) }; return; }
-        Every(3, Poll).Start(); Loaded += (s, e) => Poll();
+        if (Demo)
+        {
+            State = "ok"; Checked = DateTime.Now; Source = AlertDir.Find("IL");
+            Last = new OrefAlert { Title = "ירי רקטות וטילים", Areas = new List<string> { "Sample area" }, Seen = DateTime.Now.AddHours(-5) };
+            return;
+        }
+        var guess = AlertDir.Resolve(c.alertSource, false);
+        pulse = Every(guess == null ? 120 : guess.PollSec, Poll); pulse.Start(); Loaded += (s, e) => Poll();
     }
-    public void PollNow() { string err = null; string j = null; try { j = Oref.Fetch(); } catch (Exception ex) { err = ex.Message; } Take(j, err); }
+    public void PollNow()
+    {
+        string setting = C == null ? "auto" : C.alertSource;
+        try { var src = AlertDir.Resolve(setting, true); Take(src, AlertDir.Load(src), null, setting); }
+        catch (Exception ex) { Take(AlertDir.Resolve(setting, false), null, ex.Message, setting); }
+    }
     void Poll()
     {
-        if (busy) return; busy = true;
-        WNet.Async(Dispatcher, () => Oref.Fetch(), j => { busy = false; Take(j, null); }, ex => { busy = false; Take(null, ex.Message); });
+        if (Demo || busy) return; busy = true;
+        string setting = C.alertSource;
+        WNet.Async(Dispatcher, () => { var src = AlertDir.Resolve(setting, true); return new AlertLoad { Src = src, All = AlertDir.Load(src) }; },
+            pack => { busy = false; Take(pack.Src, pack.All, null, setting); },
+            ex => { busy = false; Take(AlertDir.Resolve(setting, false), null, ex.Message, setting); });
     }
-    void Take(string json, string err)
+    void Take(AlertSource src, List<OrefAlert> all, string err, string setting)
     {
+        if (AlertDir.Canon(setting) != AlertDir.Canon(C == null ? null : C.alertSource)) { if (!Demo) Poll(); return; }
+        armedKey = AlertDir.Canon(C.alertSource);
         Checked = DateTime.Now;
-        if (err != null) { State = "err"; Build(); return; }
-        OrefAlert a = null; try { a = Oref.Parse(json); } catch { a = null; }
-        bool changed = (a == null) != (Active == null) || (a != null && Active != null && a.Id != Active.Id) || State != (a == null ? "ok" : "alert");
-        Active = a; State = a == null ? "ok" : "alert";
+        string oldCode = Source == null ? "" : Source.Code;
+        Source = src ?? AlertDir.Resolve(C.alertSource, false);
+        if (pulse != null && Source != null && Source.PollSec > 0) pulse.Interval = TimeSpan.FromSeconds(Source.PollSec);
+        if (err != null) { bool ch = State != "err"; State = "err"; if (ch) Build(); return; }
+        var mine = Oref.Mine(C.areas);
+        bool oref = Source != null && Source.Kind == "oref";
+        var rel = AlertDir.Relevant(all, mine, oref);
+        OrefAlert a = rel.Count > 0 ? rel[0] : null;
+        int matches = AlertDir.CountMatch(all, mine);
+        int elsewhere = 0;
+        if (mine.Count > 0 && a == null) elsewhere = AlertDir.CountMatch(all, null);
+        int more = (a == null || (mine.Count > 0 && !Oref.Match(a, mine))) ? 0 : Math.Max(0, matches - 1);
+        string newState = a == null ? "ok" : "alert";
+        string oldId = Active == null ? "" : Active.Id;
+        string newId = a == null ? "" : a.Id;
+        string newCode = Source == null ? "" : Source.Code;
+        bool nowMe = a != null && (mine.Count == 0 || Oref.Match(a, mine));
+        string mineKey = string.Join("|", mine.ToArray());
+        bool changed = State != newState || oldId != newId || Shown.Count != rel.Count || Elsewhere != elsewhere || More != more || oldCode != newCode || nowMe != shownMine || mineKey != shownMineKey;
+        Active = a; State = newState; Shown = rel; Elsewhere = elsewhere; More = more; shownMine = nowMe; shownMineKey = mineKey;
         if (a != null) { a.Seen = DateTime.Now; Last = a; }
         if (a != null && a.Id != lastId)
         {
-            lastId = a.Id; var mine = Oref.Mine(C.areas);
-            if (!C.mute && (mine.Count == 0 || Oref.Match(a, mine))) { try { System.Media.SystemSounds.Exclamation.Play(); } catch { } }
+            lastId = a.Id;
+            bool inMine = mine.Count == 0 || Oref.Match(a, mine);
+            bool loud = oref || a.Rank >= 4;
+            if (!C.mute && inMine && loud) { try { System.Media.SystemSounds.Exclamation.Play(); } catch { } }
         }
         if (changed) Build();
     }
     public bool Mine(OrefAlert a) { return Oref.Match(a, Oref.Mine(C.areas)); }
     protected override void Build()
     {
+        string key = AlertDir.Canon(C.alertSource);
+        if (armedKey != null && armedKey != key)
+        {
+            Active = null; Shown = new List<OrefAlert>(); Elsewhere = 0; More = 0; State = "wait"; lastId = ""; Source = null; shownMine = false; shownMineKey = "";
+            var guess = AlertDir.Resolve(C.alertSource, false);
+            if (pulse != null && guess != null) pulse.Interval = TimeSpan.FromSeconds(guess.PollSec);
+            armedKey = key;
+            if (!Demo && !busy) Poll();
+        }
+        else if (armedKey == null) armedKey = key;
+        var src = Source ?? AlertDir.Resolve(C.alertSource, false);
+        bool oref = src != null && src.Kind == "oref";
         var root = new StackPanel { Width = W };
         root.Children.Add(Head("\uE7BA", L.T("התרעות חירום")));
+        if (src != null) { var who = Wrap(src.Line(), 12.5, true, 0.9); who.Margin = new Thickness(0, 0, 0, 8); root.Children.Add(who); }
         var mine = Oref.Mine(C.areas);
         if (State == "alert" && Active != null)
         {
-            bool me = Oref.Match(Active, mine);
-            var box = new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(12), Background = new SolidColorBrush(Color.FromArgb(me || mine.Count == 0 ? (byte)0xE6 : (byte)0x70, 0xD7, 0x26, 0x2E)) };
+            bool me = mine.Count == 0 || Oref.Match(Active, mine);
+            byte alpha = (byte)(me ? 0xE6 : 0x70);
+            Color bg = oref || Active.Rank >= 4 ? Color.FromArgb(alpha, 0xD7, 0x26, 0x2E) : Active.Rank >= 3 ? Color.FromArgb(alpha, 0xE6, 0x7E, 0x22) : Color.FromArgb(alpha, 0xB8, 0x86, 0x0B);
+            var box = new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(12), Background = new SolidColorBrush(bg) };
             var sp = new StackPanel();
             var tt = T(me ? L.T("התרעה באזור שלך") : L.T("התרעה פעילה"), 15, true, 1); tt.Foreground = Brushes.White; sp.Children.Add(tt);
-            if (Active.Title.Length > 0) { var t2 = new TextBlock { Text = Active.Title, Foreground = Brushes.White, FontSize = 13, TextWrapping = TextWrapping.Wrap, MaxWidth = W - 24 }; sp.Children.Add(t2); }
-            var ar = new TextBlock { Text = string.Join(", ", Active.Areas.Take(8)) + (Active.Areas.Count > 8 ? " " + string.Format(L.T("ועוד {0}"), Active.Areas.Count - 8) : ""), Foreground = new SolidColorBrush(Color.FromArgb(0xE0, 255, 255, 255)), FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxWidth = W - 24, Margin = new Thickness(0, 4, 0, 0) };
-            sp.Children.Add(ar);
-            if (Active.Desc.Length > 0) sp.Children.Add(new TextBlock { Text = Active.Desc, Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, MaxWidth = W - 24, Margin = new Thickness(0, 6, 0, 0) });
+            string title = Active.Title ?? "";
+            if (title.Length > 0) { var t2 = new TextBlock { Text = title, Foreground = Brushes.White, FontSize = 13, TextWrapping = TextWrapping.Wrap, MaxWidth = W - 24 }; sp.Children.Add(t2); }
+            var areas = Active.Areas ?? new List<string>();
+            if (areas.Count > 0)
+            {
+                var ar = new TextBlock { Text = string.Join(", ", areas.Take(8)) + (areas.Count > 8 ? " " + string.Format(L.T("ועוד {0}"), areas.Count - 8) : ""), Foreground = new SolidColorBrush(Color.FromArgb(0xE0, 255, 255, 255)), FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxWidth = W - 24, Margin = new Thickness(0, 4, 0, 0) };
+                sp.Children.Add(ar);
+            }
+            if (!string.IsNullOrEmpty(Active.Desc)) sp.Children.Add(new TextBlock { Text = Active.Desc, Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, MaxWidth = W - 24, Margin = new Thickness(0, 6, 0, 0) });
+            if (More > 0) sp.Children.Add(new TextBlock { Text = string.Format(L.T("עוד {0} התרעות"), More), Foreground = Brushes.White, FontSize = 12, Margin = new Thickness(0, 6, 0, 0) });
             box.Child = sp; root.Children.Add(box);
         }
         else
@@ -366,14 +422,22 @@ class AlertsWidget : V14Card
             bool ok = State == "ok";
             var dot = new Ellipse { Width = 12, Height = 12, Fill = new SolidColorBrush(ok ? Up : State == "err" ? Color.FromRgb(0xFF, 0xC4, 0x2E) : Color.FromArgb(0x80, 128, 128, 128)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
             row.Children.Add(dot);
-            row.Children.Add(T(ok ? L.T("אין התרעות פעילות") : State == "err" ? L.T("אין חיבור לפיקוד העורף") : L.T("מתחבר…"), 15, true, 1));
+            string errText = oref ? L.T("אין חיבור לפיקוד העורף") : L.T("אין חיבור למקור ההתרעות");
+            row.Children.Add(T(ok ? L.T("אין התרעות פעילות") : State == "err" ? errText : L.T("מתחבר…"), 15, true, 1));
             root.Children.Add(row);
-            if (State == "err") { var e1 = Wrap(L.T("המידע של פיקוד העורף זמין רק מחיבור אינטרנט בישראל."), 11.5, false, 0.6); e1.Margin = new Thickness(0, 4, 0, 0); root.Children.Add(e1); }
+            if (State == "err" && oref) { var e1 = Wrap(L.T("המידע של פיקוד העורף זמין רק מחיבור אינטרנט בישראל."), 11.5, false, 0.6); e1.Margin = new Thickness(0, 4, 0, 0); root.Children.Add(e1); }
+            if (State == "ok" && Elsewhere > 0) { var el = Wrap(string.Format(L.T("יש {0} התרעות במקומות אחרים"), Elsewhere), 12, false, 0.7); el.Margin = new Thickness(0, 4, 0, 0); root.Children.Add(el); }
         }
         var info = Wrap((mine.Count > 0 ? string.Format(L.T("האזורים שלך: {0}"), string.Join(", ", mine.Take(4)) + (mine.Count > 4 ? "…" : "")) : L.T("כל הארץ")) + (Checked > DateTime.MinValue ? " · " + string.Format(L.T("עודכן {0}"), Checked.ToString("HH:mm:ss")) : ""), 11.5, false, 0.55);
         info.Margin = new Thickness(0, 8, 0, 0); root.Children.Add(info);
-        if (Last != null && State != "alert") { var la = Wrap(string.Format(L.T("התרעה אחרונה שנראתה: {0}"), Last.Seen.ToString("HH:mm") + " · " + string.Join(", ", Last.Areas.Take(3))), 11.5, false, 0.55); root.Children.Add(la); }
-        var src = Wrap(L.T("מקור: פיקוד העורף (oref.org.il). לא מחליף את האפליקציה הרשמית ואת הצפירות."), 10.5, false, 0.42); src.Margin = new Thickness(0, 6, 0, 0); root.Children.Add(src);
+        if (Last != null && State != "alert")
+        {
+            var laAreas = Last.Areas ?? new List<string>();
+            var la = Wrap(string.Format(L.T("התרעה אחרונה שנראתה: {0}"), Last.Seen.ToString("HH:mm") + (laAreas.Count > 0 ? " · " + string.Join(", ", laAreas.Take(3)) : "")), 11.5, false, 0.55);
+            root.Children.Add(la);
+        }
+        string foot = oref ? L.T("מקור: פיקוד העורף (oref.org.il). לא מחליף את האפליקציה הרשמית ואת הצפירות.") : string.Format(L.T("מקור: {0}"), src == null ? "" : src.Line());
+        var footEl = Wrap(foot, 10.5, false, 0.42); footEl.Margin = new Thickness(0, 6, 0, 0); root.Children.Add(footEl);
         Card.Child = root;
     }
 }
@@ -550,6 +614,7 @@ class RadioWidget : V14Card
 class NewsWidget : V14Card
 {
     public List<NewsItem> Items; public string Err = ""; bool busy; DateTime got;
+    int loadGen; string loadedFeed, pendingFeed;
     public string Feed { get { return News.OkUrl(C.feed) ? C.feed : News.DefaultFeed(L.Code); } }
     public NewsWidget(WCfg c) : base("news", c)
     {
@@ -557,11 +622,21 @@ class NewsWidget : V14Card
         Every(60, () => { if ((DateTime.UtcNow - got).TotalMinutes >= 15) Load(); }).Start(); Loaded += (s, e) => Load();
     }
     int Rows { get { return Math.Max(3, Math.Min(10, C.rows)); } }
-    public void LoadNow() { try { Items = News.Parse(News.Get(Feed), Rows); Err = ""; } catch (Exception ex) { Err = ex.Message; } Build(); }
+    public void LoadNow() { try { Items = News.Parse(News.Get(Feed), Rows); Err = ""; loadedFeed = Feed; } catch (Exception ex) { Err = ex.Message; } Build(); }
     void Load()
     {
-        if (busy) return; busy = true; got = DateTime.UtcNow; string f = Feed; int n = Rows;
-        WNet.Async(Dispatcher, () => News.Parse(News.Get(f), n), r => { busy = false; Items = r; Err = ""; Build(); }, ex => { busy = false; Err = ex.Message; got = DateTime.UtcNow.AddMinutes(-10); Build(); });
+        string f = Feed; if (busy && pendingFeed == f) return;
+        busy = true; pendingFeed = f; got = DateTime.UtcNow; int n = Rows; int gen = ++loadGen;
+        WNet.Async(Dispatcher, () => News.Parse(News.Get(f), n), r => { if (gen != loadGen) return; busy = false; Items = r; Err = ""; loadedFeed = f; Build(); }, ex => { if (gen != loadGen) return; busy = false; Err = ex.Message; got = DateTime.UtcNow.AddMinutes(-10); Build(); });
+    }
+    public override void ApplyLanguage()
+    {
+        base.ApplyLanguage();
+        if (Demo) return;
+        string f = Feed;
+        bool wrong = loadedFeed != null && loadedFeed != f;
+        bool inflight = busy && pendingFeed != null && pendingFeed != f;
+        if (wrong || inflight) Load();
     }
     public override void Refresh(WidgetsCfg all) { }
     protected override void Build()
@@ -578,7 +653,7 @@ class NewsWidget : V14Card
                 var ii = it;
                 var sp = new StackPanel { Tag = "ia", Margin = new Thickness(0, 4, 0, 6), Background = Brushes.Transparent, Cursor = string.IsNullOrEmpty(it.Link) ? Cursors.Arrow : Cursors.Hand };
                 var tt = T(it.Title, 13, true, 0.95); tt.TextWrapping = TextWrapping.Wrap; tt.TextTrimming = TextTrimming.CharacterEllipsis; tt.MaxHeight = 38; tt.MaxWidth = W + 40; tt.FlowDirection = IsRtl(it.Title) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight; tt.TextAlignment = TextAlignment.Left; sp.Children.Add(tt);
-                if (it.When > DateTime.MinValue) sp.Children.Add(T(Ago.Of(it.When, now), 11, false, 0.5));
+                if (it.When > DateTime.MinValue) { string ago; try { ago = Ago.Of(it.When, now); } catch { ago = ""; } if (ago.Length > 0) sp.Children.Add(T(ago, 11, false, 0.5)); }
                 sp.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (!Demo) News.Open(ii.Link); };
                 root.Children.Add(sp);
             }
@@ -596,12 +671,12 @@ class CookingWidget : V14Card
     public CookingWidget(WCfg c) : base("cooking", c)
     {
         tick = Every(1, Tick);
-        if (Demo) { var n = DateTime.Now; Runs.Add(new CookRun { Name = L.T("פסטה"), End = n.AddSeconds(6 * 60 + 42), TotalSec = 600 }); Runs.Add(new CookRun { Name = L.T("ביצה רכה"), End = n.AddSeconds(-5), TotalSec = 360, Done = true }); }
+        if (Demo) { var n = DateTime.Now; Runs.Add(new CookRun { Name = "פסטה", BuiltIn = true, End = n.AddSeconds(6 * 60 + 42), TotalSec = 600 }); Runs.Add(new CookRun { Name = "ביצה רכה", BuiltIn = true, End = n.AddSeconds(-5), TotalSec = 360, Done = true }); }
     }
     public void Start(CookPreset p)
     {
         if (Runs.Count >= 4) Runs.RemoveAt(0);
-        Runs.Add(new CookRun { Name = p.BuiltIn ? L.T(p.Name) : p.Name, End = DateTime.Now.AddMinutes(p.Min), TotalSec = p.Min * 60 });
+        Runs.Add(new CookRun { Name = p.Name ?? "", BuiltIn = p.BuiltIn, End = DateTime.Now.AddMinutes(p.Min), TotalSec = p.Min * 60 });
         if (!Demo) tick.Start(); Build();
     }
     public void Tick() { TickAt(DateTime.Now); }
@@ -617,6 +692,7 @@ class CookingWidget : V14Card
     }
     static void Beep() { var t = TestBeep; if (t != null) { t(); return; } try { System.Media.SystemSounds.Exclamation.Play(); } catch { } }
     public void Remove(CookRun r) { Runs.Remove(r); if (Runs.Count == 0) tick.Stop(); Build(); }
+    static string RunName(CookRun r) { return r != null && r.BuiltIn ? L.T(r.Name) : (r == null ? "" : r.Name); }
     public void AddMinute(CookRun r) { if (r.Done) { r.Done = false; r.End = DateTime.Now.AddMinutes(1); r.TotalSec = 60; } else { r.End = r.End.AddMinutes(1); r.TotalSec += 60; } if (!Demo) tick.Start(); Build(); }
     protected override void Build()
     {
@@ -629,7 +705,7 @@ class CookingWidget : V14Card
             var box = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 8, 6, 8), Margin = new Thickness(0, 0, 0, 8), Background = r.Done ? new SolidColorBrush(Color.FromArgb(0xD0, Down.R, Down.G, Down.B)) : Fg(0.08) };
             var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var sp = new StackPanel();
-            var nm = T(r.Name, 12.5, true, 0.85); if (r.Done) nm.Foreground = Brushes.White; sp.Children.Add(nm);
+            var nm = T(RunName(r), 12.5, true, 0.85); if (r.Done) nm.Foreground = Brushes.White; sp.Children.Add(nm);
             var tm = T(r.Done ? L.T("מוכן!") : Cooking.Clock(left), 22, true, 1); if (r.Done) tm.Foreground = Brushes.White; tm.FlowDirection = FlowDirection.LeftToRight; tm.HorizontalAlignment = L.Flow == FlowDirection.RightToLeft ? HorizontalAlignment.Right : HorizontalAlignment.Left; sp.Children.Add(tm);
             if (!r.Done) sp.Children.Add(Bar(1 - left.TotalSeconds / Math.Max(1, r.TotalSec), AccentC, W - 110));
             g.Children.Add(sp);

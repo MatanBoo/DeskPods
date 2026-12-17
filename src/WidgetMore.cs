@@ -237,7 +237,7 @@ class NoteWidget : DeskCard
         return wp;
     }
     FrameworkElement sw;
-    bool editing; TextBox box; System.Windows.Threading.DispatcherTimer deb;
+    bool editing, langRefresh; TextBox box; System.Windows.Threading.DispatcherTimer deb;
     public NoteWidget(WCfg c) : this("note", c) { }
     public NoteWidget(string kind, WCfg c) : base(kind, c) { MouseDoubleClick += (s, e) => { if (!editing) { e.Handled = true; BeginEdit(); } }; }
     public bool Editing { get { return editing; } }
@@ -250,9 +250,17 @@ class NoteWidget : DeskCard
         items.Add(new MItem(L.T("צבע הפתק"), "\uE790", BeginEdit));
         items.Add(new MItem(L.T("מחק פתק"), "\uE74D", () => DeleteAsk(Kind, C.text)));
     }
+    public override void ApplyLanguage()
+    {
+        FlowDirection = L.Flow;
+        langRefresh = true;
+        try { Build(); }
+        catch (Exception ex) { Crash.Log("widget-lang " + Kind, ex); }
+        finally { langRefresh = false; }
+    }
     protected override void Build()
     {
-        if (editing) return;   // a save while typing must not throw away the text box
+        if (editing) { if (langRefresh) RefreshEditing(); return; }   // a save while typing must not throw away the text box
         string txt = string.IsNullOrWhiteSpace(C.text) ? L.T("פתק ריק. לחיצה כפולה כדי לכתוב בו.") : C.text;
         var tb = T(txt, 15, false, string.IsNullOrWhiteSpace(C.text) ? 0.55 : 0.95);
         tb.TextWrapping = TextWrapping.Wrap; tb.TextTrimming = TextTrimming.None; tb.MaxWidth = C.orient == "h" ? 380 : 240; tb.MinWidth = 160; tb.Tag = "note-view";
@@ -270,6 +278,23 @@ class NoteWidget : DeskCard
         var plus = IconBtn("", 10, () => NewNear(this)); plus.ToolTip = L.T("פתק חדש"); plus.Tag = "ia"; plus.Name = "notePlus"; Grid.SetColumn(plus, 1); g.Children.Add(plus);
         return g;
     }
+    // language changed while the note is open for typing: new header, hint and direction, same box and text
+    void RefreshEditing()
+    {
+        if (box == null) return;
+        int caret = box.CaretIndex, selStart = box.SelectionStart, selLen = box.SelectionLength;
+        bool focused = box.IsKeyboardFocused;
+        string keep = box.Text ?? "";
+        var parent = box.Parent as Panel; if (parent != null) parent.Children.Remove(box);
+        box.FlowDirection = L.Flow; box.Foreground = Fg(0.95); box.CaretBrush = Fg(0.95); box.Background = Fg(0.08);
+        if (box.Text != keep) box.Text = keep;
+        var hint = T(L.T("Esc או לחיצה מחוץ לפתק כדי לסיים. נשמר לבד."), 11, false, 0.5); hint.Margin = new Thickness(0, 6, 0, 0); hint.TextWrapping = TextWrapping.Wrap; hint.MaxWidth = 260;
+        sw = Swatches();
+        var sp = new StackPanel(); sp.Children.Add(Head()); sp.Children.Add(box); sp.Children.Add(sw); sp.Children.Add(hint); Card.Child = sp; Tint();
+        int n = box.Text == null ? 0 : box.Text.Length;
+        box.SelectionStart = Math.Min(selStart, n); box.SelectionLength = Math.Min(selLen, Math.Max(0, n - box.SelectionStart)); box.CaretIndex = Math.Min(caret, n);
+        if (focused) { try { box.Focus(); } catch { } }
+    }
     // inline editing: the window may take the keyboard only while editing (otherwise it never steals focus)
     public void BeginEdit()
     {
@@ -284,7 +309,7 @@ class NoteWidget : DeskCard
         deb.Tick += (s, e) => { deb.Stop(); SaveText(box.Text); };
         box.TextChanged += (s, e) => { deb.Stop(); deb.Start(); };
         box.PreviewKeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape || (e.Key == System.Windows.Input.Key.Enter && (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Control) != 0)) { e.Handled = true; EndEdit(true); } };
-        box.LostKeyboardFocus += (s, e) => { if (editing && !IsActive) EndEdit(true); };
+        box.LostKeyboardFocus += (s, e) => { if (editing && !langRefresh && !IsActive) EndEdit(true); };
         Deactivated += OnDeact;
         if (!NoPlace)
         {
@@ -368,6 +393,7 @@ class TimerState
 class TimerWidget : DeskCard
 {
     readonly DispatcherTimer t; TimerState st; string cfgKey = "";
+    public TimerState State { get { return st; } }
     TextBlock big, phase; System.Windows.Shapes.Path arc; Border playBtn;
     public TimerWidget(WCfg c) : base("timer", c)
     {

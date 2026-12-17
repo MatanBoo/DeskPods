@@ -15,6 +15,8 @@ using System.Windows.Threading;
 // ---------------------------------------------------------------- updates (opt-in): GitHub Releases of MatanBoo/DeskPods only
 // DeskPods is offline by default. The only network code in the app lives in this file, and it runs only when the user
 // clicks "Check for updates" in Settings or turned on "Automatic updates" (Settings.autoUpdate, off by default).
+// Microsoft Store (MSIX) builds never use it: Pkg.IsPackaged is true, and every check, download and swap no-ops.
+// The Store is the only updater for those builds. GitHub / portable / Setup.exe builds are unchanged.
 public class UpdateInfo
 {
     public string Version;     // "0.9.5-beta"
@@ -67,7 +69,8 @@ static class Updater
         "יש עדכון ל-DeskPods",
         "גרסה {0} מוכנה. לחץ כאן כדי להתקין ולהפעיל מחדש.",
         "בדיקה אחרונה: {0}",
-        "בדיקת עדכונים ידנית מ-GitHub Releases בלבד. DeskPods לא מתחבר לאינטרנט אלא אם לוחצים כאן או מפעילים עדכונים אוטומטיים." };
+        "בדיקת עדכונים ידנית מ-GitHub Releases בלבד. DeskPods לא מתחבר לאינטרנט אלא אם לוחצים כאן או מפעילים עדכונים אוטומטיים.",
+        "העדכונים מנוהלים אוטומטית על ידי Microsoft Store." };
 
     // ---- versions: "v0.9.2-beta", "0.9.2", "1.0.0", "1.0.0-rc.1"; 0.9.2 > 0.9.2-beta > 0.9.1-beta
     static void Parse(string v, out int[] nums, out string[] pre)
@@ -165,12 +168,17 @@ static class Updater
         if (last > nowUtc.AddMinutes(5)) return true;   // clock moved back: check again
         return (nowUtc - last).TotalHours >= CheckHours;
     }
-    public static bool ShouldAutoCheck(Settings s, DateTime nowUtc) { return s != null && s.autoUpdate && DueForCheck(s.lastUpdateCheckUtc, nowUtc); }
+    public static bool ShouldAutoCheck(Settings s, DateTime nowUtc)
+    {
+        if (Pkg.IsPackaged) return false;   // Microsoft Store builds are updated only by the Store
+        return s != null && s.autoUpdate && DueForCheck(s.lastUpdateCheckUtc, nowUtc);
+    }
     public static string NowIso() { return DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture); }
 
     // ---- HTTP (never called by --selftest)
     static HttpWebResponse Http(string url, string accept)
     {
+        if (Pkg.IsPackaged) throw new InvalidOperationException("Microsoft Store builds do not download updates from GitHub.");
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)3072;
         string cur = url;
         for (int hop = 0; hop < 6; hop++)
@@ -213,12 +221,14 @@ static class Updater
     // v0.14.0 version picker: the whole releases list (background thread only)
     public static string ReleasesJson()
     {
+        if (Pkg.IsPackaged) return "[]";
         using (var rs = Http(ApiUrl + "?per_page=100", "application/vnd.github+json"))
         using (var sr = new StreamReader(rs.GetResponseStream(), Encoding.UTF8)) return sr.ReadToEnd();
     }
     // background thread only. Returns the newer release or null (up to date); records the check time.
     public static UpdateInfo Check()
     {
+        if (Pkg.IsPackaged) return null;
         string json;
         using (var rs = Http(ApiUrl + "?per_page=30", "application/vnd.github+json"))
         using (var sr = new StreamReader(rs.GetResponseStream(), Encoding.UTF8)) json = sr.ReadToEnd();
@@ -275,6 +285,7 @@ static class Updater
     // background thread only: downloads + verifies, returns the folder holding the new DeskPods.exe
     public static string Download(UpdateInfo u)
     {
+        if (Pkg.IsPackaged) return null;
         if (u == null || !IsTrustedUpdateUrl(u.ZipUrl)) throw new Exception("untrusted download URL");
         string dir = UpdDir;
         Directory.CreateDirectory(dir);
@@ -343,6 +354,7 @@ static class Updater
     public static bool Apply(UpdateInfo u, string newDir, out string err)
     {
         err = null;
+        if (Pkg.IsPackaged) return false;
         string exeDir = Path.GetDirectoryName(Store.Exe);
         if (!Store.DirWritable(exeDir))
         {
@@ -367,6 +379,7 @@ static class Updater
     }
     public static void OpenPage(UpdateInfo u)
     {
+        if (Pkg.IsPackaged) return;
         string url = u != null && IsTrustedUpdateUrl(u.HtmlUrl) ? u.HtmlUrl : ReleasesPage;
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
     }
@@ -390,10 +403,12 @@ static class Updater
     public static Action<UpdateInfo> OnAutoFound;
     public static void StartAuto(Dispatcher d)
     {
+        if (Pkg.IsPackaged) return;   // no timer and no GitHub check in a Microsoft Store build
         if (autoT != null) return;
         autoT = new DispatcherTimer(DispatcherPriority.Background, d) { Interval = TimeSpan.FromSeconds(15) };
         autoT.Tick += (s, e) =>
         {
+            if (Pkg.IsPackaged) { autoT.Stop(); return; }
             autoT.Interval = TimeSpan.FromMinutes(30);
             Settings st; try { st = Store.LoadSettings(); } catch { return; }
             if (!ShouldAutoCheck(st, DateTime.UtcNow)) return;     // autoUpdate off: no network call at all

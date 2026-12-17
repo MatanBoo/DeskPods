@@ -67,6 +67,7 @@ public class WCfg
     public List<string> items { get; set; }  // habits: the habits / cooking: "name | minutes" (null = the built-in ones)
     public List<string> log { get; set; }    // habits: "habit|yyyy-MM-dd" done
     public string areas { get; set; }     // alerts: the user's areas, comma separated ("" = the whole country)
+    public string alertSource { get; set; } // alerts: "auto", an ISO country, or "GLOBAL" (null / missing = auto, so older widgets.json files stay on auto)
     public bool mute { get; set; }        // alerts / cooking: no sound
     public string show { get; set; }      // word + quote: both | word | quote
     public string station { get; set; }   // radio: station name
@@ -196,7 +197,7 @@ static class WidgetStore
         });
     }
     public static readonly string[] Kinds = { "stocks", "music", "clock", "weather", "perf", "note", "timer", "calendar", "listen", "worldclock", "cammic", "steam", "ping", "downloads", "battery", "capture", "alerts", "water", "daily", "habits", "radio", "news", "cooking", "discord" };
-    // v0.14.0 new widgets Matan hasn't tested or used yet: the store marks them only "created by the creator" (not recommended, not verified)
+    // v0.14.0 new widgets Matan hasn't tested or used yet: the store marks them only "created by the developer" (not recommended, not verified)
     public static readonly string[] CreatorOnly = { "cammic", "steam", "ping", "downloads", "battery", "capture", "alerts", "water", "daily", "habits", "radio", "news", "cooking", "discord" };
     public static string FilePath { get { return Path.Combine(Store.Dir, "widgets.json"); } }
     static readonly JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
@@ -225,6 +226,7 @@ static class WidgetStore
         c.watch = c.watch.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim().ToUpperInvariant()).Distinct().ToList();
         c.compare = c.compare.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim().ToUpperInvariant()).Distinct().Take(8).ToList();
         foreach (var w in new[] { c.stocks, c.music, c.clock, c.weather, c.perf, c.note, c.timer, c.calendar, c.listen, c.worldclock, c.cammic, c.steam, c.ping, c.downloads, c.battery, c.capture, c.alerts, c.water, c.daily, c.habits, c.radio, c.news, c.cooking, c.discord }.Concat(c.pins).Concat(c.notes).Concat(c.community)) FixOne(w);
+        if (c.alerts != null) c.alerts.alertSource = AlertDir.Canon(c.alerts.alertSource);
         if (c.version < 2) { foreach (var k in Kinds) { var w = c.Get(k); if (w != null && w.on) w.added = true; } c.version = 2; }   // keep the user's own setup
         foreach (var k in Kinds) { var w = c.Get(k); if (w != null && w.on) w.added = true; }
         foreach (var w in c.community) w.added = true;
@@ -442,6 +444,7 @@ abstract class DeskCard : Window
     protected readonly ScaleTransform Zoom = new ScaleTransform(1, 1);
     protected Color AccentC = Color.FromRgb(0x0A, 0x84, 0xFF);
     bool down, dragging; Native.POINT sp; int wx0, wy0; int appliedStamp = -1;
+    Action onLang;
     public static bool NoPlace;      // selftest: never touch the real desktop z-order
     public static bool Demo;         // --officialshots: demo data only, nothing live
 
@@ -493,6 +496,18 @@ abstract class DeskCard : Window
             else OnBodyClick();
         };
         MouseRightButtonUp += (s, e) => { e.Handled = true; ShowMenu(); };
+        onLang = () =>
+        {
+            try
+            {
+                if (Dispatcher == null || Dispatcher.HasShutdownStarted) return;
+                if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(new Action(ApplyLanguage)); return; }
+                ApplyLanguage();
+            }
+            catch (Exception ex) { Crash.Log("widget-lang", ex); }
+        };
+        L.Changed += onLang;
+        Closed += (s, e) => { L.Changed -= onLang; };
     }
     static bool IsInteractive(DependencyObject d)
     {
@@ -578,6 +593,13 @@ abstract class DeskCard : Window
         FlowDirection = L.Flow;
         Build();
         if (IsLoaded) Place(false);
+    }
+    // language switch: rebuild the words and the reading direction, and leave the window where it is
+    public virtual void ApplyLanguage()
+    {
+        FlowDirection = L.Flow;
+        try { Build(); }
+        catch (Exception ex) { Crash.Log("widget-lang " + Kind, ex); }
     }
     protected abstract void Build();
     // the window's top-left in physical pixels (null before it has a window)
