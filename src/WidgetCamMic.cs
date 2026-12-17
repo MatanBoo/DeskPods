@@ -267,7 +267,7 @@ class CamMicWidget : DeskCard
         var micRow = new StackPanel { Orientation = Orientation.Horizontal, Width = 232, Margin = h ? new Thickness(0, 0, 18, 10) : new Thickness(0, 0, 0, 12) };
         Color bc = none ? Color.FromArgb(0x30, 128, 128, 128) : mu ? Color.FromArgb(0xE6, Down.R, Down.G, Down.B) : Color.FromArgb(0xCC, AccentC.R, AccentC.G, AccentC.B);
         var btn = new Border { Tag = "ia", Width = 46, Height = 46, CornerRadius = new CornerRadius(23), Background = new SolidColorBrush(bc), Cursor = none ? Cursors.Arrow : Cursors.Hand, VerticalAlignment = VerticalAlignment.Center };
-        var bi = new TextBlock { Text = mu || none ? "\uEC54" : "\uE720", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 20, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var bi = new TextBlock { Text = mu || none ? "\uEC54" : "\uE720", FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 20, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         btn.Child = bi;
         btn.ToolTip = none ? L.T("לא נמצא מיקרופון") : mu ? L.T("לחץ כדי לבטל השתקה") : L.T("לחץ כדי להשתיק");
         btn.MouseLeftButtonUp += (s, e) => { e.Handled = true; try { ClickMic(); } catch (Exception ex) { Crash.Log("cammic-mute", ex); } };

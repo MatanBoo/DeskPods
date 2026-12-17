@@ -212,10 +212,16 @@ class BatteryWidget : V14Card
         Every(60, Poll).Start(); Loaded += (s, e) => Poll();
     }
     public void LoadNow() { Items = Batteries.Read(); Build(); }
+    static bool SameBatt(List<BattItem> a, List<BattItem> b)
+    {
+        if (a == null || b == null || a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++) if (a[i].Name != b[i].Name || a[i].Level != b[i].Level || a[i].Kind != b[i].Kind) return false;
+        return true;
+    }
     void Poll()
     {
         if (busy) return; busy = true;
-        WNet.Async(Dispatcher, () => Batteries.Read(), r => { busy = false; Items = r; Build(); }, ex => { busy = false; Items = Items ?? new List<BattItem>(); Build(); });
+        WNet.Async(Dispatcher, () => Batteries.Read(), r => { busy = false; if (SameBatt(Items, r)) return; Items = r; Build(); }, ex => { busy = false; Items = Items ?? new List<BattItem>(); Build(); });
     }
     protected override void Build()
     {
@@ -465,7 +471,7 @@ class HabitsWidget : V14Card
             var g = new Grid { Tag = "ia", Margin = new Thickness(0, 3, 0, 3), Background = Brushes.Transparent, Cursor = Cursors.Hand };
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var box = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Margin = new Thickness(0, 0, 10, 0), BorderThickness = new Thickness(on ? 0 : 2), BorderBrush = Fg(0.35), Background = on ? new SolidColorBrush(AccentC) : Brushes.Transparent };
-            if (on) { var ck = new TextBlock { Text = "\uE73E", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 12, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; box.Child = ck; }
+            if (on) { var ck = new TextBlock { Text = "\uE73E", FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 12, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; box.Child = ck; }
             g.Children.Add(box);
             var nm = T(h, 13.5, false, on ? 0.6 : 0.95); nm.VerticalAlignment = VerticalAlignment.Center; if (on) nm.TextDecorations = TextDecorations.Strikethrough; Grid.SetColumn(nm, 1); g.Children.Add(nm);
             if (streak > 0) { var stv = T(string.Format(L.T("{0} ימים ברצף"), streak), 11.5, true, 0.6); stv.VerticalAlignment = VerticalAlignment.Center; stv.Margin = new Thickness(8, 0, 0, 0); Grid.SetColumn(stv, 2); g.Children.Add(stv); }
@@ -521,7 +527,7 @@ class RadioWidget : V14Card
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         bool playing = State == "play" || State == "load";
         var btn = new Border { Tag = "ia", Width = 50, Height = 50, CornerRadius = new CornerRadius(25), Cursor = Cursors.Hand, Background = new SolidColorBrush(Color.FromArgb(0xDD, AccentC.R, AccentC.G, AccentC.B)), Margin = new Thickness(0, 0, 12, 0) };
-        btn.Child = new TextBlock { Text = playing ? "\uE71A" : "\uE768", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 20, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        btn.Child = new TextBlock { Text = playing ? "\uE71A" : "\uE768", FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 20, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         btn.ToolTip = playing ? L.T("עצור") : L.T("נגן");
         btn.MouseLeftButtonUp += (s, e) => { e.Handled = true; PlayStop(); };
         row.Children.Add(btn);
@@ -532,7 +538,7 @@ class RadioWidget : V14Card
         row.Children.Add(sp); root.Children.Add(row);
         var vol = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
         vol.Children.Add(Pill("", "\uE738", false, () => Vol(-10)));
-        var vt = T("\uE767", 14, false, 0.8); vt.FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"); vt.VerticalAlignment = VerticalAlignment.Center; vt.Margin = new Thickness(4, 0, 6, 6); vol.Children.Add(vt);
+        var vt = T("\uE767", 14, false, 0.8); vt.FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"); vt.VerticalAlignment = VerticalAlignment.Center; vt.Margin = new Thickness(4, 0, 6, 6); vol.Children.Add(vt);
         var vn = T(C.volume + "%", 12.5, true, 0.85); vn.VerticalAlignment = VerticalAlignment.Center; vn.Margin = new Thickness(0, 0, 10, 6); vn.FlowDirection = FlowDirection.LeftToRight; vol.Children.Add(vn);
         vol.Children.Add(Pill("", "\uE710", false, () => Vol(10)));
         root.Children.Add(vol);

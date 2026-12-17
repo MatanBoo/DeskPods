@@ -30,7 +30,7 @@ partial class ManagerWindow
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.Children.Add(title);
         var rot = new RotateTransform(isOpen() ? 180 : 0);
-        var chev = new TextBlock { Text = "\uE70D", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 13, Foreground = Brushes.White, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center,
+        var chev = new TextBlock { Text = "\uE70D", FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 13, Foreground = Brushes.White, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(8, 0, 8, title.Margin.Bottom), RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = rot };
         Grid.SetColumn(chev, 1); g.Children.Add(chev);
         g.MouseLeftButtonUp += (s, e) =>

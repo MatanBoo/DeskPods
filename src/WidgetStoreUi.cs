@@ -45,7 +45,7 @@ partial class ManagerWindow
     {
         return new Border { Width = size, Height = size, CornerRadius = new CornerRadius(size * 0.27), VerticalAlignment = VerticalAlignment.Top,
             Background = on ? new LinearGradientBrush(Color.FromArgb(0xCC, Accent.R, Accent.G, Accent.B), Color.FromArgb(0x77, Accent.R, Accent.G, Accent.B), 90) : (Brush)new SolidColorBrush(W(0x1E)),
-            Child = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = size * 0.42, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+            Child = new TextBlock { Text = glyph, FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = size * 0.42, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
     }
 
     void LoadCommunity()
@@ -183,7 +183,7 @@ partial class ManagerWindow
                 if (vid)
                 {
                     tg.Children.Add(new Border { Width = 46, Height = 46, CornerRadius = new CornerRadius(23), Background = new SolidColorBrush(Color.FromArgb(0xAA, 0, 0, 0)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                        Child = new TextBlock { Text = "\uE768", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 18, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
+                        Child = new TextBlock { Text = "\uE768", FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 18, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
                     th.ToolTip = L.T("הסרטון ייפתח בנגן או בדפדפן");
                 }
                 th.MouseLeftButtonUp += (s, e) => { if (vid) StoreMedia.Open(mm.Url, d.Host); else Enlarge(mm.Url, d.Host); };

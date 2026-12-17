@@ -145,6 +145,12 @@ static class GpuInfo
         name = p[0].Trim(); use = num(p[1]); used = num(p[2]); total = num(p[3]); temp = num(p[4]);
         return !double.IsNaN(use);
     }
+    static void DropCounters()
+    {
+        var e = eng; var m = mem; eng = null; mem = null;
+        if (e != null) foreach (var c in e) { try { c.Dispose(); } catch { } }
+        if (m != null) foreach (var c in m) { try { c.Dispose(); } catch { } }
+    }
     public static void Poll()
     {
         if (System.Threading.Interlocked.Exchange(ref busy, 1) == 1) return;
@@ -157,14 +163,20 @@ static class GpuInfo
                 using (var pr = System.Diagnostics.Process.Start(psi))
                 {
                     pr.PriorityClass = System.Diagnostics.ProcessPriorityClass.BelowNormal;
-                    string o = pr.StandardOutput.ReadLine(); pr.WaitForExit(3000);
+                    try { pr.BeginErrorReadLine(); } catch { }   // unread stderr fills the pipe and stalls ReadLine
+                    string o = null; var done = new System.Threading.ManualResetEvent(false);
+                    System.Threading.ThreadPool.QueueUserWorkItem(_ => { try { o = pr.StandardOutput.ReadLine(); } catch { } finally { try { done.Set(); } catch { } } });
+                    bool got = done.WaitOne(4000);
+                    if (!got || !pr.WaitForExit(3000)) { try { if (!pr.HasExited) pr.Kill(); } catch { } if (!got) done.WaitOne(1000); }
+                    done.Dispose();
                     string n; double u, mu, mt, t;
-                    if (ParseSmi(o, out n, out u, out mu, out mt, out t)) { Name = n; Usage = u; MemUsedMb = mu; MemTotalMb = mt; Temp = t; Has = true; Source = "nvidia-smi"; return; }
+                    if (got && ParseSmi(o, out n, out u, out mu, out mt, out t)) { Name = n; Usage = u; MemUsedMb = mu; MemTotalMb = mt; Temp = t; Has = true; Source = "nvidia-smi"; return; }
                 }
             }
             // any GPU: Windows performance counters (usage of the 3D engines, dedicated memory in use)
             if (eng == null || (DateTime.UtcNow - engAt).TotalSeconds > 30)
             {
+                DropCounters();
                 var cat = new System.Diagnostics.PerformanceCounterCategory("GPU Engine");
                 eng = cat.GetInstanceNames().Where(i => i.EndsWith("engtype_3D")).Select(i => new System.Diagnostics.PerformanceCounter("GPU Engine", "Utilization Percentage", i, true)).ToList();
                 var mc = new System.Diagnostics.PerformanceCounterCategory("GPU Adapter Memory");

@@ -6,7 +6,6 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 
 partial class ManagerWindow
 {
@@ -43,16 +42,16 @@ partial class ManagerWindow
     FrameworkElement BadgeIcon(int which, double size)
     {
         var g = new Grid { Width = size + 4, Height = size + 4, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent, Tag = "badge:" + (which == 0 ? "recommended" : which == 1 ? "developer" : "verified") };
-        if (which == 0) g.Children.Add(new TextBlock { Text = "\uE735", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = size, Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xC4, 0x2E)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        if (which == 0) g.Children.Add(new TextBlock { Text = "\uE735", FontFamily = Glass.Face("Segoe MDL2 Assets"), FontSize = size, Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xC4, 0x2E)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
         else if (which == 1)
         {
             g.Children.Add(new System.Windows.Shapes.Ellipse { Width = size + 2, Height = size + 2, Fill = new SolidColorBrush(Accent) });
-            g.Children.Add(new TextBlock { Text = "\uE73E", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = size * 0.62, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.Bold });
+            g.Children.Add(new TextBlock { Text = "\uE73E", FontFamily = Glass.Face("Segoe MDL2 Assets"), FontSize = size * 0.62, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.Bold });
         }
         else
         {
-            g.Children.Add(new TextBlock { Text = "\uEA18", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = size, Foreground = new SolidColorBrush(Color.FromRgb(0x34, 0xC7, 0x59)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
-            g.Children.Add(new TextBlock { Text = "\uE73E", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = size * 0.45, Foreground = Brushes.White, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, size * 0.08) });
+            g.Children.Add(new TextBlock { Text = "\uEA18", FontFamily = Glass.Face("Segoe MDL2 Assets"), FontSize = size, Foreground = new SolidColorBrush(Color.FromRgb(0x34, 0xC7, 0x59)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+            g.Children.Add(new TextBlock { Text = "\uE73E", FontFamily = Glass.Face("Segoe MDL2 Assets"), FontSize = size * 0.45, Foreground = Brushes.White, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, size * 0.08) });
         }
         // the tooltip opens right next to the icon, fast
         var tip = new ToolTip { Content = L.T(BadgeTips[which]), Placement = PlacementMode.Right, HorizontalOffset = 4, PlacementTarget = g };
@@ -105,7 +104,7 @@ partial class ManagerWindow
         var b = new Border { CornerRadius = new CornerRadius(18), Background = new SolidColorBrush(W(0x14)), Cursor = Cursors.Hand, Tag = "store-item:" + it.Key, ClipToBounds = true };
         var sp = new StackPanel();
         var pic = new Border { Height = 170, CornerRadius = new CornerRadius(18, 18, 0, 0), Background = new LinearGradientBrush(Color.FromArgb(0x55, Accent.R, Accent.G, Accent.B), Color.FromArgb(0x22, 255, 255, 255), 35), Tag = "store-shot", FlowDirection = FlowDirection.LeftToRight };   // images never mirror in RTL
-        var gl = new TextBlock { Text = it.Glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 54, Foreground = new SolidColorBrush(W(0xCC)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var gl = new TextBlock { Text = it.Glyph, FontFamily = Glass.Face("Segoe MDL2 Assets"), FontSize = 54, Foreground = new SolidColorBrush(W(0xCC)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         pic.Child = gl;
         string host; string shot = ShotOf(it, out host);
         if (shot != "") LoadImg(shot, host, 600, bmp => { pic.Child = null; pic.Background = new ImageBrush(bmp) { Stretch = Stretch.UniformToFill, AlignmentY = AlignmentY.Top }; });
@@ -148,7 +147,7 @@ partial class ManagerWindow
             string vv = v; bool on = (wcfg.storeView ?? "grid") == v;
             var bt = new Border { Width = 34, Height = 30, CornerRadius = new CornerRadius(v == "grid" ? 10 : 0, v == "list" ? 10 : 0, v == "list" ? 10 : 0, v == "grid" ? 10 : 0), Cursor = Cursors.Hand, Tag = "store-view:" + v,
                 Background = on ? new SolidColorBrush(Accent) : new SolidColorBrush(W(0x22)), ToolTip = v == "grid" ? L.T("תצוגת כרטיסים") : L.T("תצוגת רשימה"),
-                Child = new TextBlock { Text = v == "grid" ? "\uF0E2" : "\uE8FD", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+                Child = new TextBlock { Text = v == "grid" ? "\uF0E2" : "\uE8FD", FontFamily = Glass.Face("Segoe MDL2 Assets"), FontSize = 14, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
             bt.MouseLeftButtonUp += (s, e) => { if (wcfg.storeView == vv) return; wcfg = WidgetStore.Update(c => c.storeView = vv); BuildMain(); };
             sp.Children.Add(bt);
         }

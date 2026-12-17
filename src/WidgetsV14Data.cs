@@ -13,7 +13,6 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
@@ -316,8 +315,12 @@ static class Oref
         rq.Timeout = 6000; rq.ReadWriteTimeout = 6000; rq.UserAgent = WNet.UserAgent; rq.Accept = "application/json";
         rq.Referer = "https://www.oref.org.il/"; rq.Headers["X-Requested-With"] = "XMLHttpRequest";
         rq.AutomaticDecompression = DecompressionMethods.GZip;
-        using (var rs = (HttpWebResponse)rq.GetResponse())
-        using (var sr = new StreamReader(rs.GetResponseStream(), Encoding.UTF8)) return sr.ReadToEnd();
+        try
+        {
+            using (var rs = (HttpWebResponse)rq.GetResponse())
+            using (var sr = new StreamReader(rs.GetResponseStream(), Encoding.UTF8)) return sr.ReadToEnd();
+        }
+        catch (WebException ex) { WNet.Release(ex); throw; }
     }
     // the feed is empty when there is no alert, else {"id","cat","title","data":[areas],"desc"}
     public static OrefAlert Parse(string json)
@@ -502,6 +505,11 @@ static class News
         var rq = (HttpWebRequest)WebRequest.Create(url);
         rq.Timeout = 12000; rq.ReadWriteTimeout = 12000; rq.UserAgent = WNet.UserAgent; rq.Accept = "application/rss+xml, application/atom+xml, application/xml, text/xml, */*";
         rq.AutomaticDecompression = DecompressionMethods.GZip;
+        try { return ReadFeed(rq); }
+        catch (WebException ex) { WNet.Release(ex); throw; }
+    }
+    static string ReadFeed(HttpWebRequest rq)
+    {
         using (var rs = (HttpWebResponse)rq.GetResponse())
         using (var ms = new MemoryStream())
         {

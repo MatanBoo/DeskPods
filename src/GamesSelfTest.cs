@@ -201,6 +201,13 @@ public static class GamesSelfTest
         var sg = new GameInfo { Id = "4859720", Launcher = "Steam", Name = "Nekome" }; GameScan.FindSteamArt(steam, sg);
         chk("games art: newer Steam cache layout -> the cover comes from library_capsule, the small icon from the <hash>.jpg",
             sg.ArtPortrait != null && sg.ArtPortrait.EndsWith("library_capsule.jpg") && sg.ArtHero != null && sg.ArtIcon != null && sg.ArtIcon.EndsWith(hex + ".jpg"));
+        string tinyDir = Path.Combine(tmp, "tiny-logo"); Directory.CreateDirectory(tinyDir);
+        string tinyLogo = Path.Combine(tinyDir, "logo.png"), tinyHero = Path.Combine(tinyDir, "hero.png");
+        using (var b = new System.Drawing.Bitmap(32, 32)) { using (var g = System.Drawing.Graphics.FromImage(b)) g.Clear(System.Drawing.Color.Red); b.Save(tinyLogo, System.Drawing.Imaging.ImageFormat.Png); }
+        using (var b = new System.Drawing.Bitmap(200, 100)) { using (var g = System.Drawing.Graphics.FromImage(b)) g.Clear(System.Drawing.Color.Blue); b.Save(tinyHero, System.Drawing.Imaging.ImageFormat.Png); }
+        var tiny = new GameInfo { Key = "tiny-logo", Name = "Tiny Logo", ArtLogo = tinyLogo, ArtHero = tinyHero };
+        string tinyTile = GamesHost.MakeTile(tiny, Path.Combine(tinyDir, "out"));
+        chk("games tile: a logo under 64 px is skipped and the hero art is used", tinyTile != null && GamesHost.TileKind == "wide");
         // Steam's big .ico for each game ("Steam App <id>" in the installed-apps list)
         string ico = W(steam, Path.Combine("steam", "games", hex + ".ico"), "ico");
         var sl = new List<GameInfo> { sg };
