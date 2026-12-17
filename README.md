@@ -67,7 +67,7 @@ If you run into any bugs or have ideas for new features, I'd love to hear them �
 - **Zero external dependencies** – a single `.exe` built on the .NET Framework that already ships with Windows. No installer, no runtime to download.
 - **Drag out exactly where you drop** – drag an app out of a folder and it lands right under the mouse, on any monitor. Drop it on another folder and it moves straight into that folder.
 - **"Update succeeded" notice + What's new** – after an update DeskPods opens as usual and shows a small notice in your accent color, with an **Info** button (what's new, plus a button to this GitHub page) and a **Welcome** button that reopens the setup screen. The same welcome screen is also one click away at the very bottom of *Settings* (**Open welcome screen**), and anything you change there (language, accent color, automatic updates) shows up in *Settings* right away.
-- **Offline by default – zero telemetry, no accounts** – DeskPods never connects to the internet unless you click **Check for updates** in *Settings* or turn on **Automatic updates** (off by default; the first-run welcome screen asks). Even then it only contacts `api.github.com/repos/MatanBoo/DeskPods/releases` and GitHub's release downloads, and nothing about you or your PC is sent. (The Games folder's optional *Download missing game pictures* setting, also off by default, can fetch a missing Steam game picture from Steam's public image server.)
+- **Offline by default – zero telemetry, no accounts** – No telemetry, no analytics, no ads, no account, and no DeskPods server. A fresh install does not connect to the internet. Updates, optional widgets, the Widget Store, and missing Steam game art connect only when you use them. The full list is the [Privacy Policy](PRIVACY.md).
 
 ## Resource usage
 
@@ -144,7 +144,7 @@ DeskPods is open source so you don't have to trust a binary – you can read eve
 - **Code signing is on the way:** DeskPods has applied for free open-source code signing through [SignPath Foundation](https://signpath.org/). Once approved, every release will be signed by GitHub Actions straight from this public repository. See the [Code signing policy](CODE_SIGNING_POLICY.md).
 - **Check that your download is genuine:** every release and every [GitHub Actions build](https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml) comes with `SHA256SUMS.txt`. Run `Get-FileHash .\DeskPods-Setup.exe -Algorithm SHA256` in PowerShell and compare the result with that file. With the [GitHub CLI](https://cli.github.com/), `gh attestation verify DeskPods-Setup.exe --repo MatanBoo/DeskPods` shows the workflow run and commit that built it.
 - **Why does it use low-level mouse and keyboard hooks?** Windows has no API for "select several desktop icons with a rubber band that spans two monitors" or "right-click the empty desktop". DeskPods installs a low-level mouse hook to see clicks and drags on the *desktop only*, and a keyboard hook that reacts **only** to `Esc` and `Delete`, and only while a desktop selection exists. Nothing is logged, recorded or stored. The code is in [`src/DeskMouse.cs`](src/DeskMouse.cs).
-- **Does it go online?** Offline by default – only [`src/Updater.cs`](src/Updater.cs) uses `System.Net`, and only when you click **Check for updates** or turn on **Automatic updates** (off by default). It talks only to GitHub Releases of this repo and sends nothing about you or your PC. The one other optional exception is the Games folder setting **Download missing game pictures** (off by default): when a Steam game has no picture on your PC, [`src/GamesUi.cs`](src/GamesUi.cs) fetches it once from Steam's public image server (only the game's public app ID is in the address). Search the source for `System.Net` to confirm.
+- **Does it go online?** Offline by default: no telemetry, no analytics, no ads, no account, and no DeskPods server. A connection is made only when you use an optional feature (update check, a widget, the Widget Store, or missing Steam game art). Every address is listed in the [Privacy Policy](PRIVACY.md), and you can search [`src/`](src) for `System.Net` to confirm.
 - **Build it yourself and compare:** the whole app is 24 C# files in [`src/`](src). Run `build.ps1` (below) and audit anything you like.
 
 ## Build from source
@@ -174,7 +174,7 @@ Follow the project's news and updates on X: [@MatanBoo1](https://x.com/MatanBoo1
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) (application pending approval; until then, builds are unsigned). Release binaries are built only by GitHub Actions from this repository. Team roles, the privacy policy and how to verify a download are in [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) (application pending approval; until then, builds are unsigned). Release binaries are built only by GitHub Actions from this repository. Team roles and how to verify a download are in [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md). What the app contacts is in the [Privacy Policy](PRIVACY.md) (the signing policy's [privacy section](CODE_SIGNING_POLICY.md#privacy-policy) points there too).
 
 ## License
 

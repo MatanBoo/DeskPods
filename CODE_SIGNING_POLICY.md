@@ -46,14 +46,15 @@ For a release, a tag `v<version>` that matches the version in the source starts 
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
-What this means for DeskPods:
+The full list of what DeskPods contacts, and what each request contains, is the [Privacy Policy](PRIVACY.md). In short:
 
-- DeskPods is **100% offline by default**. It has no telemetry, no analytics and no accounts.
-- The only network code is the optional update check in [`src/Updater.cs`](src/Updater.cs). It runs only when you click **Check for updates** in *Settings*, or after you turn on **Automatic updates** (off by default; the first-run welcome screen asks).
-- When it runs, it only contacts GitHub Releases of this repository (`api.github.com/repos/MatanBoo/DeskPods/releases` and GitHub's release download hosts) over HTTPS. It sends nothing about you or your PC: only a `User-Agent: DeskPods/<version>` header. It never installs an update without asking first.
+- DeskPods collects no telemetry, no analytics and no ads, requires no account, and operates no DeskPods servers. Settings, folders and locked-folder vaults stay on the PC. A fresh install does not connect to the internet. The app is [GPL-3.0](LICENSE), so every network call can be read in [`src/`](src).
+- **Direct and GitHub builds.** **Check for updates**, **Choose a version**, and **Automatic updates** (off by default) contact only GitHub Releases of this repository (`api.github.com/repos/MatanBoo/DeskPods/` and GitHub's release-download hosts) over HTTPS. The update request sends `User-Agent: DeskPods/<version>`. An update is never installed without asking first. Code: [`src/Updater.cs`](src/Updater.cs), [`src/VersionPicker.cs`](src/VersionPicker.cs).
+- **Microsoft Store (MSIX) builds.** The Store delivers Store updates. **Choose a version** is hidden, and community widgets and the community catalog are disabled. **Check for updates** and **Automatic updates** are still in Settings and still talk to GitHub if you use them. Opening the Widget Store still requests the public star count of this repository. See [PRIVACY.md](PRIVACY.md#microsoft-store-msix-builds).
+- **Optional features, all off until you use them.** News, radio, Home Front Command alerts, Discord, Steam friends and wishlist, weather, stocks and crypto, ping, missing Steam game art, and the Widget Store / community catalog each connect from this PC straight to the service named in [PRIVACY.md](PRIVACY.md). DeskPods does not proxy or store those requests.
 - The installer (`DeskPods-Setup.exe`) never connects to the internet.
 
-GitHub's own [privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement) applies to those update requests. More details are in [SECURITY.md](SECURITY.md#offline-by-default--zero-telemetry-no-accounts).
+GitHub's own [privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement) applies to requests that go to GitHub. The same security notes are in [SECURITY.md](SECURITY.md#offline-by-default--zero-telemetry-no-accounts).
 
 ## Verifying a download
 
