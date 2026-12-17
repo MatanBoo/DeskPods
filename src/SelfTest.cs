@@ -1239,7 +1239,7 @@ static class SelfTest
                 Pump(50);
                 var v5b = v5mw.welcomeBtn;
                 chk("settings: 'Open welcome screen' button exists and is localized (" + (v5b == null ? "none" : (string)v5b.Content) + ")", v5b != null && (string)v5b.Tag == "welcome-open" && (string)v5b.Content == "Open welcome screen");
-                ScrollViewer v5sv = null; Action<DependencyObject> findSetScroll = null; findSetScroll = d => { if (v5sv != null || d == null) return; var s = d as ScrollViewer; if (s != null && (s.Tag as string) == "settings-scroll") { v5sv = s; return; } for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) findSetScroll(VisualTreeHelper.GetChild(d, i)); }; findSetScroll(v5mw.Content as DependencyObject); var v5sp = v5sv == null ? null : v5sv.Content as StackPanel;
+                ScrollViewer v5sv = null; Action<DependencyObject> findSetScroll = null; findSetScroll = d => { if (v5sv != null || d == null) return; var setScroll = d as ScrollViewer; if (setScroll != null && (setScroll.Tag as string) == "settings-scroll") { v5sv = setScroll; return; } for (int si = 0; si < VisualTreeHelper.GetChildrenCount(d); si++) findSetScroll(VisualTreeHelper.GetChild(d, si)); }; findSetScroll(v5mw.Content as DependencyObject); var v5sp = v5sv == null ? null : v5sv.Content as StackPanel;
                 var v5last = v5sp == null || v5sp.Children.Count == 0 ? null : v5sp.Children[v5sp.Children.Count - 1] as FrameworkElement;
                 chk("settings: the welcome button is the very last item at the bottom of Settings", v5b != null && v5last != null && (v5last == v5b || v5last.IsAncestorOf(v5b)));
                 v5b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(50);
