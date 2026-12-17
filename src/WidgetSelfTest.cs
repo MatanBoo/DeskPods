@@ -2,9 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 // Desktop widgets: offline tests (no network, nothing shown on screen). Part of --selftest.
 static class WidgetSelfTest
@@ -1010,6 +1014,7 @@ static class WidgetSelfTest
                 chk("language switch: My widgets, the store, a store details page and a widget's settings page follow the language immediately" + (pageWhy == "" ? "" : " (" + pageWhy + ")") + tail, pageOk && setupErr == "");
                 chk("language switch en -> ar -> en: Arabic is right to left, then English and the widget state come back" + (arWhy == "" ? "" : " (" + arWhy + ")") + tail, arOk && setupErr == "");
             }
+            RadioEngineTests(chk);
             // ---- v0.13.2 the Recycle Bin goes into folders by dragging (read-only: nothing is emptied or deleted)
             {
                 chk("recycle bin: its shortcut is recognised in every language (also 'Recycle Bin (2)')", RecycleBin.IsShortcut(@"C:\x\Recycle Bin.lnk") && RecycleBin.IsShortcut(@"C:\x\סל מיחזור (2).lnk") && RecycleBin.IsShortcut(@"C:\x\" + L.In("ru", "סל מיחזור") + ".lnk") && !RecycleBin.IsShortcut(@"C:\x\Notes.lnk") && !RecycleBin.IsShortcut(@"C:\x\Recycle Bin.exe"));
@@ -1022,6 +1027,239 @@ static class WidgetSelfTest
         }
         catch (Exception ex) { chk("widgets: unexpected error " + ex, false); }
         finally { WidgetStore.PathOverride = old; }
+    }
+    // Playback engine, playlist resolution and the loopback relay. Offline: no socket leaves the machine.
+    static void RadioEngineTests(Action<string, bool> chk)
+    {
+        try
+        {
+            chk("radio engine: nothing is playing before the tests", RadioSession.Alive == 0 && RadioRelay.Alive == 0 && RadioMf.Engines == 0);
+            bool urls = RadioDir.OkUrl("https://27943.live.streamtheworld.com/KAN_88.mp3") && RadioDir.OkUrl("http://example.com/a") && RadioDir.OkUrl("HTTP://Example.com/a")
+                && !RadioDir.OkUrl("file:///c:/a.mp3") && !RadioDir.OkUrl("ftp://example.com/a") && !RadioDir.OkUrl("javascript:alert(1)") && !RadioDir.OkUrl("/relative") && !RadioDir.OkUrl("") && !RadioDir.OkUrl(null);
+            chk("radio directory: only http and https station URLs are accepted (Kan 88 included)", urls);
+            bool codecs = RadioDir.CodecOk("") && RadioDir.CodecOk("UNKNOWN") && RadioDir.CodecOk("mp3") && RadioDir.CodecOk("aac") && RadioDir.CodecOk("AAC+") && RadioDir.CodecOk("hls")
+                && RadioDir.CodecOk("ogg") && RadioDir.CodecOk("opus") && RadioDir.CodecOk("flac") && RadioDir.CodecOk("wma") && RadioDir.CodecOk("wav") && !RadioDir.CodecOk("MIDI") && !RadioDir.CodecOk("VIDEO");
+            string json = "["
+                + "{\"name\":\"MP3\",\"url\":\"https://ex.example/a.mp3\",\"codec\":\"MP3\"},"
+                + "{\"name\":\"AAC\",\"url\":\"https://ex.example/b.aac\",\"codec\":\"aac\"},"
+                + "{\"name\":\"AACP\",\"url\":\"https://ex.example/c.aacp\",\"codec\":\"AAC+\"},"
+                + "{\"name\":\"HLS\",\"url\":\"https://ex.example/d.m3u8\",\"codec\":\"HLS\"},"
+                + "{\"name\":\"OGG\",\"url\":\"https://ex.example/e.ogg\",\"codec\":\"OGG\"},"
+                + "{\"name\":\"OPUS\",\"url\":\"https://ex.example/f.opus\",\"codec\":\"OPUS\"},"
+                + "{\"name\":\"FLAC\",\"url\":\"https://ex.example/g.flac\",\"codec\":\"FLAC\"},"
+                + "{\"name\":\"WMA\",\"url\":\"https://ex.example/h.wma\",\"codec\":\"WMA\"},"
+                + "{\"name\":\"WAV\",\"url\":\"https://ex.example/i.wav\",\"codec\":\"WAV\"},"
+                + "{\"name\":\"UNK\",\"url\":\"https://ex.example/j\",\"codec\":\"UNKNOWN\"},"
+                + "{\"name\":\"Blank\",\"url\":\"https://ex.example/k\"},"
+                + "{\"name\":\"Midi\",\"url\":\"https://ex.example/m.mid\",\"codec\":\"MIDI\"},"
+                + "{\"name\":\"File\",\"url\":\"file:///c:/x.mp3\",\"codec\":\"MP3\"},"
+                + "{\"name\":\"\",\"url\":\"https://ex.example/empty.mp3\",\"codec\":\"MP3\"},"
+                + "{\"name\":\"Dup\",\"url\":\"https://ex.example/a.mp3\",\"codec\":\"MP3\"}"
+                + "]";
+            var parsed = RadioDir.Parse(json);
+            var names = new HashSet<string>(); foreach (var s in parsed) names.Add(s.Name);
+            bool kept = parsed.Count == 11 && names.Contains("MP3") && names.Contains("AAC") && names.Contains("AACP") && names.Contains("HLS") && names.Contains("OGG") && names.Contains("OPUS") && names.Contains("FLAC") && names.Contains("WMA") && names.Contains("WAV") && names.Contains("UNK") && names.Contains("Blank") && !names.Contains("Midi") && !names.Contains("File") && !names.Contains("Dup");
+            var cap = new StringBuilder("[");
+            for (int i = 0; i < 13; i++) { if (i > 0) cap.Append(','); cap.Append("{\"name\":\"N").Append(i).Append("\",\"url\":\"https://cap.example/").Append(i).Append(".mp3\",\"codec\":\"MP3\"}"); }
+            cap.Append(']');
+            var capped = RadioDir.Parse(cap.ToString());
+            chk("radio directory: MP3, AAC, AAC+, HLS, OGG, Opus, FLAC, WMA, WAV and unknown stay; other codecs, file URLs, empty names and duplicate URLs go, and the list stops at 12" + (kept && capped.Count == 12 ? "" : " (kept " + parsed.Count + ", cap " + capped.Count + ")"), codecs && kept && capped.Count == 12 && capped[0].Name == "N0" && capped[11].Name == "N11");
+
+            string pls = "[playlist]\r\nFile1=file:///c:/x.mp3\r\nFile2=javascript:alert(1)\r\nTitle1=Kan\r\nFile3=https://stream.example/kan.mp3\r\n";
+            var plsUrls = RadioLists.Urls(pls, "https://cdn.example/live/list.pls");
+            string rel = RadioLists.FirstStream("#EXTM3U\n# a comment\n../KAN_88.mp3\n", "https://cdn.example/live/list.m3u");
+            chk("radio playlists: .pls keeps the first real http(s) entry and .m3u resolves a relative path", plsUrls.Count == 1 && plsUrls[0] == "https://stream.example/kan.mp3" && rel == "https://cdn.example/KAN_88.mp3");
+
+            string master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=128000,CODECS=\"avc1.4d401e,mp4a.40.2\"\nv.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=64000,CODECS=\"mp4a.40.2\"\na.m3u8\n";
+            string picked = RadioLists.PickVariant(master, "https://kan.example/live/master.m3u8");
+            int target; bool end;
+            var segs = RadioLists.Segments("#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:10\n#EXTINF:6.0,\nseg10.ts\n#EXTINF:5.5,\nseg11.ts\n", "https://kan.example/live/a.m3u8", out target, out end);
+            chk("radio HLS: a master playlist prefers the audio-only variant, and a media playlist keeps sequence, duration and the live flag", picked == "https://kan.example/live/a.m3u8" && target == 6 && !end && segs.Count == 2 && segs[0].Seq == 10 && segs[0].Url == "https://kan.example/live/seg10.ts" && segs[1].Seq == 11 && Math.Abs(segs[1].Dur - 5.5) < 0.01);
+
+            int hops = 0;
+            string kind;
+            string resolved = RadioLists.Resolve("https://cdn.example/live/kan.m3u", delegate (string u) { hops++; return u.EndsWith(".m3u") ? "#EXTM3U\nhttps://cdn.example/list.pls\n" : "[playlist]\nFile1=https://stream.example/kan.mp3\n"; }, out kind);
+            int hlsHops = 0; string hlsKind;
+            string hlsUrl = RadioLists.Resolve("https://cdn.example/live/kan.m3u8", delegate (string u) { hlsHops++; return ""; }, out hlsKind);
+            string wrappedKind;
+            string wrapped = RadioLists.Resolve("https://cdn.example/live/kan.m3u", delegate (string u) { return "#EXTM3U\n#EXT-X-TARGETDURATION:6\nseg.ts\n"; }, out wrappedKind);
+            string loopKind;
+            string loop = RadioLists.Resolve("https://cdn.example/loop.pls", delegate (string u) { return "[playlist]\nFile1=https://cdn.example/loop.pls\n"; }, out loopKind);
+            chk("radio playlists: .m3u to .pls resolves to the stream, .m3u8 is HLS without a fetch, an .m3u body that is HLS stays HLS, and a loop stops", hops == 2 && kind == "stream" && resolved == "https://stream.example/kan.mp3" && hlsHops == 0 && hlsKind == "hls" && hlsUrl == "https://cdn.example/live/kan.m3u8" && wrappedKind == "hls" && wrapped == "https://cdn.example/live/kan.m3u" && loop == null);
+
+            var icy = new RadioIcy(4);
+            var raw = new List<byte>();
+            raw.AddRange(Encoding.ASCII.GetBytes("ABCD")); raw.Add(0);
+            raw.AddRange(Encoding.ASCII.GetBytes("EFGH")); raw.Add(1);
+            for (int i = 0; i < 16; i++) raw.Add((byte)'m');
+            raw.AddRange(Encoding.ASCII.GetBytes("IJKL"));
+            var dst = new byte[raw.Count];
+            int w = icy.Strip(raw.ToArray(), raw.Count, dst);
+            var icy2 = new RadioIcy(4);
+            byte[] part1 = new byte[] { (byte)'A', (byte)'B', (byte)'C', (byte)'D', 0, (byte)'E', (byte)'F' };
+            byte[] part2 = new byte[] { (byte)'G', (byte)'H', 0, (byte)'I', (byte)'J', (byte)'K', (byte)'L' };
+            byte[] d1 = new byte[16], d2 = new byte[16];
+            int w1 = icy2.Strip(part1, part1.Length, d1), w2 = icy2.Strip(part2, part2.Length, d2);
+            var icy0 = new RadioIcy(0); byte[] plain = Encoding.ASCII.GetBytes("XYZ"); byte[] d0 = new byte[8]; int w0 = icy0.Strip(plain, 3, d0);
+            string icyGot = Encoding.ASCII.GetString(dst, 0, w);
+            string icySplit = Encoding.ASCII.GetString(d1, 0, w1) + Encoding.ASCII.GetString(d2, 0, w2);
+            chk("radio metadata: Shoutcast ICY blocks are removed, including when they split across reads", icyGot == "ABCDEFGHIJKL" && icySplit == "ABCDEFGHIJKL" && w0 == 3 && Encoding.ASCII.GetString(d0, 0, w0) == "XYZ");
+
+            bool magic = RadioType.Magic(new byte[] { (byte)'I', (byte)'D', (byte)'3', 4 }, 4) == ".mp3"
+                && RadioType.Magic(new byte[] { (byte)'f', (byte)'L', (byte)'a', (byte)'C' }, 4) == ".flac"
+                && RadioType.Magic(new byte[] { (byte)'R', (byte)'I', (byte)'F', (byte)'F' }, 4) == ".wav"
+                && RadioType.Magic(new byte[] { (byte)'O', (byte)'g', (byte)'g', (byte)'S' }, 4) == ".ogg"
+                && RadioType.Magic(new byte[] { 0x30, 0x26, 0xB2, 0x75 }, 4) == ".wma"
+                && RadioType.Magic(new byte[] { 0xFF, 0xF1 }, 2) == ".aac"
+                && RadioType.Magic(new byte[] { 0xFF, 0xFB }, 2) == ".mp3"
+                && RadioType.Ext("audio/flac", "https://x/a.mp3", new byte[] { (byte)'I', (byte)'D', (byte)'3' }, 3) == ".flac"
+                && RadioType.Mime(".opus") == "audio/opus" && RadioType.Fmp4("https://x/a.m4s") && !RadioType.Fmp4("https://x/a.ts");
+            chk("radio types: MP3, AAC, FLAC, WAV, WMA, OGG and Opus are recognised, and fMP4 is left to the system player", magic);
+
+            var ts = new RadioTs();
+            byte[] packets = RadioTsSample();
+            byte[] audio = ts.Push(packets, packets.Length);
+            string hello = audio == null ? "" : Encoding.ASCII.GetString(audio);
+            byte[] junk = new byte[188];
+            chk("radio HLS: MPEG-TS PAT/PMT yields the audio elementary stream, and a non-TS buffer is left alone", hello == "HELLO" && ts.AudioPid == 0x101 && ts.StreamType == 0x0F && ts.Push(junk, junk.Length) == null && new RadioTs().Push(new byte[] { 1, 2, 3, 4 }, 4) == null);
+
+            RadioRelayChecks(chk);
+            RadioSessionChecks(chk);
+            chk("radio player: session tests leave no session, relay or engine", RadioSession.Alive == 0 && RadioRelay.Alive == 0 && RadioMf.Engines == 0);
+            string probeErr;
+            bool probe = RadioMf.Probe(out probeErr);
+            chk("radio engine: Media Foundation opens an audio engine, accepts a volume and shuts it down" + (probe ? "" : " (" + probeErr + ")"), probe);
+            chk("radio engine: the probe leaves no Media Foundation engine behind", RadioMf.Engines == 0);
+        }
+        catch (Exception ex) { chk("radio engine: unexpected error " + ex.Message, false); }
+        finally
+        {
+            RadioSession.TestFetch = null; RadioSession.TestBytes = null; RadioSession.TestNoAudio = false;
+            try { RadioSession.StopAll(); } catch { }
+        }
+    }
+    static void RadioRelayChecks(Action<string, bool> chk)
+    {
+        RadioRelay a = null, b = null; int port = 0;
+        try
+        {
+            a = RadioRelay.Open(".mp3", "audio/mpeg");
+            b = RadioRelay.Open(".aac", "audio/aac");
+            port = a.Port;
+            byte[] payload = Encoding.ASCII.GetBytes("HELLO-RADIO-BYTES");
+            a.Write(payload, payload.Length); a.End();
+            int code; string ctype; byte[] body = RadioHttpRead(a.Url, out code, out ctype);
+            int bad; string badType; byte[] denied = RadioHttpRead("http://127.0.0.1:" + a.Port.ToString() + "/not-the-token/live.mp3", out bad, out badType);
+            bool bodyOk = body.Length == payload.Length; if (bodyOk) { for (int i = 0; i < payload.Length; i++) if (body[i] != payload[i]) bodyOk = false; }
+            bool secret = Encoding.ASCII.GetString(denied).IndexOf("HELLO-RADIO") < 0;
+            chk("radio relay: 127.0.0.1 serves the bytes on a random path and refuses any other path",
+                a.Listening && b.Listening && a.Token != b.Token && a.Token.Length == 32 && a.Url.StartsWith("http://127.0.0.1:") && a.Url.IndexOf("/" + a.Token + "/live.mp3") > 0 && b.Url.IndexOf("/live.aac") > 0
+                && RadioRelay.Alive == 2 && code == 200 && ctype == "audio/mpeg" && bodyOk && bad == 404 && denied.Length == 0 && secret);
+        }
+        catch (Exception ex) { chk("radio relay: unexpected error " + ex.Message, false); }
+        finally { if (a != null) a.Stop(); if (b != null) b.Stop(); }
+        bool stopped = RadioRelay.Alive == 0;
+        if (a != null) { a.Stop(); stopped = stopped && RadioRelay.Alive == 0; }
+        chk("radio relay: stop closes the port, a second stop is safe, and no listener is left", stopped && port != 0 && !RadioPortOpen(port));
+    }
+    static void RadioSessionChecks(Action<string, bool> chk)
+    {
+        RadioSession s = null; int port = 0;
+        try
+        {
+            var marker = Encoding.ASCII.GetBytes("RADIO-MARKER");
+            var data = new byte[32 * 1024];
+            data[0] = (byte)'I'; data[1] = (byte)'D'; data[2] = (byte)'3';
+            Buffer.BlockCopy(marker, 0, data, 64, marker.Length);
+            RadioSession.TestNoAudio = true;
+            RadioSession.TestBytes = delegate { return data; };
+            RadioSession.TestFetch = delegate (string u) { throw new Exception("network " + u); };
+            string state = "";
+            s = RadioSession.Start("https://27943.live.streamtheworld.com/KAN_88.mp3", 40, Dispatcher.CurrentDispatcher, delegate (string st) { state = st; });
+            var until = DateTime.UtcNow.AddMilliseconds(3000);
+            while (DateTime.UtcNow < until && state != "play" && state != "err") PumpW(40);
+            bool up = state == "play" && s.RelayUrl != null && s.RelayUrl.StartsWith("http://127.0.0.1:") && s.RelayUrl.IndexOf("/live.mp3") > 0;
+            int code = 0; string ctype = ""; byte[] body = new byte[0];
+            if (up) { port = new Uri(s.RelayUrl).Port; body = RadioHttpRead(s.RelayUrl, out code, out ctype); }
+            s.SetVolume(150); bool hi = s.Volume == 100; s.SetVolume(-4); bool lo = s.Volume == 0;
+            bool heard = Encoding.ASCII.GetString(body).IndexOf("RADIO-MARKER") >= 0;
+            chk("radio player: a StreamTheWorld-style URL is served from the loopback relay without opening the network, and volume stays inside 0..100", up && code == 200 && heard && hi && lo && RadioSession.Clamp(150) == 100 && RadioSession.Clamp(-4) == 0);
+            s.StopWait(); s.StopWait();
+            bool gone = RadioSession.Alive == 0 && RadioRelay.Alive == 0 && RadioMf.Engines == 0 && port != 0 && !RadioPortOpen(port);
+            chk("radio player: stop joins the worker, closes the relay and leaves nothing running", gone);
+
+            int fetches = 0; string asked = null;
+            RadioSession.TestFetch = delegate (string u) { fetches++; asked = u; return "[playlist]\r\nNumberOfEntries=1\r\nFile1=https://stream.example/kan.mp3\r\n"; };
+            RadioSession.TestBytes = delegate { return data; };
+            RadioSession.TestNoAudio = true;
+            string state2 = "";
+            s = RadioSession.Start("https://cdn.example/kan.pls", 80, Dispatcher.CurrentDispatcher, delegate (string st) { state2 = st; });
+            until = DateTime.UtcNow.AddMilliseconds(3000);
+            while (DateTime.UtcNow < until && state2 != "play" && state2 != "err") PumpW(40);
+            chk("radio player: a .pls URL is resolved through the test hook and then played from local bytes", fetches == 1 && asked == "https://cdn.example/kan.pls" && state2 == "play" && s.Volume == 80);
+        }
+        catch (Exception ex) { chk("radio player: unexpected error " + ex.Message, false); }
+        finally { if (s != null) try { s.StopWait(); } catch { } RadioSession.TestFetch = null; RadioSession.TestBytes = null; RadioSession.TestNoAudio = false; }
+    }
+    static byte[] RadioTsSample()
+    {
+        byte[] pat = RadioTsPad(new byte[] { 0x47, 0x40, 0x00, 0x10, 0x00, 0x00, 0xB0, 0x0D, 0x00, 0x01, 0xC1, 0x00, 0x00, 0x00, 0x01, 0xE1, 0x00 });
+        byte[] pmt = RadioTsPad(new byte[] { 0x47, 0x41, 0x00, 0x10, 0x00, 0x02, 0xB0, 0x12, 0x00, 0x01, 0xC1, 0x00, 0x00, 0xE1, 0x00, 0xF0, 0x00, 0x0F, 0xE1, 0x01, 0xF0, 0x00 });
+        var audio = new byte[188];
+        for (int i = 0; i < audio.Length; i++) audio[i] = 0xFF;
+        audio[0] = 0x47; audio[1] = 0x41; audio[2] = 0x01; audio[3] = 0x30; audio[4] = 169;
+        byte[] pes = new byte[] { 0x00, 0x00, 0x01, 0xC0, 0x00, 0x00, 0x80, 0x00, 0x00, (byte)'H', (byte)'E', (byte)'L', (byte)'L', (byte)'O' };
+        Buffer.BlockCopy(pes, 0, audio, 174, pes.Length);
+        var all = new byte[188 * 3];
+        Buffer.BlockCopy(pat, 0, all, 0, 188); Buffer.BlockCopy(pmt, 0, all, 188, 188); Buffer.BlockCopy(audio, 0, all, 376, 188);
+        return all;
+    }
+    static byte[] RadioTsPad(byte[] head)
+    {
+        var p = new byte[188];
+        for (int i = 0; i < p.Length; i++) p[i] = 0xFF;
+        Buffer.BlockCopy(head, 0, p, 0, head.Length);
+        return p;
+    }
+    static byte[] RadioHttpRead(string url, out int code, out string ctype)
+    {
+        code = 0; ctype = "";
+        var u = new Uri(url);
+        using (var c = new TcpClient())
+        {
+            c.ReceiveTimeout = 1200; c.SendTimeout = 1200;
+            c.Connect(u.Host, u.Port);
+            var ns = c.GetStream(); ns.ReadTimeout = 1200; ns.WriteTimeout = 1200;
+            byte[] req = Encoding.ASCII.GetBytes("GET " + u.PathAndQuery + " HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+            ns.Write(req, 0, req.Length);
+            var ms = new MemoryStream(); var buf = new byte[4096];
+            while (ms.Length < 256 * 1024)
+            {
+                int n; try { n = ns.Read(buf, 0, buf.Length); } catch { break; }
+                if (n <= 0) break; ms.Write(buf, 0, n);
+            }
+            byte[] all = ms.ToArray(); int split = -1;
+            for (int i = 0; i + 3 < all.Length; i++) if (all[i] == '\r' && all[i + 1] == '\n' && all[i + 2] == '\r' && all[i + 3] == '\n') { split = i; break; }
+            if (split < 0) return new byte[0];
+            string head = Encoding.ASCII.GetString(all, 0, split);
+            string[] lines = head.Split('\n');
+            if (lines.Length > 0) { var sp = lines[0].Trim().Split(' '); if (sp.Length >= 2) int.TryParse(sp[1], out code); }
+            foreach (var line in lines) { string t = line.Trim(); if (t.StartsWith("Content-Type:", StringComparison.OrdinalIgnoreCase)) ctype = t.Substring(13).Trim(); }
+            int at = split + 4; var body = new byte[all.Length - at]; if (body.Length > 0) Buffer.BlockCopy(all, at, body, 0, body.Length); return body;
+        }
+    }
+    static bool RadioPortOpen(int port)
+    {
+        TcpClient c = null;
+        try
+        {
+            c = new TcpClient();
+            var ar = c.BeginConnect(IPAddress.Loopback, port, null, null);
+            if (!ar.AsyncWaitHandle.WaitOne(400)) return false;
+            c.EndConnect(ar); return c.Connected;
+        }
+        catch { return false; }
+        finally { if (c != null) try { c.Close(); } catch { } }
     }
     static T FindFirst<T>(DependencyObject d) where T : DependencyObject
     {

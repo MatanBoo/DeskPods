@@ -947,6 +947,16 @@ static class RadioDir
     public static string Api = "https://all.api.radio-browser.info";
     public static Func<string, string> TestGet;
     public static bool OkUrl(string u) { Uri x; return !string.IsNullOrEmpty(u) && Uri.TryCreate(u, UriKind.Absolute, out x) && (x.Scheme == "http" || x.Scheme == "https"); }
+    // Empty / UNKNOWN stay in: Radio Browser leaves the codec blank when it is not sure. Anything else Windows cannot decode is dropped.
+    public static bool CodecOk(string codec)
+    {
+        if (string.IsNullOrEmpty(codec)) return true;
+        switch (codec.ToUpperInvariant())
+        {
+            case "MP3": case "AAC": case "AAC+": case "HLS": case "OGG": case "OPUS": case "FLAC": case "WMA": case "WAV": case "UNKNOWN": return true;
+            default: return false;
+        }
+    }
     public static List<RadioStation> Parse(string json)
     {
         var r = new List<RadioStation>();
@@ -956,7 +966,7 @@ static class RadioDir
             var d = o as Dictionary<string, object>; if (d == null) continue;
             Func<string, string> s = k => { object v; return d.TryGetValue(k, out v) && v != null ? v.ToString().Trim() : ""; };
             string url = s("url_resolved"); if (!OkUrl(url)) url = s("url"); if (!OkUrl(url)) continue;
-            string codec = s("codec").ToUpperInvariant(); if (codec.Length > 0 && codec != "MP3" && codec != "AAC" && codec != "AAC+" && codec != "UNKNOWN") continue;   // what Windows' media player can stream
+            string codec = s("codec").ToUpperInvariant(); if (!CodecOk(codec)) continue;   // formats the Windows 10/11 playback engine can stream
             int br; int.TryParse(s("bitrate"), out br);
             string name = s("name"); if (name.Length == 0) continue; if (name.Length > 60) name = name.Substring(0, 60);
             r.Add(new RadioStation { Name = name, Url = url, Country = s("countrycode"), Codec = codec, Bitrate = br });

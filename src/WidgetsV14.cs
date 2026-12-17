@@ -549,7 +549,8 @@ class HabitsWidget : V14Card
 // ---------------------------------------------------------------- 9. radio
 class RadioWidget : V14Card
 {
-    MediaPlayer player; public string State = "stop";   // stop | load | play | err
+    RadioSession session; public string State = "stop";   // stop | load | play | err
+    int playGen;
     public static Action<string> TestPlay;   // selftest: never streams
     public RadioWidget(WCfg c) : base("radio", c) { if (Demo) { C.station = "Sample Radio FM"; C.stationUrl = "https://example.com/stream"; State = "play"; } }
     public bool HasStation { get { return RadioDir.OkUrl(C.stationUrl); } }
@@ -559,32 +560,43 @@ class RadioWidget : V14Card
         if (State == "play" || State == "load") { StopPlay(); Build(); return; }
         if (!HasStation) { WidgetHost.OpenSettings(Kind); return; }
         var t = TestPlay; if (t != null) { t(C.stationUrl); State = "play"; Build(); return; }
+        Begin();
+    }
+    void Begin()
+    {
+        StopPlay();
+        State = "load";
+        int vol = C.volume; if (vol < 0) vol = 0; if (vol > 100) vol = 100;
+        string url = C.stationUrl; int g = playGen;
         try
         {
-            if (player == null)
+            session = RadioSession.Start(url, vol, Dispatcher, st =>
             {
-                player = new MediaPlayer();
-                player.MediaOpened += (s, e) => { State = "play"; Build(); };
-                player.MediaFailed += (s, e) => { State = "err"; try { player.Close(); } catch { } Build(); };
-            }
-            player.Volume = Math.Max(0, Math.Min(100, C.volume)) / 100.0;
-            player.Open(new Uri(C.stationUrl)); player.Play(); State = "load";
+                if (g != playGen) return;
+                State = st;
+                try { Build(); } catch (Exception ex) { Crash.Log("radio", ex); }
+            });
         }
-        catch (Exception ex) { State = "err"; Crash.Log("radio", ex); }
+        catch (Exception ex) { State = "err"; session = null; Crash.Log("radio", ex); }
         Build();
     }
-    void StopPlay() { State = "stop"; try { if (player != null) { player.Stop(); player.Close(); } } catch { } }
+    void StopPlay()
+    {
+        playGen++; State = "stop";
+        var s = session; session = null;
+        if (s != null) s.Stop();
+    }
     public void Vol(int d)
     {
-        int v = Math.Max(0, Math.Min(100, C.volume + d));
-        if (player != null) try { player.Volume = v / 100.0; } catch { }
+        int v = C.volume + d; if (v < 0) v = 0; if (v > 100) v = 100;
+        if (session != null) session.SetVolume(v);
         if (Demo) { C.volume = v; Build(); return; }
         SaveMine(w => w.volume = v); Build();
     }
-    protected override void OnStop() { StopPlay(); player = null; }
+    protected override void OnStop() { StopPlay(); }
     protected override void Build()
     {
-        if (State != "stop" && !Demo && TestPlay == null && player != null && player.Source != null && player.Source.OriginalString != (C.stationUrl ?? "")) StopPlay();   // the station was changed in settings
+        if (State != "stop" && !Demo && TestPlay == null && session != null && session.Url != (C.stationUrl ?? "")) StopPlay();   // the station was changed in settings
         var root = new StackPanel { Width = W };
         root.Children.Add(Head("\uEC05", L.T("רדיו")));
         var row = new Grid();
