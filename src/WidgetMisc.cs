@@ -323,7 +323,7 @@ class ClockWidget : DeskCard
 // ======================================================================= Weather (Open-Meteo, no key; city from Settings or a rough location from the internet address, never the Windows location service)
 class WxDay { public DateTime Date; public int Code; public double Max, Min; }
 class WxData { public string City = ""; public double Temp, Feels, Hum, Wind; public int Code; public bool Day = true; public List<WxDay> Days = new List<WxDay>(); public DateTime Got; }
-class GeoHit { public string Name, Admin, Country; public double Lat, Lon; public override string ToString() { return Name + (string.IsNullOrEmpty(Admin) ? "" : ", " + Admin) + (string.IsNullOrEmpty(Country) ? "" : ", " + Country); } }
+class GeoHit { public string Name, Admin, Country, Code; public double Lat, Lon; public override string ToString() { return Name + (string.IsNullOrEmpty(Admin) ? "" : ", " + Admin) + (string.IsNullOrEmpty(Country) ? "" : ", " + Country); } }
 
 static class Weather
 {
@@ -412,10 +412,10 @@ static class Weather
         if (ipCache != null && (DateTime.UtcNow - ipAt).TotalHours < 3) return ipCache;
         var tries = new List<Func<GeoHit>>
         {
-            () => { var o = WJ.Parse(WNet.Get("https://ipwho.is/", 6000)); if (!(WJ.At(o, "success") is bool && (bool)WJ.At(o, "success"))) return null; return new GeoHit { Name = WJ.Str(WJ.At(o, "city")), Country = WJ.Str(WJ.At(o, "country")), Lat = WJ.Num(WJ.At(o, "latitude"), 0), Lon = WJ.Num(WJ.At(o, "longitude"), 0) }; },
-            () => { var o = WJ.Parse(WNet.Get("https://ipinfo.io/json", 6000)); var ll = (WJ.Str(WJ.At(o, "loc")) ?? "").Split(','); if (ll.Length != 2) return null; return new GeoHit { Name = WJ.Str(WJ.At(o, "city")), Country = WJ.Str(WJ.At(o, "country")), Lat = double.Parse(ll[0], CultureInfo.InvariantCulture), Lon = double.Parse(ll[1], CultureInfo.InvariantCulture) }; },
-            () => { var o = WJ.Parse(WNet.Get("https://get.geojs.io/v1/ip/geo.json", 6000)); return new GeoHit { Name = WJ.Str(WJ.At(o, "city")), Country = WJ.Str(WJ.At(o, "country")), Lat = WJ.Num(WJ.At(o, "latitude"), 0), Lon = WJ.Num(WJ.At(o, "longitude"), 0) }; },
-            () => { var o = WJ.Parse(WNet.Get("https://freeipapi.com/api/json", 6000)); return new GeoHit { Name = WJ.Str(WJ.At(o, "cityName")), Country = WJ.Str(WJ.At(o, "countryName")), Lat = WJ.Num(WJ.At(o, "latitude"), 0), Lon = WJ.Num(WJ.At(o, "longitude"), 0) }; },
+            () => { var o = WJ.Parse(WNet.Get("https://ipwho.is/", 6000)); if (!(WJ.At(o, "success") is bool && (bool)WJ.At(o, "success"))) return null; return new GeoHit { Name = WJ.Str(WJ.At(o, "city")), Country = WJ.Str(WJ.At(o, "country")), Code = WJ.Str(WJ.At(o, "country_code")), Lat = WJ.Num(WJ.At(o, "latitude"), 0), Lon = WJ.Num(WJ.At(o, "longitude"), 0) }; },
+            () => { var o = WJ.Parse(WNet.Get("https://ipinfo.io/json", 6000)); var ll = (WJ.Str(WJ.At(o, "loc")) ?? "").Split(','); if (ll.Length != 2) return null; return new GeoHit { Name = WJ.Str(WJ.At(o, "city")), Country = WJ.Str(WJ.At(o, "country")), Code = WJ.Str(WJ.At(o, "country")), Lat = double.Parse(ll[0], CultureInfo.InvariantCulture), Lon = double.Parse(ll[1], CultureInfo.InvariantCulture) }; },
+            () => { var o = WJ.Parse(WNet.Get("https://get.geojs.io/v1/ip/geo.json", 6000)); return new GeoHit { Name = WJ.Str(WJ.At(o, "city")), Country = WJ.Str(WJ.At(o, "country")), Code = WJ.Str(WJ.At(o, "country_code")), Lat = WJ.Num(WJ.At(o, "latitude"), 0), Lon = WJ.Num(WJ.At(o, "longitude"), 0) }; },
+            () => { var o = WJ.Parse(WNet.Get("https://freeipapi.com/api/json", 6000)); return new GeoHit { Name = WJ.Str(WJ.At(o, "cityName")), Country = WJ.Str(WJ.At(o, "countryName")), Code = WJ.Str(WJ.At(o, "countryCode")), Lat = WJ.Num(WJ.At(o, "latitude"), 0), Lon = WJ.Num(WJ.At(o, "longitude"), 0) }; },
         };
         foreach (var t in tries)
         {
@@ -509,7 +509,7 @@ static class Weather
 
 class WeatherWidget : DeskCard
 {
-    readonly DispatcherTimer t; WxData data; string err; bool busy; string loadedFor = "";
+    readonly DispatcherTimer t; WxData data; bool failed, busy; string loadedFor = "";
     public WeatherWidget(WCfg c) : base("weather", c)
     {
         t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(20) };
@@ -521,11 +521,11 @@ class WeatherWidget : DeskCard
     public static WxData DemoData;   // --officialshots
     void Fetch()
     {
-        if (DemoData != null) { data = DemoData; err = null; loadedFor = Key; Build(); return; }
+        if (DemoData != null) { data = DemoData; failed = false; loadedFor = Key; Build(); return; }
         if (busy) return; if (GameMode.Lite && data != null) return;
         busy = true; var c = C.Clone(); string k = Key;
-        WNet.Async(Dispatcher, () => Weather.Load(c), d => { busy = false; data = d; err = null; loadedFor = k; t.Interval = TimeSpan.FromMinutes(20); Build(); },
-            ex => { busy = false; err = L.T("אין חיבור לנתוני מזג האוויר"); t.Interval = TimeSpan.FromMinutes(3); Build(); });
+        WNet.Async(Dispatcher, () => Weather.Load(c), d => { busy = false; data = d; failed = false; loadedFor = k; t.Interval = TimeSpan.FromMinutes(20); Build(); },
+            ex => { busy = false; failed = data == null; t.Interval = TimeSpan.FromMinutes(3); Build(); });
     }
     protected override void Build()
     {
@@ -535,7 +535,7 @@ class WeatherWidget : DeskCard
         var cur = new StackPanel { MinWidth = 200 };
         var top = new StackPanel { Orientation = Orientation.Horizontal };
         var pin = Icon("\uE707", 12, 0.6); pin.VerticalAlignment = VerticalAlignment.Center; pin.Margin = new Thickness(0, 0, 6, 0); top.Children.Add(pin);
-        top.Children.Add(T(data == null ? (err ?? L.T("טוען…")) : (string.IsNullOrEmpty(data.City) ? (string.IsNullOrEmpty(C.city) ? L.T("המיקום שלי") : C.city) : (C.autoLoc ? data.City : (string.IsNullOrEmpty(C.city) ? data.City : C.city))), 13, true, 0.75));
+        top.Children.Add(T(data == null ? (failed ? L.T("אין חיבור לנתוני מזג האוויר") : L.T("טוען…")) : (string.IsNullOrEmpty(data.City) ? (string.IsNullOrEmpty(C.city) ? L.T("המיקום שלי") : C.city) : (C.autoLoc ? data.City : (string.IsNullOrEmpty(C.city) ? data.City : C.city))), 13, true, 0.75));
         cur.Children.Add(top);
         if (data != null)
         {

@@ -54,6 +54,7 @@ static class VersionList
     }
     public static List<VerEntry> Fetch()
     {
+        if (Pkg.IsPackaged) return new List<VerEntry>();   // Microsoft Store builds do not list GitHub releases
         var t = TestJson; return Parse(t != null ? t() : Updater.ReleasesJson());
     }
     // "v0.14.0-beta (the newest version)" next to the newest one; the installed one says so too
@@ -101,6 +102,7 @@ partial class ManagerWindow
     }
     public void LoadVersions()
     {
+        if (Pkg.IsPackaged) return;
         if (verBusy) return; verBusy = true; verErr = null; PaintVersions();
         ThreadPool.QueueUserWorkItem(_ =>
         {
@@ -146,6 +148,7 @@ partial class ManagerWindow
     public static Action<VerEntry> TestInstall;
     public void InstallVersion(VerEntry e)
     {
+        if (Pkg.IsPackaged) return;
         if (e == null || updBusy || VersionList.IsCurrent(e)) return;
         bool older = VersionList.IsOlder(e);
         string title = older ? L.T("חזרה לגרסה קודמת") : L.T("התקנת גרסה");

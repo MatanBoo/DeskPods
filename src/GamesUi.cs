@@ -204,9 +204,16 @@ static class GamesHost
     {
         var r = new List<UninstallEntry>();
         var roots = new List<RegistryKey>();
-        try { roots.Add(RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64).OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall")); } catch { }
-        try { roots.Add(RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32).OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall")); } catch { }
-        try { roots.Add(Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall")); } catch { }
+        Action<RegistryHive, RegistryView> hive = (h, v) =>
+        {
+            RegistryKey root = null;
+            try { root = RegistryKey.OpenBaseKey(h, v); var sub = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"); if (sub != null) roots.Add(sub); }
+            catch { }
+            finally { try { if (root != null) root.Dispose(); } catch { } }
+        };
+        hive(RegistryHive.LocalMachine, RegistryView.Registry64);
+        hive(RegistryHive.LocalMachine, RegistryView.Registry32);
+        try { var cu = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall"); if (cu != null) roots.Add(cu); } catch { }
         foreach (var root in roots)
         {
             if (root == null) continue;
@@ -280,7 +287,6 @@ static class GamesHost
         try { var sb = new StringBuilder(1024); int n = sb.Capacity; return QueryFullProcessImageName(h, 0, sb, ref n) ? sb.ToString() : null; }
         finally { CloseHandle(h); }
     }
-    public static IEnumerable<KeyValuePair<string, string>> Processes() { return ListProcesses(); }
     // Game Mode: the full path of every running process (read-only), so a game whose exe name is unknown (e.g. Steam games) is still
     // recognised by its install folder; before, such a game switched Game Mode on from the foreground and off again 4 s later
     public static List<string> AllProcessPaths()
@@ -358,7 +364,7 @@ static class GamesHost
                 File.WriteAllBytes(f, ms.ToArray()); return f;
             }
         }
-        catch { return null; }
+        catch (Exception ex) { WNet.Release(ex); return null; }
     }
     static string Hash(string s) { using (var sha = System.Security.Cryptography.SHA1.Create()) { var h = sha.ComputeHash(Encoding.UTF8.GetBytes(s)); var sb = new StringBuilder(); for (int i = 0; i < 10; i++) sb.Append(h[i].ToString("x2")); return sb.ToString(); } }
     static int ImageWidth(string f)
@@ -482,7 +488,11 @@ static class GamesHost
         if ((img = load(g.ArtPortrait)) != null) { kind = "cover"; src = g.ArtPortrait; }
         else if ((img = load(g.ArtHeader)) != null) { kind = "wide"; src = g.ArtHeader; }
         else if ((img = load(g.ArtLogo)) != null && img.Width >= 64) { kind = "logo"; src = g.ArtLogo; }
-        else if ((img = load(g.ArtHero)) != null) { kind = "wide"; src = g.ArtHero; }
+        else
+        {
+            if (img != null) { img.Dispose(); img = null; }   // a logo under 64 px is not used; the next assignment used to leak that bitmap
+            if ((img = load(g.ArtHero)) != null) { kind = "wide"; src = g.ArtHero; }
+        }
         if (img == null)
             foreach (var f in IconCandidates(g))
             {

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -39,6 +38,9 @@ class StocksWindow : Window
     readonly StackPanel results = new StackPanel(), watchList = new StackPanel(), chips = new StackPanel { Orientation = Orientation.Horizontal };
     readonly Border resultsBox = new Border();
     readonly TextBlock title = new TextBlock(), subTitle = new TextBlock(), priceT = new TextBlock(), changeT = new TextBlock(), stateT = new TextBlock(), chartMsg = new TextBlock();
+    TextBlock hdT, phT, whT, cmpLbl, noteT;
+    string chartPhase = "";
+    Action onLang;
     readonly StackPanel rangeBar = new StackPanel { Orientation = Orientation.Horizontal };
     readonly Canvas chart = new Canvas { ClipToBounds = true, Background = Brushes.Transparent };
     readonly Button pinBtn, watchBtn, cmpBtn;
@@ -55,11 +57,11 @@ class StocksWindow : Window
         try { Acc = Gfx.Parse(Store.LoadSettings().accent); } catch { }
         Title = L.T("מניות וקריפטו") + " — DeskPods"; try { var ic = AppIcon.Wpf(); if (ic != null) Icon = ic; } catch { }
         Width = 1120; Height = 720; MinWidth = 900; MinHeight = 560; WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        FlowDirection = L.Flow; FontFamily = new FontFamily("Segoe UI"); UseLayoutRounding = true;
+        FlowDirection = L.Flow; FontFamily = Glass.Face("Segoe UI"); UseLayoutRounding = true;
         Background = new LinearGradientBrush(Color.FromRgb(0x1F, 0x1F, 0x28), Color.FromRgb(0x14, 0x14, 0x19), 90);
         Resources.MergedDictionaries.Add(rd); UI.DarkTitle(this);
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
-        Closed += (s, e) => { closed = true; Market.Updated -= OnLive; Market.Unwant(this); if (open == this) open = null; };
+        Closed += (s, e) => { closed = true; Market.Updated -= OnLive; Market.Unwant(this); L.Changed -= onLang; if (open == this) open = null; };
 
         var root = new Grid();
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(340) });
@@ -69,17 +71,17 @@ class StocksWindow : Window
         var sg = new Grid { Margin = new Thickness(18, 22, 18, 18) };
         sg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); sg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         sg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); sg.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        var hd = Lb(L.T("מניות וקריפטו"), 22, true, 1); hd.Margin = new Thickness(4, 0, 0, 14); sg.Children.Add(hd);
+        hdT = Lb(L.T("מניות וקריפטו"), 22, true, 1); hdT.Margin = new Thickness(4, 0, 0, 14); sg.Children.Add(hdT);
         var sbHost = new Grid { Margin = new Thickness(0, 0, 0, 10) };
         searchBox.FontSize = 14.5; searchBox.Padding = new Thickness(12, 9, 12, 9);
-        var ph = Lb(L.T("חפש מניה, קרן סל, מטבע או קריפטו…"), 14, false, 0.4); ph.IsHitTestVisible = false; ph.Margin = new Thickness(16, 10, 16, 0); ph.TextWrapping = TextWrapping.NoWrap;
-        sbHost.Children.Add(searchBox); sbHost.Children.Add(ph);
+        phT = Lb(L.T("חפש מניה, קרן סל, מטבע או קריפטו…"), 14, false, 0.4); phT.IsHitTestVisible = false; phT.Margin = new Thickness(16, 10, 16, 0); phT.TextWrapping = TextWrapping.NoWrap;
+        sbHost.Children.Add(searchBox); sbHost.Children.Add(phT);
         Grid.SetRow(sbHost, 1); sg.Children.Add(sbHost);
         resultsBox.Background = new SolidColorBrush(Color.FromArgb(0xF0, 0x26, 0x26, 0x30)); resultsBox.CornerRadius = new CornerRadius(14); resultsBox.Padding = new Thickness(6); resultsBox.Margin = new Thickness(0, 0, 0, 10);
         resultsBox.Visibility = Visibility.Collapsed; resultsBox.Child = new ScrollViewer { MaxHeight = 330, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = results };
         Grid.SetRow(resultsBox, 2); sg.Children.Add(resultsBox);
         var wl = new StackPanel();
-        var wh = Lb(L.T("רשימת המעקב"), 13, true, 0.6); wh.Margin = new Thickness(4, 4, 0, 6); wl.Children.Add(wh); wl.Children.Add(watchList);
+        whT = Lb(L.T("רשימת המעקב"), 13, true, 0.6); whT.Margin = new Thickness(4, 4, 0, 6); wl.Children.Add(whT); wl.Children.Add(watchList);
         var wsv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = wl };
         Grid.SetRow(wsv, 3); sg.Children.Add(wsv);
         side.Child = sg; root.Children.Add(side);
@@ -101,8 +103,8 @@ class StocksWindow : Window
         var rb = new Border { Background = new SolidColorBrush(Wc(0x1C)), CornerRadius = new CornerRadius(12), Padding = new Thickness(3), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 14, 0, 0), Child = rangeBar, FlowDirection = FlowDirection.LeftToRight };
         Grid.SetRow(rb, 1); mg.Children.Add(rb);
         var cr = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
-        var cl = Lb(L.T("השוואה:"), 13, true, 0.6); cl.VerticalAlignment = VerticalAlignment.Center; cl.Margin = new Thickness(0, 0, 8, 0);
-        cr.Children.Add(cl); cr.Children.Add(chips);
+        cmpLbl = Lb(L.T("השוואה:"), 13, true, 0.6); cmpLbl.VerticalAlignment = VerticalAlignment.Center; cmpLbl.Margin = new Thickness(0, 0, 8, 0);
+        cr.Children.Add(cmpLbl); cr.Children.Add(chips);
         Grid.SetRow(cr, 2); mg.Children.Add(cr);
         var chartBox = new Border { Background = new SolidColorBrush(Wc(0x0A)), CornerRadius = new CornerRadius(18), Margin = new Thickness(0, 12, 0, 0), Padding = new Thickness(10), FlowDirection = FlowDirection.LeftToRight };
         var chg = new Grid(); chg.Children.Add(chart);
@@ -114,8 +116,8 @@ class StocksWindow : Window
         watchBtn = Btn(L.T("הוסף לרשימה"), false, () => ToggleWatch(selSym));
         cmpBtn = Btn(L.T("הוסף להשוואה"), false, () => ToggleCompare(selSym));
         bot.Children.Add(pinBtn); bot.Children.Add(watchBtn); bot.Children.Add(cmpBtn);
-        var note = Lb(L.T("נתונים: Yahoo Finance. בחלק מהבורסות המחירים באיחור של 15-20 דקות. לא ייעוץ השקעות."), 11.5, false, 0.45); note.VerticalAlignment = VerticalAlignment.Center; note.Margin = new Thickness(8, 6, 0, 0); note.MaxWidth = 380;
-        bot.Children.Add(note);
+        noteT = Lb(L.T("נתונים: Yahoo Finance. בחלק מהבורסות המחירים באיחור של 15-20 דקות. לא ייעוץ השקעות."), 11.5, false, 0.45); noteT.VerticalAlignment = VerticalAlignment.Center; noteT.Margin = new Thickness(8, 6, 0, 0); noteT.MaxWidth = 380;
+        bot.Children.Add(noteT);
         Grid.SetRow(bot, 5); mg.Children.Add(bot);
         Grid.SetColumn(mg, 1); root.Children.Add(mg);
         Content = root;
@@ -129,7 +131,7 @@ class StocksWindow : Window
         }
         searchT = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(380) };
         searchT.Tick += (s, e) => { searchT.Stop(); DoSearch(); };
-        searchBox.TextChanged += (s, e) => { ph.Visibility = searchBox.Text.Length > 0 ? Visibility.Collapsed : Visibility.Visible; searchT.Stop(); searchT.Start(); };
+        searchBox.TextChanged += (s, e) => { phT.Visibility = searchBox.Text.Length > 0 ? Visibility.Collapsed : Visibility.Visible; searchT.Stop(); searchT.Start(); };
         searchBox.KeyDown += (s, e) => { if (e.Key == Key.Escape) { searchBox.Text = ""; resultsBox.Visibility = Visibility.Collapsed; } else if (e.Key == Key.Enter) { searchT.Stop(); DoSearch(); } };
         chart.SizeChanged += (s, e) => Draw();
         chart.MouseMove += (s, e) => Hover(e.GetPosition(chart));
@@ -138,6 +140,31 @@ class StocksWindow : Window
         selSym = cfg.watch.FirstOrDefault() ?? "BTC-USD";
         PaintRanges(); BuildWatch(); Select(selSym);
         Market.Want(this, cfg.watch, Dispatcher);
+        onLang = () =>
+        {
+            if (closed) return;
+            try
+            {
+                if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(onLang); return; }
+                ApplyStocksLanguage();
+            }
+            catch (Exception ex) { Crash.Log("stocks-lang", ex); }
+        };
+        L.Changed += onLang;
+    }
+    void ApplyStocksLanguage()
+    {
+        FlowDirection = L.Flow;
+        Title = L.T("מניות וקריפטו") + " — DeskPods";
+        if (hdT != null) hdT.Text = L.T("מניות וקריפטו");
+        if (phT != null) phT.Text = L.T("חפש מניה, קרן סל, מטבע או קריפטו…");
+        if (whT != null) whT.Text = L.T("רשימת המעקב");
+        if (cmpLbl != null) cmpLbl.Text = L.T("השוואה:");
+        if (noteT != null) noteT.Text = L.T("נתונים: Yahoo Finance. בחלק מהבורסות המחירים באיחור של 15-20 דקות. לא ייעוץ השקעות.");
+        if (chartPhase == "load") chartMsg.Text = L.T("טוען…");
+        priceT.FlowDirection = FlowDirection.LeftToRight; changeT.FlowDirection = FlowDirection.LeftToRight;
+        BuildWatch(); UpdateButtons(); UpdateHead();
+        if (chart.ActualWidth >= 50 && chart.ActualHeight >= 50) Draw();
     }
     Button Btn(string t, bool accent, Action a)
     {
@@ -149,7 +176,6 @@ class StocksWindow : Window
         for (int i = 0; i < rangeBar.Children.Count; i++) ((Border)rangeBar.Children[i]).Background = Ranges[i] == cfg.range ? new SolidColorBrush(Acc) : Brushes.Transparent;
     }
     void OnLive() { if (!closed) { BuildWatch(); UpdateHead(); } }
-    void Reload() { cfg = WidgetStore.Load(); }
 
     // ---- search
     void DoSearch()
@@ -212,7 +238,7 @@ class StocksWindow : Window
             row.ToolTip = Market.StateText(q);
         }
         Grid.SetColumn(b, 1); g.Children.Add(b);
-        var x = new TextBlock { Text = "\uE711", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 11, Foreground = new SolidColorBrush(Wc(0x80)), VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(6), Cursor = Cursors.Hand, ToolTip = L.T("הסר מהרשימה") };
+        var x = new TextBlock { Text = "\uE711", FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 11, Foreground = new SolidColorBrush(Wc(0x80)), VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(6), Cursor = Cursors.Hand, ToolTip = L.T("הסר מהרשימה") };
         x.MouseLeftButtonUp += (s, e) => { e.Handled = true; ToggleWatch(sym); };
         Grid.SetColumn(x, 2); g.Children.Add(x);
         row.Child = g;
@@ -307,7 +333,7 @@ class StocksWindow : Window
     void LoadChart()
     {
         var syms = ChartSyms(); string range = cfg.range; int id = ++chartId;
-        shown.Clear(); chartMsg.Text = L.T("טוען…"); Draw();
+        shown.Clear(); chartPhase = "load"; chartMsg.Text = L.T("טוען…"); Draw();
         int left = syms.Count;
         foreach (var s0 in syms)
         {
@@ -315,11 +341,11 @@ class StocksWindow : Window
             Market.Chart(Dispatcher, s, range, ser =>
             {
                 if (closed || id != chartId) return;
-                shown[s] = ser; left--; if (left <= 0 || s == selSym) { chartMsg.Text = ""; Draw(); UpdateHead(); }
+                shown[s] = ser; left--; if (left <= 0 || s == selSym) { chartPhase = ""; chartMsg.Text = ""; Draw(); UpdateHead(); }
             }, msg =>
             {
                 if (closed || id != chartId) return;
-                left--; if (s == selSym) chartMsg.Text = msg; Draw();
+                left--; if (s == selSym) { chartPhase = ""; chartMsg.Text = msg; } Draw();
             });
         }
     }

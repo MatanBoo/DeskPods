@@ -10,7 +10,22 @@ using System.Windows.Media.Imaging;
 // v0.13: the widget store page ("Official and verified" + "Community") and the page of an installed community widget
 partial class ManagerWindow
 {
-    bool communityOpen; List<CwEntry> communityList; string communityErr; bool communityBusy;
+    bool communityOpen; List<CwEntry> communityList; bool communityBusy;
+    string communityErrKind = "", communityErrExtra = "";
+    // the stored kind is translated when the page is built, so a language switch rewrites an error that is still showing
+    string communityErr
+    {
+        get { return CommunityErrText(); }
+        set { communityErrKind = ""; communityErrExtra = ""; }
+    }
+    void SetCommunityErr(string kind, string extra) { communityErrKind = kind ?? ""; communityErrExtra = extra ?? ""; }
+    string CommunityErrText()
+    {
+        if (communityErrKind == "404") return L.T("הקטלוג של הקהילה עוד לא באוויר.");
+        if (communityErrKind == "load") return L.T("אי אפשר לטעון את הקטלוג כרגע.") + (communityErrExtra.Length == 0 ? "" : " (" + communityErrExtra + ")");
+        if (communityErrKind == "add") return L.T("לא ניתן להוסיף את הווידג'ט") + ": " + communityErrExtra;
+        return "";
+    }
 
     public static string DescOf(string k)
     {
@@ -23,7 +38,7 @@ partial class ManagerWindow
             : k == "downloads" ? L.T("הקבצים האחרונים שהורדת, ובלחיצה מגיעים אליהם בתיקייה.")
             : k == "battery" ? L.T("כמה סוללה נשארה באוזניות, בעכבר ובשלט, לפי מה ש-Windows יודע.")
             : k == "capture" ? L.T("צילום מסך בלחיצה, חיתוך אזור והקלטת מסך עם כלי החיתוך של Windows, והקבצים האחרונים.")
-            : k == "alerts" ? L.T("התרעות פיקוד העורף בזמן אמת, עם סינון לפי האזורים שלך.")
+            : k == "alerts" ? L.T("התרעות חירום רשמיות לפי המדינה שלך, או מכל מדינה שתבחרו, עם סינון לפי אזור.")
             : k == "water" ? L.T("סופרים כוסות מים ביום ורואים כמה נשאר ליעד.")
             : k == "daily" ? L.T("מילה חדשה באנגלית וציטוט מפורסם בכל יום.")
             : k == "habits" ? L.T("מסמנים אילו הרגלים עשית היום ורואים כמה ימים ברצף.")
@@ -45,7 +60,7 @@ partial class ManagerWindow
     {
         return new Border { Width = size, Height = size, CornerRadius = new CornerRadius(size * 0.27), VerticalAlignment = VerticalAlignment.Top,
             Background = on ? new LinearGradientBrush(Color.FromArgb(0xCC, Accent.R, Accent.G, Accent.B), Color.FromArgb(0x77, Accent.R, Accent.G, Accent.B), 90) : (Brush)new SolidColorBrush(W(0x1E)),
-            Child = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = size * 0.42, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+            Child = new TextBlock { Text = glyph, FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = size * 0.42, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
     }
 
     void LoadCommunity()
@@ -53,10 +68,18 @@ partial class ManagerWindow
         if (communityBusy) return; communityBusy = true; communityErr = null; string url = (wcfg ?? WidgetStore.Load()).storeUrl;
         WNet.Async(Dispatcher, () => { string err; var l = CwCatalog.Load(url, out err); if (err != "") throw new InvalidOperationException(err); return l; },
             l => { communityBusy = false; communityList = l; try { CommunityStore.UpdateFrom(l); } catch { } if (OnWidgetPage && widgetPage == "store") BuildMain(); },
-            ex => { communityBusy = false; communityList = null; communityErr = (ex is System.Net.WebException && ((System.Net.WebException)ex).Response is System.Net.HttpWebResponse && (int)((System.Net.HttpWebResponse)((System.Net.WebException)ex).Response).StatusCode == 404) ? L.T("הקטלוג של הקהילה עוד לא באוויר.") : L.T("אי אפשר לטעון את הקטלוג כרגע.") + " (" + ex.Message + ")"; if (OnWidgetPage && widgetPage == "store") BuildMain(); });
+            ex =>
+            {
+                communityBusy = false; communityList = null;
+                var web = ex as System.Net.WebException;
+                var resp = web == null ? null : web.Response as System.Net.HttpWebResponse;
+                if (resp != null && (int)resp.StatusCode == 404) SetCommunityErr("404", "");
+                else SetCommunityErr("load", ex.Message);
+                if (OnWidgetPage && widgetPage == "store") BuildMain();
+            });
     }
     // v0.13.5 the line under the name on a details page: a verified community widget no longer says "not checked by the developer"
-    public static string CreatorLine() { return "✓ " + L.T("נוצר על ידי היוצר"); }
+    public static string CreatorLine() { return "✓ " + L.T("נוצר על ידי המפתח"); }
     public static string TrustLine(bool official, bool verified)
     {
         if (official) return "\u2713 " + L.T("רשמי ומאומת");
@@ -140,7 +163,7 @@ partial class ManagerWindow
         }
         hs.Children.Add(by);
         bool chk = !d.Official && d.Entry != null && d.Entry.Verified && StoreQuery.Trusted(wcfg != null ? wcfg.storeUrl : "");   // v0.13.5 same rule as the verified badge icon
-        bool fresh = d.Official && WidgetStore.CreatorOnly.Contains(key);   // v0.14.0 not checked by Matan yet: "created by the creator", not "verified"
+        bool fresh = d.Official && WidgetStore.CreatorOnly.Contains(key);   // v0.14.0 not checked by Matan yet: "created by the developer", not "verified"
         var badge = UI.Lbl(fresh ? CreatorLine() : TrustLine(d.Official, chk), 12, true, d.Official || chk ? 1 : 0.7); badge.Margin = new Thickness(0, 6, 0, 0); if (d.Official || chk) badge.Foreground = new SolidColorBrush(Accent); hs.Children.Add(badge);
         Grid.SetColumn(hs, 1); hg.Children.Add(hs); root.Children.Add(hg);
         // add / remove
@@ -155,7 +178,7 @@ partial class ManagerWindow
         {
             string id = key.Substring(3); bool inst = CommunityStore.Installed(id) && wcfg.community.Any(x => x.id == id);
             if (inst) { bt.Children.Add(SmallBtn(L.T("הסר"), false, () => DeleteWidget(key))); bt.Children.Add(SmallBtn(L.T("הגדרות"), false, () => OpenWidget(key))); }
-            else if (d.Entry != null) bt.Children.Add(SmallBtn(L.T("הורד"), true, () => { string err; if (!CommunityStore.Install(d.Entry, out err)) communityErr = L.T("לא ניתן להוסיף את הווידג'ט") + ": " + err; wcfg = WidgetStore.Load(); BuildSide(); BuildMain(); }));
+            else if (d.Entry != null) bt.Children.Add(SmallBtn(L.T("הורד"), true, () => { string err; if (!CommunityStore.Install(d.Entry, out err)) SetCommunityErr("add", err); wcfg = WidgetStore.Load(); BuildSide(); BuildMain(); }));
         }
         root.Children.Add(bt);
         // description + facts
@@ -183,7 +206,7 @@ partial class ManagerWindow
                 if (vid)
                 {
                     tg.Children.Add(new Border { Width = 46, Height = 46, CornerRadius = new CornerRadius(23), Background = new SolidColorBrush(Color.FromArgb(0xAA, 0, 0, 0)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                        Child = new TextBlock { Text = "\uE768", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 18, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
+                        Child = new TextBlock { Text = "\uE768", FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 18, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
                     th.ToolTip = L.T("הסרטון ייפתח בנגן או בדפדפן");
                 }
                 th.MouseLeftButtonUp += (s, e) => { if (vid) StoreMedia.Open(mm.Url, d.Host); else Enlarge(mm.Url, d.Host); };

@@ -23,9 +23,9 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("DeskPods")]
 [assembly: AssemblyProduct("DeskPods")]
-[assembly: AssemblyVersion("0.14.1.0")]
-[assembly: AssemblyFileVersion("0.14.1.0")]
-[assembly: AssemblyInformationalVersion("0.14.1-beta")]
+[assembly: AssemblyVersion("0.14.2.0")]
+[assembly: AssemblyFileVersion("0.14.2.0")]
+[assembly: AssemblyInformationalVersion("0.14.2-beta")]
 [assembly: AssemblyDescription("Modern frosted glass desktop folders for Windows 11")]
 [assembly: AssemblyCopyright("Copyright \u00A9 2026 Matan Agai")]
 
@@ -99,6 +99,9 @@ public class Settings
     public bool recycleTile { get; set; }         // show the Recycle Bin as a tile on DeskPods' desktop (takeover), without changing Windows' own setting
     public string folderOrder { get; set; }       // "My folders" list order: "name" (default) | "color" | "custom"
     public bool lockWarnSkip { get; set; }        // v0.11: "Don't show this again" on the locked-folder warning
+    public int usageSec { get; set; }             // cumulative seconds DeskPods has actually been running (the star prompt waits for a few hours of this)
+    public int starDueSec { get; set; }           // show the star prompt once usageSec reaches this; 0 = the first threshold (3 hours). "Later" pushes it forward
+    public bool starDone { get; set; }            // GitHub star, Microsoft Store rating, or the X: the prompt never comes back
     public List<string> folderCustom { get; set; } // custom order (folder ids)         // Game Mode is ON by default (false = on): DeskPods goes quiet while a game runs      // Games folder: download missing Steam art once (off = the Games folder never goes online)
     public Settings()
     {
@@ -135,6 +138,7 @@ static class Fx
         d.hostMode = cur.hostMode; d.takeover = cur.takeover; d.origDoubleClick = cur.origDoubleClick; d.autostart = cur.autostart; d.language = string.IsNullOrEmpty(cur.language) ? "auto" : cur.language;
         d.autoUpdate = cur.autoUpdate; d.firstRunDone = cur.firstRunDone; d.lastUpdateCheckUtc = cur.lastUpdateCheckUtc ?? ""; d.lastSeenVersion = cur.lastSeenVersion ?? ""; d.pendingUpdateNotice = cur.pendingUpdateNotice ?? "";
         d.lockWarnSkip = cur.lockWarnSkip;
+        d.usageSec = cur.usageSec; d.starDueSec = cur.starDueSec; d.starDone = cur.starDone;
         d.gamesFolder = cur.gamesFolder; d.gamesOnlineArt = cur.gamesOnlineArt; d.gamesNoDetails = cur.gamesNoDetails;
         return d;
     }
@@ -1225,7 +1229,7 @@ class FolderWindow : Window
         stackScale = new ScaleTransform(1, 1); stack.RenderTransform = stackScale;
         titleTb = new TextBlock
         {
-            Foreground = Brushes.White, FontFamily = new FontFamily("Segoe UI"), FontWeight = FontWeights.SemiBold, FontSize = 36,
+            Foreground = Brushes.White, FontFamily = Glass.Face("Segoe UI"), FontWeight = FontWeights.SemiBold, FontSize = 36,
             HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 0, 0, 26),
             TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = Math.Max(pw, 560),
             Effect = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 2, Direction = 270, Opacity = 0.55 }
@@ -1285,12 +1289,12 @@ class FolderWindow : Window
         }
         if (cnt == 0)
         {
-            var hint = new TextBlock { Text = L.T("גרור לכאן קבצים, קיצורים או אפליקציות"), Foreground = new SolidColorBrush(Color.FromArgb(0x99, 255, 255, 255)), FontFamily = new FontFamily("Segoe UI"), FontSize = 15, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = pw - 80, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            var hint = new TextBlock { Text = L.T("גרור לכאן קבצים, קיצורים או אפליקציות"), Foreground = new SolidColorBrush(Color.FromArgb(0x99, 255, 255, 255)), FontFamily = Glass.Face("Segoe UI"), FontSize = 15, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = pw - 80, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             panel.Children.Add(hint);
         }
         else if (view.Count == 0)
         {   // v0.9.5: nothing matches the typed search
-            var nm = new TextBlock { Text = L.T("אין תוצאות"), Foreground = new SolidColorBrush(Color.FromArgb(0x99, 255, 255, 255)), FontFamily = new FontFamily("Segoe UI"), FontSize = 16, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Tag = "search-empty" };
+            var nm = new TextBlock { Text = L.T("אין תוצאות"), Foreground = new SolidColorBrush(Color.FromArgb(0x99, 255, 255, 255)), FontFamily = Glass.Face("Segoe UI"), FontSize = 16, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Tag = "search-empty" };
             panel.Children.Add(nm);
         }
         var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = grid, Margin = new Thickness(Pad, Pad - 4, Pad, Pad - 4), VerticalAlignment = VerticalAlignment.Top };
@@ -1324,7 +1328,7 @@ class FolderWindow : Window
     {
         var sym = FolderLook.Symbols;
         var glyph = new TextBlock { Text = "\uE721", FontFamily = sym, FontSize = 15, Foreground = Brushes.White, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center };
-        searchTb = new TextBlock { Foreground = Brushes.White, FontFamily = new FontFamily("Segoe UI"), FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+        searchTb = new TextBlock { Foreground = Brushes.White, FontFamily = Glass.Face("Segoe UI"), FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(10, 0, 4, 1), MaxWidth = 520, TextTrimming = TextTrimming.CharacterEllipsis };
         searchClear = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Background = new SolidColorBrush(Color.FromArgb(0x38, 255, 255, 255)), Cursor = Cursors.Hand,
             Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Tag = "search-clear",
@@ -1543,7 +1547,7 @@ class FolderWindow : Window
         sp.Children.Add(img);
         var lblBrush = new SolidColorBrush(Colors.White) { Opacity = 0.8 };
         var nameTb = new TextBlock {
-                Text = app.name, Foreground = lblBrush, FontFamily = new FontFamily("Segoe UI"), FontSize = 13.5,
+                Text = app.name, Foreground = lblBrush, FontFamily = Glass.Face("Segoe UI"), FontSize = 13.5,
                 Margin = new Thickness(4, 10, 4, 0), TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = cellW - 16
             };
@@ -2035,7 +2039,7 @@ class FolderWindow : Window
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x55, 255, 255, 255)), BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 90),
             RenderTransformOrigin = new Point(0.5, 0.5), IsHitTestVisible = false,
-            Child = new TextBlock { Text = text, Foreground = Brushes.White, FontFamily = new FontFamily("Segoe UI"), FontSize = 16, FontWeight = FontWeights.SemiBold }
+            Child = new TextBlock { Text = text, Foreground = Brushes.White, FontFamily = Glass.Face("Segoe UI"), FontSize = 16, FontWeight = FontWeights.SemiBold }
         };
         var sc = new ScaleTransform(0.5, 0.5); pill.RenderTransform = sc;
         layers.Children.Add(pill);
@@ -2129,7 +2133,7 @@ class ToastWindow : Window
         WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false; Topmost = true;
         ResizeMode = ResizeMode.NoResize; ShowActivated = false; SizeToContent = SizeToContent.WidthAndHeight; FlowDirection = L.Flow;
         var acc = Gfx.Parse(Store.LoadSettings().accent);
-        var tb = new TextBlock { Text = text, Foreground = Brushes.White, FontFamily = new FontFamily("Segoe UI"), FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        var tb = new TextBlock { Text = text, Foreground = Brushes.White, FontFamily = Glass.Face("Segoe UI"), FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         var chk = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Background = new SolidColorBrush(acc), Margin = new Thickness(0, 0, 12, 0),
             Child = new TextBlock { Text = "✓", Foreground = Brushes.White, FontSize = 15, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         var sp = new StackPanel { Orientation = Orientation.Horizontal }; sp.Children.Add(chk); sp.Children.Add(tb);
@@ -2209,7 +2213,7 @@ class Widget : Window
             Effect = new DropShadowEffect { BlurRadius = 10, ShadowDepth = 3, Direction = 270, Opacity = 0.45 } };
         Motion.Cache(img);
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-        lbl = new TextBlock { Foreground = Brushes.White, FontFamily = new FontFamily("Segoe UI"), FontSize = 12.5, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
+        lbl = new TextBlock { Foreground = Brushes.White, FontFamily = Glass.Face("Segoe UI"), FontSize = 12.5, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
             MaxHeight = 36, Margin = new Thickness(4, 6, 4, 0), TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center,
             Effect = new DropShadowEffect { BlurRadius = 5, ShadowDepth = 1, Direction = 270, Opacity = 0.95 } };
         badgeTb = new TextBlock { FontFamily = FolderLook.Symbols, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 5, 5, 0), Visibility = Visibility.Collapsed, Tag = "widget-badge" };
@@ -2386,7 +2390,7 @@ class Widget : Window
     {
         var m = Metrics.M; Width = m.CellW; Height = m.CellH;
         img.Width = m.Icon; img.Height = m.Icon; stp.Margin = new Thickness(0, m.IconTop, 0, 0);
-        lbl.FontFamily = new FontFamily(m.Face); lbl.FontSize = m.FontSize; lbl.FontWeight = m.Bold ? FontWeights.Bold : FontWeights.Normal;
+        lbl.FontFamily = Glass.Face(m.Face); lbl.FontSize = m.FontSize; lbl.FontWeight = m.Bold ? FontWeights.Bold : FontWeights.Normal;
         badgeTb.FontSize = Math.Max(9, m.FontSize);
         lbl.MaxWidth = Math.Max(30, m.CellW - 6 - (badgeTb.Visibility == Visibility.Visible ? m.FontSize + 6 : 0)); lbl.MaxHeight = m.FontSize * 1.4 * 2 + 2; lbl.Margin = new Thickness(0, 5, 0, 0);
         lbl.Effect = m.Shadow ? new DropShadowEffect { BlurRadius = 3, ShadowDepth = 1, Direction = 315, Opacity = 0.95, Color = Colors.Black } : null;
@@ -2539,13 +2543,15 @@ class HostApp
             dfw.Error += (s, e) => App.Dispatcher.BeginInvoke(new Action(() => { rdeb.Stop(); rdeb.Start(); }));
         }
         catch (Exception ex) { Crash.Log("desktop watcher", ex); }
-        trimT = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };   // v0.9.5: not right after closing (GC + working-set trim made the next open page-fault and pause); only after 20 s without a folder open trimT.Tick += (s, e) => { trimT.Stop(); ReleaseIdle(); };
+        trimT = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };   // v0.9.5: not right after closing (GC + working-set trim made the next open page-fault and pause); only after 20 s without a folder open
+        trimT.Tick += (s, e) => { trimT.Stop(); ReleaseIdle(); };
         hookProc = OnForeground;
         hook = Native.SetWinEventHook(3, 3, IntPtr.Zero, hookProc, 0, 0, 0);   // EVENT_SYSTEM_FOREGROUND, out of context
         App.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(DeferredSync));
         WarmPopups();
         try { GamesHost.Attach(this); } catch (Exception ex) { Crash.Log("games attach", ex); }
         try { GameMode.Attach(this); } catch (Exception ex) { Crash.Log("game mode attach", ex); }
+        try { StarPrompt.StartClock(App.Dispatcher); } catch (Exception ex) { Crash.Log("star prompt", ex); }
         if (Perf.On)
         {   // --bench only: open + close the first folder twice after warm-up so the open latency lands in hostperf.log
             var bt = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2500) }; int n = 0;
@@ -2990,7 +2996,7 @@ static class UI
     {
         return new TextBlock
         {
-            Text = t, FontSize = size, FontFamily = new FontFamily("Segoe UI"), FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
+            Text = t, FontSize = size, FontFamily = Glass.Face("Segoe UI"), FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
             Foreground = new SolidColorBrush(Color.FromArgb((byte)(alpha * 255), 255, 255, 255)), TextWrapping = TextWrapping.Wrap
         };
     }
@@ -3011,7 +3017,7 @@ class PickerWindow : Window
     public PickerWindow(Window owner, Settings st, string title, string search, string add, string cancel)
     {
         Owner = owner; Title = title; Width = 560; Height = 700; WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        FlowDirection = L.Flow; FontFamily = new FontFamily("Segoe UI");
+        FlowDirection = L.Flow; FontFamily = Glass.Face("Segoe UI");
         Background = new LinearGradientBrush(Color.FromRgb(0x1E, 0x1E, 0x26), Color.FromRgb(0x14, 0x14, 0x19), 90);
         var rd = UI.Dict(); Resources.MergedDictionaries.Add(rd);
         UI.DarkTitle(this);
@@ -3109,7 +3115,7 @@ partial class ManagerWindow : Window
         Title = L.T("DeskPods"); try { var ic = AppIcon.Wpf(); if (ic != null) Icon = ic; } catch { } Width = 1060; Height = 700; MinWidth = 980; MinHeight = 620;   // v0.9.5: never squeeze the 3-column Settings layout into unreadable text
         WindowStartupLocation = WindowStartupLocation.Manual;
         { var wa = SystemParameters.WorkArea; Left = wa.Left + Math.Max(0, (wa.Width - Width) / 2); Top = wa.Top + Math.Max(0, (wa.Height - Height) / 2); } FlowDirection = L.Flow;
-        FontFamily = new FontFamily("Segoe UI"); UseLayoutRounding = true;
+        FontFamily = Glass.Face("Segoe UI"); UseLayoutRounding = true;
         Background = new LinearGradientBrush(Color.FromRgb(0x1F, 0x1F, 0x28), Color.FromRgb(0x14, 0x14, 0x19), 90);
         Resources.MergedDictionaries.Add(rd);
         UI.DarkTitle(this);
@@ -3137,22 +3143,77 @@ partial class ManagerWindow : Window
         // v0.9.5: the "update succeeded" notice is an in-app banner pinned above the main area (Folders and Settings alike)
         var mainCol = new Grid();
         mainCol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        mainCol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         mainCol.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         mainCol.Children.Add(updateBannerHost);
-        Grid.SetRow(mainHost, 1); mainCol.Children.Add(mainHost);
+        Grid.SetRow(starHost, 1); mainCol.Children.Add(starHost);
+        Grid.SetRow(mainHost, 2); mainCol.Children.Add(mainHost);
         Grid.SetColumn(mainCol, 1); root.Children.Add(mainCol);
         Content = root;
 
         Closing += (s, e) => { if (!ConfirmLeave()) { e.Cancel = true; return; } if (HideOnClose) { e.Cancel = true; Hide(); } };
         if (folders.Count > 0) cur = folders[0];
         if (openSettings) { showSettings = true; cur = null; }
-        BuildSide(); BuildMain(); RefreshUpdateBanner();
-        IsVisibleChanged += (s, e) => { if (IsVisible) RefreshUpdateBanner(); };
+        BuildSide(); BuildMain(); RefreshUpdateBanner(); RefreshStarPrompt();
+        IsVisibleChanged += (s, e) => { if (IsVisible) { RefreshUpdateBanner(); RefreshStarPrompt(); } };
         Action onLang = () => Dispatcher.BeginInvoke(new Action(ApplyLang));
-        L.Changed += onLang; Closed += (s, e) => L.Changed -= onLang;
+        L.Changed += onLang;
+        Action onGm = () => { try { Dispatcher.BeginInvoke(new Action(RefreshStarPrompt)); } catch { } };
+        Action<Settings> onUse = OnStarUsage;
+        StarPrompt.GameModeChanged += onGm; StarPrompt.UsageSaved += onUse;
+        Closed += (s, e) => { L.Changed -= onLang; StarPrompt.GameModeChanged -= onGm; StarPrompt.UsageSaved -= onUse; };
     }
     // ---- v0.9.5: in-app "update succeeded" banner (replaces the floating corner popup)
     readonly Border updateBannerHost = new Border { Visibility = Visibility.Collapsed };
+    readonly Border starHost = new Border { Visibility = Visibility.Collapsed };
+    public Border StarPromptHost { get { return starHost; } }
+    public StarPromptBanner StarBanner { get { return starHost.Child as StarPromptBanner; } }
+    public int UsageForTest { get { return st.usageSec; } }
+    public int DueForTest { get { return st.starDueSec; } }
+    public bool StarDoneForTest { get { return st.starDone; } }
+    public void SetStarStateForTest(int usageSec, int dueSec, bool done, bool firstRun)
+    {
+        st.usageSec = usageSec; st.starDueSec = dueSec; st.starDone = done; st.firstRunDone = firstRun;
+        try
+        {
+            // the next button save merges these three fields from disk and will not clear a dismiss, so the test state has to be the file too
+            var disk = Store.LoadSettings();
+            disk.usageSec = usageSec; disk.starDueSec = dueSec; disk.starDone = done; disk.firstRunDone = firstRun;
+            Store.SaveSettings(disk);
+        }
+        catch { }
+        RefreshStarPrompt();
+    }
+    public void RefreshStarPrompt()
+    {
+        bool show = false;
+        try { show = StarPrompt.ShouldShow(st, GameMode.Lite); } catch { }
+        if (!show) { starHost.Child = null; starHost.Visibility = Visibility.Collapsed; return; }
+        bool store = false; try { store = Pkg.IsPackaged; } catch { }
+        var b = starHost.Child as StarPromptBanner;
+        if (b == null || b.Lang != L.Code || b.Accent != Accent || b.StoreBuild != store)
+        {
+            b = new StarPromptBanner(Accent, store, () => st, () => { try { SaveSt(); } catch { } RefreshStarPrompt(); });
+            starHost.Child = b; b.Opacity = 0;
+            b.BeginAnimation(OpacityProperty, Motion.P(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))));
+        }
+        starHost.Visibility = Visibility.Visible;
+    }
+    void OnStarUsage(Settings s)
+    {
+        if (s == null) return;
+        try
+        {
+            if (!object.ReferenceEquals(s, st))
+            {
+                if (s.usageSec > st.usageSec) st.usageSec = s.usageSec;
+                if (s.starDone) st.starDone = true;
+                if (s.starDueSec > st.starDueSec) st.starDueSec = s.starDueSec;
+            }
+            if (IsLoaded) RefreshStarPrompt();
+        }
+        catch { }
+    }
     public Border UpdateBannerHost { get { return updateBannerHost; } }
     public InAppUpdateBanner UpdateBanner { get { return updateBannerHost.Child as InAppUpdateBanner; } }
     public void RefreshUpdateBanner()
@@ -3198,7 +3259,7 @@ partial class ManagerWindow : Window
         try { st = Store.LoadSettings(); } catch { return; }
         if (applyLang) { L.Apply(st.language); FlowDirection = L.Flow; Title = L.T("DeskPods"); if (sideHd != null) sideHd.Text = L.T("התיקיות שלי"); if (lockBtn != null) lockBtn.Content = L.T("＋  תיקייה נעולה חדשה"); if (newBtn != null) newBtn.Content = L.T("＋  תיקייה חדשה"); if (settingsBtn != null) settingsBtn.Content = L.T("הגדרות"); }
         if (newBtn != null) newBtn.Background = new SolidColorBrush(Accent);
-        BuildSide(); BuildMain(); RefreshUpdateBanner();
+        BuildSide(); BuildMain(); RefreshUpdateBanner(); RefreshStarPrompt();
     }
     // language switched: new texts + reading direction, rebuilt in place (keeps the open page)
     public void ApplyLang()
@@ -3208,16 +3269,18 @@ partial class ManagerWindow : Window
         if (newBtn != null) newBtn.Content = L.T("＋  תיקייה חדשה");
         if (settingsBtn != null) settingsBtn.Content = L.T("הגדרות");
         if (lockBtn != null) lockBtn.Content = L.T("＋  תיקייה נעולה חדשה");   // v0.13.2 was left in the first language
-        BuildSide(); BuildMain(); RefreshUpdateBanner();
+        BuildSide(); BuildMain(); RefreshUpdateBanner(); RefreshStarPrompt();
     }
     Button lockBtn;
     public void OpenSettingsForAudit() { OpenSettings(); }
     // ---- updates: version, opt-in automatic updates, manual check + install (all network work on a background thread)
+    // Microsoft Store (MSIX) builds hide the GitHub controls and only show the version plus a Store note.
     TextBlock updStatus; Button updCheck, updInstall; bool updBusy;
     FrameworkElement UpdatesCard()
     {
+        if (Pkg.IsPackaged) return StoreUpdatesCard();
         var auto = SRow(L.T("עדכונים אוטומטיים (GitHub Releases)"), L.T("בודק פעם ב-12 שעות אם יצאה גרסה חדשה ומציע להתקין אותה. בלי טלמטריה; כשכבוי, DeskPods לא מתחבר לאינטרנט בכלל."),
-            Toggle(st.autoUpdate, v => { st.autoUpdate = v; SaveSt(); if (v) { try { Updater.StartAuto(Dispatcher); } catch { } } }), false);
+            Toggle(st.autoUpdate, v => { st.autoUpdate = v; SaveSt(); if (v && !Pkg.IsPackaged) { try { Updater.StartAuto(Dispatcher); } catch { } } }), false);
         updCheck = UI.Btn(rd, L.T("בדוק עדכונים"), Color.FromArgb(0x2E, 255, 255, 255), Colors.White); updCheck.Padding = new Thickness(18, 8, 18, 8); updCheck.Tag = "update:check";
         updInstall = UI.Btn(rd, L.T("התקן עדכון"), Accent, Colors.White); updInstall.Padding = new Thickness(18, 8, 18, 8); updInstall.Margin = new Thickness(8, 0, 0, 0); updInstall.Tag = "update:install";
         updCheck.Click += (s, e) => CheckUpdates();
@@ -3236,6 +3299,16 @@ partial class ManagerWindow : Window
         PaintUpdate();
         return Card(auto, check, pick, updStatus);
     }
+    // Microsoft Store build: version stays, GitHub auto-update / check / version picker stay hidden.
+    FrameworkElement StoreUpdatesCard()
+    {
+        var block = new StackPanel { Margin = new Thickness(0, 14, 0, 14), Tag = "update:store" };
+        block.Children.Add(UI.Lbl(string.Format(L.T("גרסה נוכחית: {0}"), "v" + Updater.Current), 15.5, true, 1));
+        var note = UI.Lbl(L.T("העדכונים מנוהלים אוטומטית על ידי Microsoft Store."), 12.5, false, 0.72);
+        note.TextWrapping = TextWrapping.Wrap; note.Margin = new Thickness(0, 6, 0, 0); note.Tag = "update:store-note";
+        block.Children.Add(note);
+        return Card(block);
+    }
     void PaintUpdate()
     {
         if (updStatus != null) { updStatus.Text = Updater.Status ?? ""; updStatus.Visibility = string.IsNullOrEmpty(updStatus.Text) ? Visibility.Collapsed : Visibility.Visible; }
@@ -3245,12 +3318,12 @@ partial class ManagerWindow : Window
     void SetUpd(string status) { Updater.Status = status; PaintUpdate(); }
     public void UpdateFound(UpdateInfo u)
     {
-        if (u == null) return;
+        if (Pkg.IsPackaged || u == null) return;
         Updater.Found = u; SetUpd(string.Format(L.T("יש עדכון: {0}"), "v" + u.Version));
     }
     void CheckUpdates()
     {
-        if (updBusy) return;
+        if (Pkg.IsPackaged || updBusy) return;
         updBusy = true; SetUpd(L.T("בודק עדכונים…"));
         ThreadPool.QueueUserWorkItem(_ =>
         {
@@ -3268,7 +3341,7 @@ partial class ManagerWindow : Window
     }
     public void PromptInstall(UpdateInfo u)
     {
-        if (u == null || updBusy) return;
+        if (Pkg.IsPackaged || u == null || updBusy) return;
         int r = Dlg.Show(this, L.T("יש עדכון ל-DeskPods"), string.Format(L.T("להתקין את {0} ולהפעיל מחדש את DeskPods?\nהקובץ הנוכחי יגובה כ-DeskPods.exe.bak, והתיקיות והקבצים שלך לא ישתנו."), "v" + u.Version),
             new[] { L.T("התקן והפעל מחדש"), L.T("אחר כך") }, 0, -1);
         if (r != 0) return;
@@ -3546,7 +3619,7 @@ partial class ManagerWindow : Window
         var hg = new Grid(); hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); hg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         hg.Children.Add(title);
         var rot = new RotateTransform(0);
-        var chev = new TextBlock { Text = "\uE70D", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 13, Foreground = Brushes.White, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center,
+        var chev = new TextBlock { Text = "\uE70D", FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 13, Foreground = Brushes.White, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center,
             RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = rot };
         Grid.SetColumn(chev, 1); hg.Children.Add(chev);
         hdr.Child = hg;
@@ -3598,7 +3671,7 @@ partial class ManagerWindow : Window
             Background = sel ? new SolidColorBrush(W(0x2A)) : new SolidColorBrush(W(0x0E)) };
         var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var ic = new Border { Width = 52, Height = 52, CornerRadius = new CornerRadius(14), Background = new SolidColorBrush(W(0x22)),
-            Child = new TextBlock { Text = "\uF0E2", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 22, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+            Child = new TextBlock { Text = "\uF0E2", FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 22, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         g.Children.Add(ic);
         var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
         sp.Children.Add(UI.Lbl(L.T("כל התיקיות"), 15.5, true, 1));
@@ -3879,7 +3952,7 @@ partial class ManagerWindow : Window
         cpPreview = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(17), BorderBrush = Brushes.White, BorderThickness = new Thickness(2), Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, Tag = "custom-preview" };
         row.Children.Add(cpPreview);
         cpHex = new TextBox { Width = 110, MaxLength = 7, FontSize = 14, Padding = new Thickness(8, 5, 8, 5), VerticalAlignment = VerticalAlignment.Center, FlowDirection = FlowDirection.LeftToRight, Tag = "custom-hex",
-            FontFamily = new FontFamily("Consolas, Segoe UI") };
+            FontFamily = Glass.Face("Consolas, Segoe UI") };
         cpHex.Text = CustomPickerHex;
         cpHex.KeyDown += (s, e) => { if (e.Key == Key.Enter) { e.Handled = true; ApplyCustomHex(cpHex.Text); } };
         row.Children.Add(cpHex);
@@ -3958,7 +4031,7 @@ partial class ManagerWindow : Window
             Grid.SetColumn(nb, 1); g.Children.Add(nb);
             Func<string, int, bool, Action, bool, Button> Mk = (glyph, col, enabled, act, danger) =>
             {
-                var b = new Button { Content = new TextBlock { Text = glyph, FontFamily = new FontFamily(sym), FontSize = 14 }, Style = (Style)rd["Btn"],
+                var b = new Button { Content = new TextBlock { Text = glyph, FontFamily = Glass.Face(sym), FontSize = 14 }, Style = (Style)rd["Btn"],
                     Padding = new Thickness(11, 9, 11, 9), Margin = new Thickness(4, 0, 0, 0), IsEnabled = enabled,
                     Background = new SolidColorBrush(danger ? Color.FromArgb(0x30, 0xFF, 0x45, 0x3A) : W(0x24)), Foreground = new SolidColorBrush(danger ? Color.FromRgb(0xFF, 0x7A, 0x70) : Colors.White) };
                 b.Click += (s, e) => act(); Grid.SetColumn(b, col); g.Children.Add(b); return b;
@@ -4088,7 +4161,7 @@ partial class ManagerWindow : Window
     }
 
     // ---- settings
-    void SaveSt() { try { Store.SaveSettings(st); } catch { } }
+    void SaveSt() { try { StarPrompt.SaveUser(st); } catch { } }
 
     FrameworkElement Toggle(bool on, Action<bool> cb)
     {
@@ -4315,7 +4388,7 @@ partial class ManagerWindow : Window
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
         var ic = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center,
             Background = new SolidColorBrush(on ? acc : W(0x1C)),
-            Child = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 16, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+            Child = new TextBlock { Text = glyph, FontFamily = Glass.Face("Segoe MDL2 Assets"), FontSize = 16, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         g.Children.Add(ic);
         var tx = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         tx.Children.Add(UI.Lbl(title, 15, true, on ? 1 : 0.85));
@@ -4705,8 +4778,8 @@ static class Program
             LockedVault.AutoLock += lid => { try { var hp = HostApp.Current; if (hp != null && hp.HasPopup(lid)) { var pw = hp.EnsurePopup(lid); if (pw != null && pw.IsOpen) pw.Quit(); } } catch { } };
             app.Exit += (s0, e0) => LockedVault.Shutdown();
             try { WidgetHost.Start(app.Dispatcher); app.Exit += (s0, e0) => WidgetHost.Stop(); } catch (Exception ex) { Crash.Log("widgets", ex); }   // desktop widgets (fresh install: clock and calendar on; an existing setup is kept)
-            Updater.OnAutoFound = u => { if (!GameMode.Active) Ipc.UpdateBalloon(u); };   // never a popup while a game runs
-            Updater.StartAuto(app.Dispatcher);   // does nothing (no network) unless Settings.autoUpdate is on
+            Updater.OnAutoFound = u => { if (!Pkg.IsPackaged && !GameMode.Active) Ipc.UpdateBalloon(u); };   // never a popup while a game runs; Store builds never offer a GitHub install
+            if (!Pkg.IsPackaged) Updater.StartAuto(app.Dispatcher);   // does nothing (no network) unless Settings.autoUpdate is on; Store builds never check GitHub
             // v0.9.5: no floating corner popup any more; Decide stored the notice and the DeskPods window shows it as an in-app banner
             app.Run();
             HardExit.Exit(0); return 0;   // v0.12.3: hooks off first, then end without a second runtime shutdown (that was the 0xc0020001 exit crash)
@@ -4779,9 +4852,10 @@ static class Program
             var mw = new ManagerWindow(a.Length >= 1 && a[0] == "--settings");
             Ipc.ListenManager(mw);
             app.MainWindow = mw; app.ShutdownMode = ShutdownMode.OnMainWindowClose;
-            Updater.OnAutoFound = u => mw.UpdateFound(u);
-            if (!Store.HostRunning()) Updater.StartAuto(app.Dispatcher);   // the host runs its own check
+            Updater.OnAutoFound = u => { if (!Pkg.IsPackaged) mw.UpdateFound(u); };
+            if (!Pkg.IsPackaged && !Store.HostRunning()) Updater.StartAuto(app.Dispatcher);   // the host runs its own check; Store builds never check GitHub
             if (showUpd) { }   // v0.9.5: shown as an in-app banner inside this window
+            try { StarPrompt.StartClock(app.Dispatcher); } catch (Exception ex) { Crash.Log("star prompt", ex); }
             app.Run(mw);
             Environment.Exit(0); return 0;
         }

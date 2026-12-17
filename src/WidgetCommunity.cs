@@ -292,6 +292,11 @@ static class CwNet
         var req = (HttpWebRequest)WebRequest.Create(u);
         req.Method = "GET"; req.AllowAutoRedirect = false; req.Timeout = 10000; req.ReadWriteTimeout = 10000; req.UseDefaultCredentials = false; req.Credentials = null;
         req.UserAgent = "DeskPods-CommunityWidget/1"; req.Accept = "application/json, image/*"; req.AutomaticDecompression = DecompressionMethods.GZip;
+        try { return HttpsBody(req, max); }
+        catch (WebException ex) { WNet.Release(ex); throw; }
+    }
+    static byte[] HttpsBody(HttpWebRequest req, int max)
+    {
         using (var resp = (HttpWebResponse)req.GetResponse())
         {
             if ((int)resp.StatusCode != 200) throw new InvalidOperationException("HTTP " + (int)resp.StatusCode);
@@ -760,7 +765,26 @@ static class Pkg
 {
     [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     static extern int GetCurrentPackageFullName(ref int length, StringBuilder name);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int GetCurrentPackageFamilyName(ref int length, StringBuilder name);
     public static bool? ForceForTest;
+    public static string TestFamilyName;   // selftest: "" = no family name, null = ask Windows, otherwise the name to use
+    public static string FamilyName()
+    {
+        if (TestFamilyName != null) return TestFamilyName.Length == 0 ? null : TestFamilyName;
+        if (!IsPackaged) return null;
+        try
+        {
+            int len = 0;
+            GetCurrentPackageFamilyName(ref len, null);
+            if (len <= 1 || len > 1024) return null;
+            var sb = new StringBuilder(len);
+            if (GetCurrentPackageFamilyName(ref len, sb) != 0) return null;
+            string n = sb.ToString();
+            return string.IsNullOrEmpty(n) ? null : n;
+        }
+        catch { return null; }
+    }
     static bool? cached;
     public static bool IsPackaged
     {

@@ -38,7 +38,7 @@ static class UpdateNotice
     // v0.9.5-beta highlights (Welcome button in Settings, live refresh) + the faster startup from v0.9.4 + the always-true "featherweight" line
     // v0.9.5: type-to-search, smart sort, folder color + symbol, settings backup, smooth mixed-refresh-rate animations
     // v0.10.0: Games folder, Game Mode, All folders view, smoothness, safe folder delete, Recycle Bin
-    public static readonly string[] Highlights = Release0141.LangKeys;   // v0.14.1
+    public static readonly string[] Highlights = Release0142.LangKeys;   // v0.14.2
 
     // pure decision (self-tested):
     //  * same lastSeenVersion as this build            -> no notice
@@ -122,7 +122,7 @@ class UpdateBanner : Window
         Version = version; Accent = Gfx.Parse(Store.LoadSettings().accent);
         Title = "DeskPods"; WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false; Topmost = true;
         ResizeMode = ResizeMode.NoResize; ShowActivated = false; SizeToContent = SizeToContent.WidthAndHeight; FlowDirection = L.Flow; UseLayoutRounding = true;
-        FontFamily = new FontFamily("Segoe UI"); TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        FontFamily = Glass.Face("Segoe UI"); TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
         var rd = UI.Dict(); Resources.MergedDictionaries.Add(rd);
 
         var g = new Grid();
@@ -196,7 +196,7 @@ class WhatsNewWindow : Window
         Title = string.Format(L.T("מה חדש ב-v{0}"), version); try { var ic = AppIcon.Wpf(); if (ic != null) Icon = ic; } catch { }
         WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ResizeMode = ResizeMode.NoResize; Topmost = true;
         Width = 520; SizeToContent = SizeToContent.Height; WindowStartupLocation = WindowStartupLocation.CenterScreen; UseLayoutRounding = true;
-        FontFamily = new FontFamily("Segoe UI"); FlowDirection = L.Flow; TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        FontFamily = Glass.Face("Segoe UI"); FlowDirection = L.Flow; TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
         var rd = UI.Dict(); Resources.MergedDictionaries.Add(rd);
         var card = new Border { CornerRadius = new CornerRadius(22), Margin = new Thickness(24), BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(W(0x22)),
             Background = new LinearGradientBrush(Color.FromArgb(0xF5, 0x26, 0x26, 0x30), Color.FromArgb(0xF7, 0x14, 0x14, 0x19), 90),
@@ -320,7 +320,7 @@ static class Release0140
         "ווידג'ט Steam גדול: המשך לשחק, זמן משחק, הישגים אחרונים, חברים מחוברים ומבצעים מרשימת המשאלות, וכל חלק נדלק ונכבה ישר מהווידג'ט.",
         "12 ווידג'טים חדשים: פינג ורשת, הורדות אחרונות, סוללת אביזרים, צילום מסך והקלטה, התרעות חירום, מעקב מים, מילה וציטוט יומי, הרגלים יומיים, רדיו, חדשות, טיימר לבישול וסטטוס Discord.",
         "חזרה לגרסה קודמת: בהגדרות > עדכונים בוחרים כל גרסה שפורסמה, והיא מותקנת אוטומטית.",
-        "ווידג'טים חדשים מסומנים \"נוצר על ידי היוצר\" עד שייבדקו לעומק.",
+        "ווידג'טים חדשים מסומנים \"נוצר על ידי המפתח\" עד שייבדקו לעומק.",
         "רשימת \"מה חדש\" באפליקציה מציגה עכשיו את השינויים של הגרסה הנוכחית.",
     };
 }
@@ -336,5 +336,18 @@ static class Release0141
         "אפשר להוסיף או למחוק כל ווידג'ט בכל רגע, ומחיקה שואלת קודם.",
         "הסימונים \"מאומת\" ו\"מומלץ\" מופיעים רק על ווידג'טים שנבדקו באמת, כולל בדיקת אבטחה.",
         "חברים מחוברים ב-Steam עובדים עכשיו בלי מפתח API ובלי התחברות.",
+    };
+}
+
+// ---------------------------------------------------------------- v0.14.2-beta: built-in "What's new" lines (all 9 languages, self-tested)
+static class Release0142
+{
+    // the version these lines describe: the self-test fails if the app version moves on without new lines
+    public const string Version = "0.14.2-beta";
+    public static readonly string[] LangKeys = {
+        "שימוש נמוך בהרבה בזיכרון בזמן מנוחה: כ-41 MB במקום כ-91 MB, אחרי שתוקן שעון שחרור הזיכרון במנוחה.",
+        "תוקנו 9 באגים של יציבות ודליפות משאבים מאחורי הקלעים, כולל תפריטי מערכת ויעדי גרירה, ניקוי מעקב כרטיס המסך, שמירת גיבוי של הווידג'טים, ניקוי מעקב הקבצים, ועוד.",
+        "עבודה קלה ומהירה יותר ברקע: גופנים והשפה נשמרים בזיכרון, פחות ציור מיותר של ווידג'טים, וקוד שלא בשימוש הוסר.",
+        "אותו מראה ואותה התנהגות. הכל עובד בדיוק כמו קודם, רק נקי וקל יותר.",
     };
 }

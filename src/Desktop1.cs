@@ -9,13 +9,7 @@ using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Media.Animation;
-using System.Windows.Media.Effects;
-using System.Windows.Threading;
 using Microsoft.Win32;
 using ComIDataObject = System.Runtime.InteropServices.ComTypes.IDataObject;
 
@@ -504,14 +498,22 @@ static class ShellOps
         return string.IsNullOrEmpty(fi.display) ? System.IO.Path.GetFileNameWithoutExtension(pathOrParse) : fi.display;
     }
 
+    // GetObjectForIUnknown adds a reference on top of the one the shell call already returned. Release that extra one
+    // so the RCW's own final Release is the last (DropPlace does the same). Without it every drag and every native menu leaks a shell object.
+    static object Own(IntPtr p)
+    {
+        if (p == IntPtr.Zero) return null;
+        try { return Marshal.GetObjectForIUnknown(p); }
+        finally { Marshal.Release(p); }
+    }
     public static IDropTargetCom DropTargetFor(string pathOrParse)
     {
         try
         {
             IShellItemCom si; SHCreateItem(pathOrParse, IntPtr.Zero, IID_IShellItem, out si);
             Guid bh = BHID_SFUIObject, rid = IID_IDropTarget; IntPtr ppv;
-            if (si.BindToHandler(IntPtr.Zero, ref bh, ref rid, out ppv) != 0 || ppv == IntPtr.Zero) return null;
-            return (IDropTargetCom)Marshal.GetObjectForIUnknown(ppv);
+            if (si.BindToHandler(IntPtr.Zero, ref bh, ref rid, out ppv) != 0 || ppv == IntPtr.Zero) { if (ppv != IntPtr.Zero) Marshal.Release(ppv); return null; }
+            return (IDropTargetCom)Own(ppv);
         }
         catch { return null; }
     }
@@ -519,11 +521,11 @@ static class ShellOps
     {
         try
         {
-            IntPtr pf; if (SHGetDesktopFolder(out pf) != 0) return null;
-            var f = (IShellFolderCom)Marshal.GetObjectForIUnknown(pf);
+            IntPtr pf; if (SHGetDesktopFolder(out pf) != 0 || pf == IntPtr.Zero) return null;
+            var f = (IShellFolderCom)Own(pf);
             Guid rid = IID_IDropTarget; IntPtr ppv;
-            if (f.CreateViewObject(IntPtr.Zero, ref rid, out ppv) != 0 || ppv == IntPtr.Zero) return null;
-            return (IDropTargetCom)Marshal.GetObjectForIUnknown(ppv);
+            if (f.CreateViewObject(IntPtr.Zero, ref rid, out ppv) != 0 || ppv == IntPtr.Zero) { if (ppv != IntPtr.Zero) Marshal.Release(ppv); return null; }
+            return (IDropTargetCom)Own(ppv);
         }
         catch { return null; }
     }
@@ -554,19 +556,19 @@ static class ShellOps
         IntPtr ppv = IntPtr.Zero;
         if (desktopBackground)
         {
-            IntPtr pf; if (SHGetDesktopFolder(out pf) != 0) return null;
-            var f = (IShellFolderCom)Marshal.GetObjectForIUnknown(pf); Guid rid = IID_IContextMenu;
-            if (f.CreateViewObject(IntPtr.Zero, ref rid, out ppv) != 0 || ppv == IntPtr.Zero) return null;
-            return Marshal.GetObjectForIUnknown(ppv);
+            IntPtr pf; if (SHGetDesktopFolder(out pf) != 0 || pf == IntPtr.Zero) return null;
+            var f = (IShellFolderCom)Own(pf); Guid rid = IID_IContextMenu;
+            if (f.CreateViewObject(IntPtr.Zero, ref rid, out ppv) != 0 || ppv == IntPtr.Zero) { if (ppv != IntPtr.Zero) Marshal.Release(ppv); return null; }
+            return Own(ppv);
         }
         IntPtr pidl; uint a; if (SHParseDisplayName(pathOrParse, IntPtr.Zero, out pidl, 0, out a) != 0) return null;
         try
         {
             Guid fid = IID_IShellFolder; IntPtr pfolder, last;
-            if (SHBindToParent(pidl, ref fid, out pfolder, out last) != 0) return null;
-            var folder = (IShellFolderCom)Marshal.GetObjectForIUnknown(pfolder); Guid rid = IID_IContextMenu;
-            if (folder.GetUIObjectOf(IntPtr.Zero, 1, new[] { last }, ref rid, IntPtr.Zero, out ppv) != 0 || ppv == IntPtr.Zero) return null;
-            return Marshal.GetObjectForIUnknown(ppv);
+            if (SHBindToParent(pidl, ref fid, out pfolder, out last) != 0 || pfolder == IntPtr.Zero) { if (pfolder != IntPtr.Zero) Marshal.Release(pfolder); return null; }
+            var folder = (IShellFolderCom)Own(pfolder); Guid rid = IID_IContextMenu;
+            if (folder.GetUIObjectOf(IntPtr.Zero, 1, new[] { last }, ref rid, IntPtr.Zero, out ppv) != 0 || ppv == IntPtr.Zero) { if (ppv != IntPtr.Zero) Marshal.Release(ppv); return null; }
+            return Own(ppv);
         }
         finally { ILFree(pidl); }
     }

@@ -6,7 +6,6 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 
 partial class ManagerWindow
 {
@@ -39,20 +38,20 @@ partial class ManagerWindow
 
 
     // v0.13.1 badges next to a widget's name: star = recommended by the developer, check = created by the developer, shield = verified and checked
-    public static readonly string[] BadgeTips = { "מומלץ על ידי המפתח", "נוצר על ידי היוצר", "מאומת ונבדק" };   // v0.14.0 the check now reads "created by the creator"
+    public static readonly string[] BadgeTips = { "מומלץ על ידי המפתח", "נוצר על ידי המפתח", "מאומת ונבדק" };   // check = created by the developer
     FrameworkElement BadgeIcon(int which, double size)
     {
         var g = new Grid { Width = size + 4, Height = size + 4, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent, Tag = "badge:" + (which == 0 ? "recommended" : which == 1 ? "developer" : "verified") };
-        if (which == 0) g.Children.Add(new TextBlock { Text = "\uE735", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = size, Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xC4, 0x2E)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        if (which == 0) g.Children.Add(new TextBlock { Text = "\uE735", FontFamily = Glass.Face("Segoe MDL2 Assets"), FontSize = size, Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xC4, 0x2E)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
         else if (which == 1)
         {
             g.Children.Add(new System.Windows.Shapes.Ellipse { Width = size + 2, Height = size + 2, Fill = new SolidColorBrush(Accent) });
-            g.Children.Add(new TextBlock { Text = "\uE73E", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = size * 0.62, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.Bold });
+            g.Children.Add(new TextBlock { Text = "\uE73E", FontFamily = Glass.Face("Segoe MDL2 Assets"), FontSize = size * 0.62, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.Bold });
         }
         else
         {
-            g.Children.Add(new TextBlock { Text = "\uEA18", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = size, Foreground = new SolidColorBrush(Color.FromRgb(0x34, 0xC7, 0x59)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
-            g.Children.Add(new TextBlock { Text = "\uE73E", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = size * 0.45, Foreground = Brushes.White, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, size * 0.08) });
+            g.Children.Add(new TextBlock { Text = "\uEA18", FontFamily = Glass.Face("Segoe MDL2 Assets"), FontSize = size, Foreground = new SolidColorBrush(Color.FromRgb(0x34, 0xC7, 0x59)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+            g.Children.Add(new TextBlock { Text = "\uE73E", FontFamily = Glass.Face("Segoe MDL2 Assets"), FontSize = size * 0.45, Foreground = Brushes.White, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, size * 0.08) });
         }
         // the tooltip opens right next to the icon, fast
         var tip = new ToolTip { Content = L.T(BadgeTips[which]), Placement = PlacementMode.Right, HorizontalOffset = 4, PlacementTarget = g };
@@ -69,7 +68,7 @@ partial class ManagerWindow
     void FlagsOf(string key, out bool rec, out bool dev, out bool ver)
     {
         rec = dev = ver = false;
-        if (!key.StartsWith("cw:")) { bool fresh = WidgetStore.CreatorOnly.Contains(key); rec = WidgetStore.Recommended.Contains(key) && !fresh; dev = true; ver = !fresh; return; }   // v0.14.0 new widgets: only "created by the creator"
+        if (!key.StartsWith("cw:")) { bool fresh = WidgetStore.CreatorOnly.Contains(key); rec = WidgetStore.Recommended.Contains(key) && !fresh; dev = true; ver = !fresh; return; }   // v0.14.0 new widgets: only "created by the developer"
         if (communityList == null || !StoreQuery.Trusted(wcfg != null ? wcfg.storeUrl : "")) return;
         var e = communityList.FirstOrDefault(x => "cw:" + x.Id == key); if (e == null) return;
         rec = e.Recommended; dev = e.ByDeveloper; ver = e.Verified;
@@ -86,7 +85,7 @@ partial class ManagerWindow
     FrameworkElement NameWithBadges(string name, string key, double fontSize, double badgeSize)
     {
         bool a, b, c; FlagsOf(key, out a, out b, out c);
-        if (Array.IndexOf(WidgetStore.CreatorOnly, key) >= 0) { a = false; b = false; c = false; }   // v0.14.0 new widgets: no icon next to the name, only the "created by the creator" text
+        if (Array.IndexOf(WidgetStore.CreatorOnly, key) >= 0) { a = false; b = false; c = false; }   // v0.14.0 new widgets: no icon next to the name, only the "created by the developer" text
         var nm = UI.Lbl(name, fontSize, true, 1); nm.VerticalAlignment = VerticalAlignment.Center;
         return NameRow(nm, BadgeIcons(a, b, c, badgeSize));
     }
@@ -105,7 +104,7 @@ partial class ManagerWindow
         var b = new Border { CornerRadius = new CornerRadius(18), Background = new SolidColorBrush(W(0x14)), Cursor = Cursors.Hand, Tag = "store-item:" + it.Key, ClipToBounds = true };
         var sp = new StackPanel();
         var pic = new Border { Height = 170, CornerRadius = new CornerRadius(18, 18, 0, 0), Background = new LinearGradientBrush(Color.FromArgb(0x55, Accent.R, Accent.G, Accent.B), Color.FromArgb(0x22, 255, 255, 255), 35), Tag = "store-shot", FlowDirection = FlowDirection.LeftToRight };   // images never mirror in RTL
-        var gl = new TextBlock { Text = it.Glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 54, Foreground = new SolidColorBrush(W(0xCC)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var gl = new TextBlock { Text = it.Glyph, FontFamily = Glass.Face("Segoe MDL2 Assets"), FontSize = 54, Foreground = new SolidColorBrush(W(0xCC)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         pic.Child = gl;
         string host; string shot = ShotOf(it, out host);
         if (shot != "") LoadImg(shot, host, 600, bmp => { pic.Child = null; pic.Background = new ImageBrush(bmp) { Stretch = Stretch.UniformToFill, AlignmentY = AlignmentY.Top }; });
@@ -148,7 +147,7 @@ partial class ManagerWindow
             string vv = v; bool on = (wcfg.storeView ?? "grid") == v;
             var bt = new Border { Width = 34, Height = 30, CornerRadius = new CornerRadius(v == "grid" ? 10 : 0, v == "list" ? 10 : 0, v == "list" ? 10 : 0, v == "grid" ? 10 : 0), Cursor = Cursors.Hand, Tag = "store-view:" + v,
                 Background = on ? new SolidColorBrush(Accent) : new SolidColorBrush(W(0x22)), ToolTip = v == "grid" ? L.T("תצוגת כרטיסים") : L.T("תצוגת רשימה"),
-                Child = new TextBlock { Text = v == "grid" ? "\uF0E2" : "\uE8FD", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+                Child = new TextBlock { Text = v == "grid" ? "\uF0E2" : "\uE8FD", FontFamily = Glass.Face("Segoe MDL2 Assets"), FontSize = 14, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
             bt.MouseLeftButtonUp += (s, e) => { if (wcfg.storeView == vv) return; wcfg = WidgetStore.Update(c => c.storeView = vv); BuildMain(); };
             sp.Children.Add(bt);
         }
@@ -175,7 +174,7 @@ partial class ManagerWindow
     {
         if (it.Added) { DeleteWidget(it.Key); return; }
         if (it.Official) Wupd(it.Key, x => { x.added = true; x.on = true; }, false);
-        else { string err; if (!CommunityStore.Install(it.Entry, out err)) communityErr = L.T("לא ניתן להוסיף את הווידג'ט") + ": " + err; }
+        else { string err; if (!CommunityStore.Install(it.Entry, out err)) SetCommunityErr("add", err); }
         wcfg = WidgetStore.Load(); BuildSide(); BuildMain();
     }
     // full delete, after a confirmation: a community widget loses its files, settings and cached images; a built-in one leaves My widgets and its settings reset
@@ -270,7 +269,7 @@ partial class ManagerWindow
         var sb = SortButton(); ((FrameworkElement)sb).VerticalAlignment = VerticalAlignment.Center; tools.Children.Add(sb); Grid.SetColumn(tools, 1); bar.Children.Add(tools);
         root.Children.Add(bar);
         var chips = new WrapPanel { Tag = "store-chips" }; var on = wcfg.storeChips ?? new List<string>();
-        string[] cl = { L.T("מומלצים על ידי המפתח"), L.T("נוצרו על ידי היוצר"), L.T("מאומתים") };
+        string[] cl = { L.T("מומלצים על ידי המפתח"), L.T("נוצרו על ידי המפתח"), L.T("מאומתים") };
         for (int i = 0; i < StoreQuery.Chips.Length; i++)
         {
             string ch = StoreQuery.Chips[i];
