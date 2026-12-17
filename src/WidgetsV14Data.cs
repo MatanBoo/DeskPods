@@ -302,7 +302,7 @@ static class ScreenCap
 }
 
 // ---------------------------------------------------------------- Home Front Command (Pikud HaOref) alerts: its public alerts feed
-public class OrefAlert { public string Id = "", Title = "", Desc = ""; public int Cat; public List<string> Areas = new List<string>(); public DateTime Seen; }
+public class OrefAlert { public string Id = "", Title = "", Desc = "", Sev = "", Search = ""; public int Cat, Rank; public List<string> Areas = new List<string>(); public DateTime Seen; }
 static class Oref
 {
     public const string Url = "https://www.oref.org.il/WarningMessages/alert/alerts.json";
@@ -339,11 +339,504 @@ static class Oref
         return a;
     }
     public static List<string> Mine(string cfg) { return (cfg ?? "").Split(new[] { ',', '\n', '\r', ';' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x.Length > 1).Distinct().Take(30).ToList(); }
+    // case-insensitive substring against the areas, the headline and the description (Hebrew equality is unchanged)
     public static bool Match(OrefAlert a, List<string> mine)
     {
         if (a == null || mine == null || mine.Count == 0) return false;
-        foreach (var area in a.Areas) foreach (var m in mine) if (area == m || area.StartsWith(m + " ") || area.StartsWith(m + " -") || area.Contains(m)) return true;
+        var blob = new List<string>();
+        if (a.Areas != null) blob.AddRange(a.Areas);
+        if (!string.IsNullOrEmpty(a.Title)) blob.Add(a.Title);
+        if (!string.IsNullOrEmpty(a.Desc)) blob.Add(a.Desc);
+        if (!string.IsNullOrEmpty(a.Search)) blob.Add(a.Search);
+        foreach (var part in blob) foreach (var m in mine) if (m != null && m.Length > 0 && part.IndexOf(m, StringComparison.OrdinalIgnoreCase) >= 0) return true;
         return false;
+    }
+}
+
+// ---------------------------------------------------------------- official public emergency-alert sources (no key, no account)
+// Every URL below was fetched live on 2026-12-17 and returned a document these parsers accept.
+// Left out on purpose: Australia BOM (403 automated-access block), state-only AU feeds, and endpoints that 404, fail TLS, or return HTML.
+// Pikud HaOref answers 403 outside Israel; it is still the Israel source and Oref.Fetch above is unchanged.
+public class AlertSource
+{
+    public string Code, Kind, Url, Url2, Agency, NameEn, NameHe;
+    public int PollSec;
+    public string PlaceName()
+    {
+        if (Code == "GLOBAL") return L.T("כל העולם");
+        if (L.Code == "he" && !string.IsNullOrEmpty(NameHe)) return NameHe;
+        try { return new RegionInfo(Code).DisplayName; } catch { return NameEn ?? Code; }
+    }
+    public string AgencyName()
+    {
+        if (L.Code == "he" && Code == "IL") return "פיקוד העורף";
+        return Agency ?? "";
+    }
+    public string Line() { return PlaceName() + " · " + AgencyName(); }
+}
+public class AlertLoad { public AlertSource Src; public List<OrefAlert> All; }
+
+static class AlertDir
+{
+    public static readonly AlertSource[] All;
+    static readonly Dictionary<string, AlertSource> By;
+    static string countryCache; static DateTime countryAt = DateTime.MinValue;
+    public static Func<string> TestCountry;                 // ISO code, skips IP lookup
+    public static Func<AlertSource, string> TestGet;        // primary body; when set, nothing is downloaded
+    public static Func<AlertSource, string> TestGet2;       // second body (GDACS / GeoNet)
+    const string Ma = "https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-";
+    static readonly string[] Europe = {
+        "AD|andorra|Andorra|אנדורה", "AT|austria|Austria|אוסטריה", "BE|belgium|Belgium|בלגיה", "BA|bosnia-herzegovina|Bosnia and Herzegovina|בוסניה והרצגובינה",
+        "BG|bulgaria|Bulgaria|בולגריה", "HR|croatia|Croatia|קרואטיה", "CY|cyprus|Cyprus|קפריסין", "CZ|czechia|Czechia|צ'כיה",
+        "DK|denmark|Denmark|דנמרק", "EE|estonia|Estonia|אסטוניה", "FI|finland|Finland|פינלנד", "FR|france|France|צרפת",
+        "DE|germany|Germany|גרמניה", "GR|greece|Greece|יוון", "HU|hungary|Hungary|הונגריה", "IS|iceland|Iceland|איסלנד",
+        "IE|ireland|Ireland|אירלנד", "IT|italy|Italy|איטליה", "LV|latvia|Latvia|לטביה", "LT|lithuania|Lithuania|ליטא",
+        "LU|luxembourg|Luxembourg|לוקסמבורג", "MT|malta|Malta|מלטה", "MD|moldova|Moldova|מולדובה", "ME|montenegro|Montenegro|מונטנגרו",
+        "NL|netherlands|Netherlands|הולנד", "MK|republic-of-north-macedonia|North Macedonia|מקדוניה הצפונית", "NO|norway|Norway|נורווגיה", "PL|poland|Poland|פולין",
+        "PT|portugal|Portugal|פורטוגל", "RO|romania|Romania|רומניה", "RS|serbia|Serbia|סרביה", "SK|slovakia|Slovakia|סלובקיה",
+        "SI|slovenia|Slovenia|סלובניה", "ES|spain|Spain|ספרד", "SE|sweden|Sweden|שוודיה", "CH|switzerland|Switzerland|שווייץ",
+        "UA|ukraine|Ukraine|אוקראינה", "GB|united-kingdom|United Kingdom|בריטניה"
+    };
+    static AlertSource S(string code, string kind, string url, string url2, string agency, string en, string he, int poll)
+    {
+        return new AlertSource { Code = code, Kind = kind, Url = url, Url2 = url2 ?? "", Agency = agency, NameEn = en, NameHe = he, PollSec = poll };
+    }
+    static AlertDir()
+    {
+        var list = new List<AlertSource>();
+        list.Add(S("IL", "oref", Oref.Url, "", "Pikud HaOref", "Israel", "ישראל", 3));
+        list.Add(S("US", "nws", "https://api.weather.gov/alerts/active?status=actual&message_type=alert,update&severity=Extreme,Severe,Moderate", "", "National Weather Service", "United States", "ארצות הברית", 120));
+        foreach (var row in Europe) { var p = row.Split('|'); list.Add(S(p[0], "atom", Ma + p[1], "", "Meteoalarm", p[2], p[3], 120)); }
+        list.Add(S("CA", "eccc", "https://api.weather.gc.ca/collections/weather-alerts/items?f=json&limit=100&lang=en", "", "Environment Canada", "Canada", "קנדה", 120));
+        list.Add(S("JP", "jma", "https://www.jma.go.jp/bosai/quake/data/list.json", "", "Japan Meteorological Agency", "Japan", "יפן", 120));
+        list.Add(S("NZ", "nz", "https://alerts.metservice.com/cap/rss", "https://api.geonet.org.nz/quake?MMI=4", "MetService / GeoNet", "New Zealand", "ניו זילנד", 120));
+        list.Add(S("HK", "hko", "https://data.weather.gov.hk/weatherAPI/opendata/weather.php?dataType=warnsum&lang=en", "", "Hong Kong Observatory", "Hong Kong", "הונג קונג", 120));
+        list.Add(S("ID", "bmkg", "https://www.bmkg.go.id/publik/gempa/m5", "", "BMKG", "Indonesia", "אינדונזיה", 120));
+        list.Add(S("BR", "inmet", "https://apiprevmet3.inmet.gov.br/avisos/ativos", "", "INMET", "Brazil", "ברזיל", 180));
+        list.Add(S("GLOBAL", "global", "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson", "https://www.gdacs.org/xml/rss.xml", "USGS / GDACS", "Worldwide", "עולמי", 180));
+        All = list.ToArray();
+        By = new Dictionary<string, AlertSource>(StringComparer.OrdinalIgnoreCase);
+        foreach (var s in All) By[s.Code] = s;
+    }
+    public static AlertSource Find(string code) { AlertSource s; return code != null && By.TryGetValue(code, out s) ? s : null; }
+    static string NormIso(string s)
+    {
+        s = (s ?? "").Trim().ToUpperInvariant();
+        if (s == "UK") return "GB";
+        if (s == "EL") return "GR";
+        if (s.Length != 2) return "";
+        if (s[0] < 'A' || s[0] > 'Z' || s[1] < 'A' || s[1] > 'Z') return "";
+        return s;
+    }
+    // null, "", "auto" and any code that is not in the directory become "auto" (older files, and a typo, follow the user)
+    public static string Canon(string setting)
+    {
+        string s = (setting ?? "").Trim();
+        if (s.Length == 0 || s.Equals("auto", StringComparison.OrdinalIgnoreCase)) return "auto";
+        if (s.Equals("global", StringComparison.OrdinalIgnoreCase) || s.Equals("worldwide", StringComparison.OrdinalIgnoreCase)) return "GLOBAL";
+        string iso = NormIso(s);
+        if (iso.Length == 2 && By.ContainsKey(iso)) return iso;
+        return "auto";
+    }
+    public static AlertSource ForCountry(string iso) { var s = Find(NormIso(iso)); return s ?? Find("GLOBAL"); }
+    static string RegionCode() { try { return NormIso(RegionInfo.CurrentRegion.TwoLetterISORegionName); } catch { return ""; } }
+    // allowIp false never touches the network (widget paint, settings first paint). A hit, including a failed lookup, is kept for 6 hours.
+    public static string DetectCountry(bool allowIp)
+    {
+        if (TestCountry != null) return NormIso(TestCountry());
+        if (Oref.TestFetch != null || TestGet != null) return RegionCode();
+        if (countryCache != null && (DateTime.UtcNow - countryAt).TotalHours < 6) return countryCache;
+        if (!allowIp) return RegionCode();
+        string code = "";
+        try
+        {
+            var g = Weather.IpLocate();
+            if (g != null) { code = NormIso(g.Code); if (code.Length != 2) code = NormIso(g.Country); }
+        }
+        catch { }
+        if (code.Length != 2) code = RegionCode();
+        countryCache = code; countryAt = DateTime.UtcNow; return code;
+    }
+    public static AlertSource Resolve(string setting, bool allowIp)
+    {
+        string c = Canon(setting);
+        if (c != "auto") { var s = Find(c); return s ?? Find("GLOBAL"); }
+        return ForCountry(DetectCountry(allowIp));
+    }
+    public static string Fetch(AlertSource src, bool second)
+    {
+        if (src == null) return "";
+        if (second)
+        {
+            if (TestGet2 != null) return TestGet2(src) ?? "";
+            if (TestGet != null || Oref.TestFetch != null) return "";
+            return Http(src.Url2, src.Kind);
+        }
+        if (TestGet != null) return TestGet(src) ?? "";
+        if (src.Kind == "oref") return Oref.Fetch();
+        if (Oref.TestFetch != null) return Oref.TestFetch() ?? "";
+        return Http(src.Url, src.Kind);
+    }
+    static string Http(string url, string kind)
+    {
+        if (string.IsNullOrEmpty(url)) return "";
+        ServicePointManager.SecurityProtocol = ServicePointManager.SecurityProtocol | SecurityProtocolType.Tls12;
+        var rq = (HttpWebRequest)WebRequest.Create(url);
+        rq.Timeout = 15000; rq.ReadWriteTimeout = 15000; rq.AutomaticDecompression = DecompressionMethods.GZip;
+        if (kind == "nws") { rq.UserAgent = "DeskPods Emergency Alerts (https://github.com/MatanBoo/DeskPods)"; rq.Accept = "application/geo+json, application/json"; }
+        else { rq.UserAgent = WNet.UserAgent; rq.Accept = "application/json, application/geo+json, application/rss+xml, application/atom+xml, application/xml, text/xml, */*"; }
+        try { return ReadCap(rq); }
+        catch (WebException ex) { WNet.Release(ex); throw; }
+    }
+    static string ReadCap(HttpWebRequest rq)
+    {
+        using (var rs = (HttpWebResponse)rq.GetResponse())
+        using (var ms = new MemoryStream())
+        {
+            var src = rs.GetResponseStream(); if (src == null) return "";
+            var buf = new byte[65536]; int n; long tot = 0;
+            while ((n = src.Read(buf, 0, buf.Length)) > 0) { tot += n; if (tot > 4 * 1024 * 1024) throw new InvalidDataException("feed too large"); ms.Write(buf, 0, n); }
+            ms.Position = 0;
+            using (var sr = new StreamReader(ms, Encoding.UTF8, true)) return sr.ReadToEnd();
+        }
+    }
+    public static List<OrefAlert> Load(AlertSource src)
+    {
+        if (src == null) throw new InvalidDataException("no source");
+        Exception first = null; bool ok = false; var all = new List<OrefAlert>();
+        try { all.AddRange(Parse(src, Fetch(src, false), false)); ok = true; }
+        catch (Exception ex) { first = ex; }
+        if (!string.IsNullOrEmpty(src.Url2))
+        {
+            try { all.AddRange(Parse(src, Fetch(src, true), true)); ok = true; }
+            catch (Exception ex) { if (first == null) first = ex; }
+        }
+        if (!ok) throw first ?? new InvalidDataException("fetch");
+        return all;
+    }
+    public static List<OrefAlert> Parse(AlertSource src, string body, bool second)
+    {
+        string b = (body ?? "").Trim().Trim('\uFEFF').Trim();
+        var empty = new List<OrefAlert>();
+        if (b.Length == 0 || src == null) return empty;
+        string kind = src.Kind ?? "";
+        if (kind == "nz" && (second || b[0] == '{' || b[0] == '[')) kind = "geonet";
+        if (kind == "global" && (second || b[0] == '<')) kind = "gdacs";
+        if (kind == "oref") { var one = Oref.Parse(b); if (one == null) return empty; one.Rank = 5; return new List<OrefAlert> { one }; }
+        if (kind == "nws") return ParseNws(b);
+        if (kind == "atom") return ParseAtom(b);
+        if (kind == "eccc") return ParseEccc(b);
+        if (kind == "jma") return ParseJma(b);
+        if (kind == "geonet") return ParseGeonet(b);
+        if (kind == "nz") return ParseItems(b, false);
+        if (kind == "hko") return ParseHko(b);
+        if (kind == "bmkg") return ParseBmkg(b);
+        if (kind == "inmet") return ParseInmet(b);
+        if (kind == "gdacs") return ParseItems(b, true);
+        if (kind == "global") return ParseUsgs(b);
+        return empty;
+    }
+    static string Clip(string s, int max)
+    {
+        if (string.IsNullOrEmpty(s)) return "";
+        s = Regex.Replace(s, "<[^>]+>", " ");
+        s = WebUtility.HtmlDecode(s);
+        s = Regex.Replace(s, @"\s+", " ").Trim();
+        if (max > 0 && s.Length > max) s = s.Substring(0, max).Trim() + "…";
+        return s;
+    }
+    static int RankOf(string sev, double mag)
+    {
+        string s = (sev ?? "").ToLowerInvariant();
+        int r = 1;
+        if (s.Contains("extreme") || s.Contains("red") || s.Contains("grande")) r = 5;
+        else if (s.Contains("severe") || s.Contains("orange") || (s.Contains("perigo") && !s.Contains("potencial"))) r = 4;
+        else if (s.Contains("moderate") || s.Contains("amber") || s.Contains("yellow") || s.Contains("potencial")) r = 3;
+        else if (s.Contains("minor") || s.Contains("green")) r = 2;
+        if (mag >= 7) r = Math.Max(r, 5);
+        else if (mag >= 6) r = Math.Max(r, 4);
+        else if (mag >= 5) r = Math.Max(r, 3);
+        else if (mag >= 4.5 && r < 2) r = 2;
+        return r;
+    }
+    static OrefAlert Make(string id, string title, string desc, string sev, int rank)
+    {
+        title = Clip(title, 180); desc = Clip(desc, 400);
+        if (title.Length == 0) return null;
+        return new OrefAlert { Id = id ?? "", Title = title, Desc = desc, Sev = sev ?? "", Rank = rank };
+    }
+    static void AddArea(OrefAlert a, string s)
+    {
+        if (a == null) return;
+        string t = Clip(s, 80); if (t.Length == 0 || a.Areas.Contains(t)) return; a.Areas.Add(t);
+    }
+    static void AddSplit(OrefAlert a, string blob, char sep)
+    {
+        if (a == null || string.IsNullOrEmpty(blob)) return;
+        foreach (var p in blob.Split(new[] { sep }, StringSplitOptions.RemoveEmptyEntries)) AddArea(a, p);
+    }
+    static bool Dead(string status, string messageType)
+    {
+        string m = (messageType ?? "").Trim().ToLowerInvariant();
+        if (m == "cancel" || m == "error" || m == "ack") return true;
+        string s = (status ?? "").Trim().ToLowerInvariant();
+        return s == "test" || s == "exercise" || s == "cancel" || s == "cancelled" || s == "canceled" || s == "ended" || s == "expired" || s == "draft";
+    }
+    static bool EndedWord(string status)
+    {
+        string s = (status ?? "").ToLowerInvariant();
+        return s.Contains("end") || s.Contains("cancel") || s.Contains("expir");
+    }
+    static XmlDocument LoadXml(string b)
+    {
+        var doc = new XmlDocument { XmlResolver = null };
+        using (var rd = XmlReader.Create(new StringReader(b ?? ""), new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null })) doc.Load(rd);
+        return doc;
+    }
+    static string Txt(XmlNode n, string name)
+    {
+        if (n == null) return "";
+        var c = n.SelectSingleNode("*[local-name()='" + name + "']");
+        if (c == null) c = n.SelectSingleNode(".//*[local-name()='" + name + "']");
+        return c == null ? "" : (c.InnerText ?? "").Trim();
+    }
+    static string AllTxt(XmlNode n, string name)
+    {
+        var nodes = n.SelectNodes(".//*[local-name()='" + name + "']");
+        if (nodes == null || nodes.Count == 0) return "";
+        var parts = new List<string>();
+        foreach (XmlNode c in nodes) { string t = (c.InnerText ?? "").Trim(); if (t.Length > 0 && !parts.Contains(t)) parts.Add(t); if (parts.Count >= 8) break; }
+        return string.Join("; ", parts.ToArray());
+    }
+    static List<OrefAlert> ParseNws(string b)
+    {
+        var r = new List<OrefAlert>();
+        var root = WJ.Parse(b);
+        foreach (var f in WJ.Arr(WJ.At(root, "features")))
+        {
+            var p = WJ.At(f, "properties"); if (p == null) p = f;
+            if (Dead(WJ.Str(WJ.At(p, "status")), WJ.Str(WJ.At(p, "messageType")))) continue;
+            string sev = WJ.Str(WJ.At(p, "severity")) ?? "";
+            string title = WJ.Str(WJ.At(p, "headline")); if (string.IsNullOrEmpty(title)) title = WJ.Str(WJ.At(p, "event"));
+            string id = WJ.Str(WJ.At(p, "id")); if (string.IsNullOrEmpty(id)) id = WJ.Str(WJ.At(f, "id"));
+            var a = Make(id, title, WJ.Str(WJ.At(p, "description")), sev, RankOf(sev, 0));
+            AddSplit(a, WJ.Str(WJ.At(p, "areaDesc")), ';');
+            if (a != null) r.Add(a);
+        }
+        return r;
+    }
+    static List<OrefAlert> ParseAtom(string b)
+    {
+        var r = new List<OrefAlert>();
+        var nodes = LoadXml(b).SelectNodes("//*[local-name()='entry']");
+        if (nodes == null) return r;
+        foreach (XmlNode n in nodes)
+        {
+            if (Dead(Txt(n, "status"), Txt(n, "message_type"))) continue;
+            string sev = Txt(n, "severity");
+            var a = Make(Txt(n, "id"), Txt(n, "title"), Txt(n, "event"), sev, RankOf(sev, 0));
+            if (a != null) a.Search = Txt(n, "event");
+            AddSplit(a, AllTxt(n, "areaDesc"), ';');
+            if (a != null) r.Add(a);
+        }
+        return r;
+    }
+    static List<OrefAlert> ParseEccc(string b)
+    {
+        var r = new List<OrefAlert>();
+        foreach (var f in WJ.Arr(WJ.At(WJ.Parse(b), "features")))
+        {
+            var p = WJ.At(f, "properties"); if (p == null) p = f;
+            string st = WJ.Str(WJ.At(p, "status_en")) ?? "";
+            if (EndedWord(st)) continue;
+            string sev = WJ.Str(WJ.At(p, "risk_colour_en")) ?? "";
+            var a = Make(WJ.Str(WJ.At(p, "feature_id")), WJ.Str(WJ.At(p, "alert_name_en")), WJ.Str(WJ.At(p, "alert_text_en")), sev, RankOf(sev, 0));
+            AddArea(a, WJ.Str(WJ.At(p, "feature_name_en")));
+            AddArea(a, WJ.Str(WJ.At(p, "province")));
+            if (a != null) r.Add(a);
+        }
+        return r;
+    }
+    static int Shindo(string maxi)
+    {
+        int n = 0; if (string.IsNullOrEmpty(maxi)) return 0;
+        foreach (var ch in maxi) { if (ch >= '0' && ch <= '9') n = n * 10 + (ch - '0'); else break; }
+        return n;
+    }
+    static List<OrefAlert> ParseJma(string b)
+    {
+        var r = new List<OrefAlert>();
+        var arr = WJ.Parse(b) as object[];
+        if (arr == null) throw new InvalidDataException("jma");
+        foreach (var o in arr)
+        {
+            double mag = WJ.Num(WJ.At(o, "mag"), 0);
+            string maxi = WJ.Str(WJ.At(o, "maxi")) ?? "";
+            int shi = Shindo(maxi);
+            if (mag < 4.5 && shi < 4) continue;
+            string place = WJ.Str(WJ.At(o, "en_anm")); if (string.IsNullOrEmpty(place)) place = WJ.Str(WJ.At(o, "anm"));
+            string magS = mag.ToString("0.0", CultureInfo.InvariantCulture);
+            string title = mag >= 4.5 ? "M " + magS : "Shindo " + maxi;
+            if (!string.IsNullOrEmpty(place)) title += " " + place;
+            int rank = RankOf("", mag);
+            if (shi >= 6) rank = Math.Max(rank, 5); else if (shi >= 5) rank = Math.Max(rank, 4); else if (shi >= 4) rank = Math.Max(rank, 3);
+            var a = Make(WJ.Str(WJ.At(o, "eid")), title, WJ.Str(WJ.At(o, "en_ttl")), "M" + magS, rank);
+            AddArea(a, place);
+            if (a != null) r.Add(a);
+        }
+        return r;
+    }
+    static List<OrefAlert> ParseGeonet(string b)
+    {
+        var r = new List<OrefAlert>();
+        foreach (var f in WJ.Arr(WJ.At(WJ.Parse(b), "features")))
+        {
+            var p = WJ.At(f, "properties"); if (p == null) p = f;
+            string q = (WJ.Str(WJ.At(p, "quality")) ?? "").ToLowerInvariant();
+            if (q.Contains("delete") || q.Contains("duplicate")) continue;
+            double mag = WJ.Num(WJ.At(p, "magnitude"), 0);
+            if (mag < 4.5) continue;
+            string place = WJ.Str(WJ.At(p, "locality")) ?? "";
+            string magS = mag.ToString("0.0", CultureInfo.InvariantCulture);
+            var a = Make(WJ.Str(WJ.At(p, "publicID")), "M " + magS + (place.Length > 0 ? " " + place : ""), place, "M" + magS, RankOf("", mag));
+            AddArea(a, place);
+            if (a != null) r.Add(a);
+        }
+        return r;
+    }
+    static List<OrefAlert> ParseHko(string b)
+    {
+        var r = new List<OrefAlert>();
+        var d = WJ.Parse(b) as IDictionary<string, object>;
+        if (d == null) throw new InvalidDataException("hko");
+        foreach (var kv in d)
+        {
+            string act = WJ.Str(WJ.At(kv.Value, "actionCode")) ?? "";
+            if (act.IndexOf("CANCEL", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+            string name = WJ.Str(WJ.At(kv.Value, "name")); if (string.IsNullOrEmpty(name)) name = WJ.Str(WJ.At(kv.Value, "code")); if (string.IsNullOrEmpty(name)) name = kv.Key;
+            string sev = WJ.Str(WJ.At(kv.Value, "type")) ?? "";
+            var a = Make(kv.Key, name, "", sev, RankOf(sev, 0));
+            if (a != null) r.Add(a);
+        }
+        return r;
+    }
+    static List<OrefAlert> ParseBmkg(string b)
+    {
+        var r = new List<OrefAlert>();
+        var gem = WJ.At(WJ.Parse(b), "Infogempa", "gempa");
+        object[] arr = gem as object[];
+        if (arr == null && gem != null) arr = new object[] { gem };
+        if (arr == null) throw new InvalidDataException("bmkg");
+        foreach (var o in arr)
+        {
+            double mag = WJ.Num(WJ.At(o, "Magnitude"), 0);
+            string place = WJ.Str(WJ.At(o, "Wilayah")) ?? "";
+            string magS = mag.ToString("0.0", CultureInfo.InvariantCulture);
+            string desc = ((WJ.Str(WJ.At(o, "Potensi")) ?? "") + " " + (WJ.Str(WJ.At(o, "Kedalaman")) ?? "")).Trim();
+            string id = (WJ.Str(WJ.At(o, "DateTime")) ?? "") + "|" + magS;
+            var a = Make(id, "M " + magS + (place.Length > 0 ? " " + place : ""), desc, "M" + magS, RankOf("", mag));
+            AddArea(a, place);
+            if (a != null) r.Add(a);
+        }
+        return r;
+    }
+    static bool On(object o)
+    {
+        if (o is bool) return (bool)o;
+        string s = (WJ.Str(o) ?? "").Trim().ToLowerInvariant();
+        return s == "true" || s == "1" || s == "s" || s == "sim" || s == "yes";
+    }
+    static string JoinArr(object o)
+    {
+        var arr = o as object[]; if (arr == null) return WJ.Str(o) ?? "";
+        var parts = new List<string>();
+        foreach (var x in arr) { string t = WJ.Str(x); if (!string.IsNullOrEmpty(t)) parts.Add(t); if (parts.Count >= 4) break; }
+        return string.Join(" ", parts.ToArray());
+    }
+    static List<OrefAlert> ParseInmet(string b)
+    {
+        var r = new List<OrefAlert>();
+        var root = WJ.Parse(b);
+        foreach (var o in WJ.Arr(WJ.At(root, "hoje")))
+        {
+            if (On(WJ.At(o, "encerrado"))) continue;
+            string sev = WJ.Str(WJ.At(o, "severidade")) ?? "";
+            string desc = JoinArr(WJ.At(o, "instrucoes"));
+            if (desc.Length == 0) desc = JoinArr(WJ.At(o, "riscos"));
+            var a = Make(WJ.Str(WJ.At(o, "id")), WJ.Str(WJ.At(o, "descricao")), desc, sev, RankOf(sev, 0));
+            AddSplit(a, WJ.Str(WJ.At(o, "estados")), ',');
+            if (a != null) r.Add(a);
+        }
+        return r;
+    }
+    static List<OrefAlert> ParseUsgs(string b)
+    {
+        var r = new List<OrefAlert>();
+        foreach (var f in WJ.Arr(WJ.At(WJ.Parse(b), "features")))
+        {
+            var p = WJ.At(f, "properties"); if (p == null) continue;
+            double mag = WJ.Num(WJ.At(p, "mag"), 0);
+            if (mag < 4.5) continue;
+            string place = WJ.Str(WJ.At(p, "place")) ?? "";
+            string title = WJ.Str(WJ.At(p, "title"));
+            if (string.IsNullOrEmpty(title)) title = "M " + mag.ToString("0.0", CultureInfo.InvariantCulture) + (place.Length > 0 ? " " + place : "");
+            string id = WJ.Str(WJ.At(f, "id")); if (string.IsNullOrEmpty(id)) id = WJ.Str(WJ.At(p, "code"));
+            var a = Make(id, title, place, "M" + mag.ToString("0.0", CultureInfo.InvariantCulture), RankOf("", mag));
+            AddArea(a, place);
+            if (a != null) r.Add(a);
+        }
+        return r;
+    }
+    static List<OrefAlert> ParseItems(string b, bool gdacs)
+    {
+        var r = new List<OrefAlert>();
+        var nodes = LoadXml(b).SelectNodes("//*[local-name()='item']");
+        if (nodes == null) return r;
+        foreach (XmlNode n in nodes)
+        {
+            string title = Txt(n, "title");
+            if (title.StartsWith("Green", StringComparison.OrdinalIgnoreCase)) continue;
+            string level = Txt(n, "alertlevel");
+            if (level.Equals("Green", StringComparison.OrdinalIgnoreCase)) continue;
+            string et = Txt(n, "eventtype").ToUpperInvariant();
+            if (gdacs && (et == "DR" || et == "WF")) continue;
+            string sev = level.Length > 0 ? level : SevWord(title);
+            string id = Txt(n, "guid"); if (id.Length == 0) id = Txt(n, "link");
+            var a = Make(id, title, Txt(n, "description"), sev, RankOf(sev, 0));
+            if (a != null) r.Add(a);
+        }
+        return r;
+    }
+    static string SevWord(string title)
+    {
+        string t = (title ?? "").Trim(); int sp = t.IndexOf(' '); string w = sp < 0 ? t : t.Substring(0, sp);
+        if (w.Equals("Red", StringComparison.OrdinalIgnoreCase) || w.Equals("Orange", StringComparison.OrdinalIgnoreCase) || w.Equals("Yellow", StringComparison.OrdinalIgnoreCase)) return w;
+        return "";
+    }
+    static int Real(List<OrefAlert> all)
+    {
+        int n = 0; if (all == null) return 0;
+        foreach (var a in all) if (a != null && a.Title != null && a.Title.Length > 0) n++;
+        return n;
+    }
+    public static int CountMatch(List<OrefAlert> all, List<string> mine)
+    {
+        if (mine == null || mine.Count == 0) return Real(all);
+        int n = 0; if (all == null) return 0;
+        foreach (var a in all) if (a != null && Oref.Match(a, mine)) n++;
+        return n;
+    }
+    public static List<OrefAlert> Relevant(List<OrefAlert> all, List<string> mine, bool keepUnmatched)
+    {
+        var r = new List<OrefAlert>();
+        if (all != null) foreach (var a in all) if (a != null && a.Title != null && a.Title.Length > 0) r.Add(a);
+        r.Sort((x, y) => { int c = y.Rank.CompareTo(x.Rank); return c != 0 ? c : string.Compare(x.Title, y.Title, StringComparison.OrdinalIgnoreCase); });
+        var hit = new List<OrefAlert>();
+        bool filter = mine != null && mine.Count > 0;
+        if (!filter) { foreach (var a in r) { hit.Add(a); if (hit.Count >= 8) break; } return hit; }
+        foreach (var a in r) if (Oref.Match(a, mine)) { hit.Add(a); if (hit.Count >= 8) break; }
+        if (hit.Count == 0 && keepUnmatched && r.Count > 0) hit.Add(r[0]);
+        return hit;
     }
 }
 

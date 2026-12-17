@@ -34,7 +34,7 @@ static class V14SelfTest
         finally
         {
             NetProbe.TestPing = null; NetProbe.TestInfo = null; DlFolder.DirOverride = null; DlFolder.TestReveal = null; Batteries.TestRead = null; ScreenCap.DirOverride = null; ScreenCap.TestShot = null; ScreenCap.TestLaunch = null;
-            Oref.TestFetch = null; RadioDir.TestGet = null; RadioWidget.TestPlay = null; News.TestGet = null; News.TestOpen = null; CookingWidget.TestBeep = null; DiscordInfo.TestRunning = null; DiscordInfo.TestGet = null; PrivacyUse.TestUse = null;
+            Oref.TestFetch = null; AlertDir.TestCountry = null; AlertDir.TestGet = null; AlertDir.TestGet2 = null; RadioDir.TestGet = null; RadioWidget.TestPlay = null; News.TestGet = null; News.TestOpen = null; CookingWidget.TestBeep = null; DiscordInfo.TestRunning = null; DiscordInfo.TestGet = null; PrivacyUse.TestUse = null;
             VersionList.TestJson = null; VersionList.DirOverride = null; ManagerWindow.TestAsk = null; ManagerWindow.TestInstall = null;
             WidgetStore.PathOverride = wpo; DeskCard.NoPlace = np;
         }
@@ -132,7 +132,7 @@ static class V14SelfTest
             if (a == null || a.Id != "134" || a.Cat != 1 || a.Areas.Count != 2 || Oref.Parse("\uFEFF\r\n") != null || Oref.Parse("") != null) e5 += " parse";
             if (!Oref.Match(a, Oref.Mine("תל אביב")) || Oref.Match(a, Oref.Mine("חיפה, עכו")) || Oref.Mine(" חיפה ,, עכו ").Count != 2) e5 += " match";
             string feed = js; bool fail = false; Oref.TestFetch = () => { if (fail) throw new System.Net.WebException("x"); return feed; };
-            var w = (AlertsWidget)Make("alerts", new WCfg { on = true, added = true, areas = "תל אביב", mute = true }); w.PollNow();
+            var w = (AlertsWidget)Make("alerts", new WCfg { on = true, added = true, areas = "תל אביב", mute = true, alertSource = "IL" }); w.PollNow();
             if (!Has(w.TextsForTest(), "התרעה באזור שלך") || !w.TextsForTest().Any(x => x.Contains("רמת גן"))) e5 += " alert";
             feed = "\r\n"; w.PollNow(); if (!Has(w.TextsForTest(), "אין התרעות פעילות") || w.Last == null) e5 += " clear";
             fail = true; w.PollNow(); if (!Has(w.TextsForTest(), "אין חיבור לפיקוד העורף")) e5 += " offline";
@@ -140,6 +140,114 @@ static class V14SelfTest
         }
         catch (Exception ex) { e5 += " " + ex.Message; }
         chk("emergency alerts widget: reads the Home Front Command public alerts feed, red when there is an alert (marked when it's in your areas), 'no active alerts', and an honest offline message" + e5, e5 == "");
+
+        // 5b. multi-country alert directory (offline fixtures only — no live fetch)
+        string eA = "";
+        try
+        {
+            try
+            {
+                int atoms = 0;
+                foreach (var s in AlertDir.All)
+                {
+                    if (s.Url == null || !s.Url.StartsWith("https://")) eA += " url" + s.Code;
+                    if (s.Code != "IL" && (s.PollSec < 60 || s.PollSec > 180)) eA += " poll" + s.Code;
+                    if (s.Kind == "atom") atoms++;
+                }
+                if (atoms < 30) eA += " atoms" + atoms;
+                var il = AlertDir.Find("IL"); if (il == null || il.PollSec != 3 || il.Url != Oref.Url || il.Kind != "oref") eA += " il";
+                foreach (var code in new[] { "IL", "US", "GB", "DE", "FR", "ES", "IT", "PL", "NL", "CA", "JP", "NZ", "HK", "ID", "BR", "GLOBAL" }) if (AlertDir.Find(code) == null) eA += " miss" + code;
+                if (AlertDir.Find("US").Kind != "nws" || AlertDir.Find("DE").Url.IndexOf("germany") < 0) eA += " urls";
+                if (AlertDir.Find("NZ").Url2.IndexOf("geonet.org.nz") < 0 || AlertDir.Find("GLOBAL").Url.IndexOf("earthquake.usgs.gov") < 0 || AlertDir.Find("GLOBAL").Url2.IndexOf("gdacs.org") < 0) eA += " pair";
+                if (AlertDir.Canon(null) != "auto" || AlertDir.Canon("") != "auto" || AlertDir.Canon("auto") != "auto" || AlertDir.Canon("nope") != "auto" || AlertDir.Canon("XX") != "auto") eA += " canon";
+                if (AlertDir.Canon("uk") != "GB" || AlertDir.Canon("el") != "GR" || AlertDir.Canon("us") != "US" || AlertDir.Canon("global") != "GLOBAL") eA += " canon2";
+                var oldJ = WidgetStore.Parse("{\"version\":2,\"alerts\":{\"on\":true,\"added\":true,\"areas\":\"תל אביב\"}}");
+                if (oldJ.alerts.alertSource != "auto" || oldJ.alerts.areas != "תל אביב") eA += " oldjson";
+                if (WidgetStore.Parse("{\"version\":2,\"alerts\":{\"alertSource\":\"de\"}}").alerts.alertSource != "DE") eA += " fixde";
+                if (WidgetStore.Parse("{\"version\":2,\"alerts\":{\"alertSource\":\"nope\"}}").alerts.alertSource != "auto") eA += " fixbad";
+                AlertDir.TestCountry = () => "US";
+                if (AlertDir.Resolve(null, true).Code != "US" || AlertDir.Resolve("", true).Kind != "nws" || AlertDir.Resolve("auto", true).Code != "US") eA += " autoUS";
+                AlertDir.TestCountry = () => "DE";
+                var deR = AlertDir.Resolve("auto", true); if (deR.Code != "DE" || deR.Kind != "atom" || deR.Url.IndexOf("germany") < 0) eA += " autoDE";
+                AlertDir.TestCountry = () => "IL"; if (AlertDir.Resolve("auto", true).Kind != "oref") eA += " autoIL";
+                AlertDir.TestCountry = () => "ZZ"; if (AlertDir.Resolve("auto", true).Code != "GLOBAL") eA += " autoZZ";
+                AlertDir.TestCountry = () => "US";
+                if (AlertDir.Resolve("IL", true).Code != "IL" || AlertDir.Resolve("fr", true).Code != "FR") eA += " manual";
+                string nws = "{\"features\":[{\"id\":\"nws1\",\"properties\":{\"id\":\"nws1\",\"event\":\"Tornado Warning\",\"headline\":\"Tornado Warning for Dallas County\",\"description\":\"Take cover in Dallas.\",\"severity\":\"Extreme\",\"areaDesc\":\"Dallas County, TX\",\"status\":\"Actual\",\"messageType\":\"Alert\"}},{\"id\":\"nws2\",\"properties\":{\"id\":\"nws2\",\"event\":\"Flood Watch\",\"headline\":\"Flood Watch for Miami\",\"description\":\"Flooding near Miami.\",\"severity\":\"Moderate\",\"areaDesc\":\"Miami, FL\",\"status\":\"Actual\",\"messageType\":\"Alert\"}},{\"id\":\"nws3\",\"properties\":{\"id\":\"nws3\",\"event\":\"Cancel\",\"headline\":\"Cancelled\",\"description\":\"x\",\"severity\":\"Extreme\",\"areaDesc\":\"X\",\"status\":\"Actual\",\"messageType\":\"Cancel\"}}]}";
+                string atom = "<feed><entry><title>Orange Wind warning for Bavaria</title><id>de1</id><areaDesc>Bavaria</areaDesc><severity>Severe</severity><event>wind</event><status>Actual</status><message_type>Alert</message_type></entry><entry><title>Test warning</title><id>de2</id><areaDesc>Bavaria</areaDesc><severity>Extreme</severity><status>Test</status></entry></feed>";
+                string eccc = "{\"features\":[{\"properties\":{\"alert_name_en\":\"Snowfall Warning\",\"alert_text_en\":\"Snow in Montreal.\",\"feature_name_en\":\"Montreal\",\"province\":\"QC\",\"status_en\":\"issued\",\"feature_id\":\"ca1\",\"risk_colour_en\":\"yellow\"}},{\"properties\":{\"alert_name_en\":\"Ended warning\",\"alert_text_en\":\"Old.\",\"feature_name_en\":\"Toronto\",\"province\":\"ON\",\"status_en\":\"ended\",\"feature_id\":\"ca2\"}}]}";
+                string jma = "[{\"eid\":\"jp1\",\"mag\":5.2,\"maxi\":\"4\",\"en_anm\":\"Near Tokyo\",\"anm\":\"東京\"},{\"eid\":\"jp2\",\"mag\":3.0,\"maxi\":\"1\",\"en_anm\":\"Near Osaka\"}]";
+                string hko = "{\"WRAIN\":{\"name\":\"Rainstorm Warning\",\"code\":\"WRAINA\",\"actionCode\":\"ISSUE\",\"type\":\"Amber\"},\"OLD\":{\"name\":\"Old warning\",\"code\":\"X\",\"actionCode\":\"CANCEL\",\"type\":\"Amber\"}}";
+                string bmkg = "{\"Infogempa\":{\"gempa\":[{\"Magnitude\":\"5.6\",\"Wilayah\":\"120 km from Jakarta\",\"Potensi\":\"No tsunami\",\"Kedalaman\":\"10 km\",\"DateTime\":\"2026-12-17T00:00:00\"}]}}";
+                string inmet = "{\"hoje\":[{\"id\":9,\"descricao\":\"Chuvas Intensas\",\"severidade\":\"Perigo\",\"estados\":\"Rio de Janeiro, Sao Paulo\",\"encerrado\":false,\"instrucoes\":[\"Stay inside\"]},{\"id\":10,\"descricao\":\"Fim\",\"severidade\":\"Perigo\",\"estados\":\"Bahia\",\"encerrado\":true}]}";
+                string usgs = "{\"features\":[{\"id\":\"us1\",\"properties\":{\"mag\":5.4,\"place\":\"10 km S of Sample City\",\"title\":\"M 5.4 - 10 km S of Sample City\"}}]}";
+                string gdacs = "<rss><channel><item><title>Green earthquake in Nowhere</title><description>skip</description><guid>g0</guid><alertlevel>Green</alertlevel><eventtype>EQ</eventtype></item><item><title>Drought is on going in Sample Land</title><description>dry</description><guid>dr1</guid><alertlevel>Orange</alertlevel><eventtype>DR</eventtype></item><item><title>Red tropical cyclone in Sample Bay</title><description>Cyclone approaching Sample Bay.</description><guid>gd1</guid><alertlevel>Red</alertlevel><eventtype>TC</eventtype></item></channel></rss>";
+                string geonet = "{\"features\":[{\"properties\":{\"publicID\":\"g1\",\"magnitude\":5.1,\"locality\":\"20 km east of Wellington\",\"quality\":\"best\"}},{\"properties\":{\"publicID\":\"g2\",\"magnitude\":5.9,\"locality\":\"X\",\"quality\":\"deleted\"}}]}";
+                string ms = "<rss><channel><title>Metservice Public CAP Alerts</title><item><title>Strong Wind Warning for Wellington</title><description>Damaging winds.</description><guid>ms1</guid></item></channel></rss>";
+                string orefJs = "{\"id\":\"134\",\"cat\":\"1\",\"title\":\"ירי רקטות וטילים\",\"data\":[\"תל אביב - מרכז העיר\",\"רמת גן - מערב\"],\"desc\":\"היכנסו למרחב המוגן\"}";
+                var nwsL = AlertDir.Parse(AlertDir.Find("US"), nws, false);
+                if (nwsL.Count != 2 || nwsL[0].Title.IndexOf("Dallas") < 0 && nwsL[1].Title.IndexOf("Dallas") < 0) eA += " nws";
+                if (!Oref.Match(nwsL[0], Oref.Mine("dallas")) && !Oref.Match(nwsL[1], Oref.Mine("dallas"))) eA += " case";
+                if (Oref.Match(nwsL[0], Oref.Mine("miami")) && Oref.Match(nwsL[1], Oref.Mine("miami"))) eA += " bothmiami";
+                if (AlertDir.Relevant(nwsL, Oref.Mine("dallas"), false).Count != 1 || AlertDir.Relevant(nwsL, Oref.Mine("Miami"), false).Count != 1) eA += " filter";
+                if (AlertDir.Relevant(nwsL, Oref.Mine("Nowhere"), false).Count != 0) eA += " nomatch";
+                var atomL = AlertDir.Parse(AlertDir.Find("DE"), atom, false); if (atomL.Count != 1 || atomL[0].Title.IndexOf("Bavaria") < 0 || !Oref.Match(atomL[0], Oref.Mine("bavaria"))) eA += " atom";
+                var caL = AlertDir.Parse(AlertDir.Find("CA"), eccc, false); if (caL.Count != 1 || !Oref.Match(caL[0], Oref.Mine("Montreal"))) eA += " eccc";
+                var jpL = AlertDir.Parse(AlertDir.Find("JP"), jma, false); if (jpL.Count != 1 || !Oref.Match(jpL[0], Oref.Mine("Tokyo"))) eA += " jma";
+                var hkL = AlertDir.Parse(AlertDir.Find("HK"), hko, false); if (hkL.Count != 1 || !Oref.Match(hkL[0], Oref.Mine("Rainstorm"))) eA += " hko";
+                if (AlertDir.Parse(AlertDir.Find("HK"), "{}", false).Count != 0) eA += " hkoempty";
+                var idL = AlertDir.Parse(AlertDir.Find("ID"), bmkg, false); if (idL.Count != 1 || !Oref.Match(idL[0], Oref.Mine("Jakarta"))) eA += " bmkg";
+                var brL = AlertDir.Parse(AlertDir.Find("BR"), inmet, false); if (brL.Count != 1 || !Oref.Match(brL[0], Oref.Mine("Rio")) || brL[0].Desc.IndexOf("Stay inside") < 0 || brL[0].Areas.Count != 2) eA += " inmet";
+                var usL = AlertDir.Parse(AlertDir.Find("GLOBAL"), usgs, false); if (usL.Count != 1 || !Oref.Match(usL[0], Oref.Mine("Sample City"))) eA += " usgs";
+                var gdL = AlertDir.Parse(AlertDir.Find("GLOBAL"), gdacs, true); if (gdL.Count != 1 || gdL[0].Title.IndexOf("Sample Bay") < 0 || gdL[0].Title.IndexOf("Green") >= 0 || gdL[0].Title.IndexOf("Drought") >= 0) eA += " gdacs";
+                var gnL = AlertDir.Parse(AlertDir.Find("NZ"), geonet, true); if (gnL.Count != 1 || !Oref.Match(gnL[0], Oref.Mine("Wellington"))) eA += " geonet";
+                var msL = AlertDir.Parse(AlertDir.Find("NZ"), ms, false); if (msL.Count != 1 || !Oref.Match(msL[0], Oref.Mine("Wellington"))) eA += " metservice";
+                if (AlertDir.Parse(AlertDir.Find("US"), "  ", false).Count != 0 || AlertDir.Parse(AlertDir.Find("DE"), "<feed></feed>", false).Count != 0) eA += " blank";
+                bool badJson = false; try { AlertDir.Parse(AlertDir.Find("US"), "<html>nope</html>", false); } catch { badJson = true; } if (!badJson) eA += " badjson";
+                bool failUs = false;
+                Oref.TestFetch = () => { throw new InvalidOperationException("alerts selftest blocked a live fetch"); };
+                AlertDir.TestGet = src =>
+                {
+                    if (failUs) throw new InvalidOperationException("nws down");
+                    if (src.Code == "US") return nws;
+                    if (src.Kind == "atom") return atom;
+                    if (src.Code == "GLOBAL") return usgs;
+                    if (src.Code == "IL") return orefJs;
+                    if (src.Code == "CA") return eccc;
+                    if (src.Code == "JP") return jma;
+                    if (src.Code == "HK") return hko;
+                    if (src.Code == "ID") return bmkg;
+                    if (src.Code == "BR") return inmet;
+                    if (src.Code == "NZ") return ms;
+                    return "";
+                };
+                AlertDir.TestGet2 = src => src.Code == "GLOBAL" ? gdacs : src.Code == "NZ" ? geonet : "";
+                AlertDir.TestCountry = () => "US";
+                var aw = (AlertsWidget)Make("alerts", new WCfg { on = true, added = true, alertSource = "auto", areas = "dallas", mute = true });
+                aw.PollNow();
+                if (aw.Source == null || aw.Source.Code != "US" || !Has(aw.TextsForTest(), "התרעה באזור שלך") || !aw.TextsForTest().Any(x => x.Contains("National Weather Service")) || !aw.TextsForTest().Any(x => x.Contains("Dallas"))) eA += " wUS";
+                aw.C.areas = "Nowhere"; aw.PollNow();
+                if (aw.State != "ok" || aw.Elsewhere != 2 || !Has(aw.TextsForTest(), "אין התרעות פעילות") || !aw.TextsForTest().Any(x => x.Contains(string.Format(L.T("יש {0} התרעות במקומות אחרים"), aw.Elsewhere)))) eA += " wElse";
+                aw.C.areas = ""; aw.PollNow();
+                if (aw.More < 1 || !aw.TextsForTest().Any(x => x.Contains(string.Format(L.T("עוד {0} התרעות"), aw.More)))) eA += " wMore";
+                aw.C.alertSource = "DE"; aw.C.areas = "Bavaria"; aw.PollNow();
+                if (aw.Source == null || aw.Source.Code != "DE" || !aw.TextsForTest().Any(x => x.Contains("Meteoalarm")) || !aw.TextsForTest().Any(x => x.Contains("Bavaria")) || aw.TextsForTest().Any(x => x.Contains("Tornado"))) eA += " wDE";
+                aw.C.alertSource = "IL"; aw.C.areas = "חיפה"; aw.PollNow();
+                if (!Has(aw.TextsForTest(), "התרעה פעילה") || Has(aw.TextsForTest(), "התרעה באזור שלך")) eA += " wILout";
+                aw.C.areas = "תל אביב"; aw.PollNow();
+                if (!Has(aw.TextsForTest(), "התרעה באזור שלך") || !aw.TextsForTest().Any(x => x.Contains("רמת גן"))) eA += " wILin";
+                AlertDir.TestCountry = () => "ZZ"; aw.C.alertSource = "auto"; aw.C.areas = "Sample Bay"; aw.PollNow();
+                if (aw.Source == null || aw.Source.Code != "GLOBAL" || !aw.TextsForTest().Any(x => x.Contains("USGS")) || !aw.TextsForTest().Any(x => x.Contains("Sample Bay")) || aw.TextsForTest().Any(x => x.Contains("Green earthquake"))) eA += " wGlob";
+                aw.C.areas = "Sample City"; aw.PollNow();
+                if (!aw.TextsForTest().Any(x => x.Contains("Sample City"))) eA += " wQuake";
+                failUs = true; aw.C.alertSource = "US"; aw.PollNow();
+                if (!Has(aw.TextsForTest(), "אין חיבור למקור ההתרעות")) eA += " wDown";
+                Done(aw);
+            }
+            finally { AlertDir.TestCountry = null; AlertDir.TestGet = null; AlertDir.TestGet2 = null; Oref.TestFetch = null; }
+        }
+        catch (Exception ex) { eA += " " + ex.Message; }
+        chk("emergency alerts: auto country picks IL, US, a European feed or worldwide; a manual source wins; area filter is case-insensitive; Oref, NWS, Meteoalarm, ECCC, JMA, HKO, BMKG, INMET, USGS and GDACS fixtures parse with no network" + eA, eA == "");
 
         // 6. water
         string e6 = "";

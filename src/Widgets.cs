@@ -67,6 +67,7 @@ public class WCfg
     public List<string> items { get; set; }  // habits: the habits / cooking: "name | minutes" (null = the built-in ones)
     public List<string> log { get; set; }    // habits: "habit|yyyy-MM-dd" done
     public string areas { get; set; }     // alerts: the user's areas, comma separated ("" = the whole country)
+    public string alertSource { get; set; } // alerts: "auto", an ISO country, or "GLOBAL" (null / missing = auto, so older widgets.json files stay on auto)
     public bool mute { get; set; }        // alerts / cooking: no sound
     public string show { get; set; }      // word + quote: both | word | quote
     public string station { get; set; }   // radio: station name
@@ -225,6 +226,7 @@ static class WidgetStore
         c.watch = c.watch.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim().ToUpperInvariant()).Distinct().ToList();
         c.compare = c.compare.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim().ToUpperInvariant()).Distinct().Take(8).ToList();
         foreach (var w in new[] { c.stocks, c.music, c.clock, c.weather, c.perf, c.note, c.timer, c.calendar, c.listen, c.worldclock, c.cammic, c.steam, c.ping, c.downloads, c.battery, c.capture, c.alerts, c.water, c.daily, c.habits, c.radio, c.news, c.cooking, c.discord }.Concat(c.pins).Concat(c.notes).Concat(c.community)) FixOne(w);
+        if (c.alerts != null) c.alerts.alertSource = AlertDir.Canon(c.alerts.alertSource);
         if (c.version < 2) { foreach (var k in Kinds) { var w = c.Get(k); if (w != null && w.on) w.added = true; } c.version = 2; }   // keep the user's own setup
         foreach (var k in Kinds) { var w = c.Get(k); if (w != null && w.on) w.added = true; }
         foreach (var w in c.community) w.added = true;

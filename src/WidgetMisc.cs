@@ -323,7 +323,7 @@ class ClockWidget : DeskCard
 // ======================================================================= Weather (Open-Meteo, no key; city from Settings or a rough location from the internet address, never the Windows location service)
 class WxDay { public DateTime Date; public int Code; public double Max, Min; }
 class WxData { public string City = ""; public double Temp, Feels, Hum, Wind; public int Code; public bool Day = true; public List<WxDay> Days = new List<WxDay>(); public DateTime Got; }
-class GeoHit { public string Name, Admin, Country; public double Lat, Lon; public override string ToString() { return Name + (string.IsNullOrEmpty(Admin) ? "" : ", " + Admin) + (string.IsNullOrEmpty(Country) ? "" : ", " + Country); } }
+class GeoHit { public string Name, Admin, Country, Code; public double Lat, Lon; public override string ToString() { return Name + (string.IsNullOrEmpty(Admin) ? "" : ", " + Admin) + (string.IsNullOrEmpty(Country) ? "" : ", " + Country); } }
 
 static class Weather
 {
@@ -412,10 +412,10 @@ static class Weather
         if (ipCache != null && (DateTime.UtcNow - ipAt).TotalHours < 3) return ipCache;
         var tries = new List<Func<GeoHit>>
         {
-            () => { var o = WJ.Parse(WNet.Get("https://ipwho.is/", 6000)); if (!(WJ.At(o, "success") is bool && (bool)WJ.At(o, "success"))) return null; return new GeoHit { Name = WJ.Str(WJ.At(o, "city")), Country = WJ.Str(WJ.At(o, "country")), Lat = WJ.Num(WJ.At(o, "latitude"), 0), Lon = WJ.Num(WJ.At(o, "longitude"), 0) }; },
-            () => { var o = WJ.Parse(WNet.Get("https://ipinfo.io/json", 6000)); var ll = (WJ.Str(WJ.At(o, "loc")) ?? "").Split(','); if (ll.Length != 2) return null; return new GeoHit { Name = WJ.Str(WJ.At(o, "city")), Country = WJ.Str(WJ.At(o, "country")), Lat = double.Parse(ll[0], CultureInfo.InvariantCulture), Lon = double.Parse(ll[1], CultureInfo.InvariantCulture) }; },
-            () => { var o = WJ.Parse(WNet.Get("https://get.geojs.io/v1/ip/geo.json", 6000)); return new GeoHit { Name = WJ.Str(WJ.At(o, "city")), Country = WJ.Str(WJ.At(o, "country")), Lat = WJ.Num(WJ.At(o, "latitude"), 0), Lon = WJ.Num(WJ.At(o, "longitude"), 0) }; },
-            () => { var o = WJ.Parse(WNet.Get("https://freeipapi.com/api/json", 6000)); return new GeoHit { Name = WJ.Str(WJ.At(o, "cityName")), Country = WJ.Str(WJ.At(o, "countryName")), Lat = WJ.Num(WJ.At(o, "latitude"), 0), Lon = WJ.Num(WJ.At(o, "longitude"), 0) }; },
+            () => { var o = WJ.Parse(WNet.Get("https://ipwho.is/", 6000)); if (!(WJ.At(o, "success") is bool && (bool)WJ.At(o, "success"))) return null; return new GeoHit { Name = WJ.Str(WJ.At(o, "city")), Country = WJ.Str(WJ.At(o, "country")), Code = WJ.Str(WJ.At(o, "country_code")), Lat = WJ.Num(WJ.At(o, "latitude"), 0), Lon = WJ.Num(WJ.At(o, "longitude"), 0) }; },
+            () => { var o = WJ.Parse(WNet.Get("https://ipinfo.io/json", 6000)); var ll = (WJ.Str(WJ.At(o, "loc")) ?? "").Split(','); if (ll.Length != 2) return null; return new GeoHit { Name = WJ.Str(WJ.At(o, "city")), Country = WJ.Str(WJ.At(o, "country")), Code = WJ.Str(WJ.At(o, "country")), Lat = double.Parse(ll[0], CultureInfo.InvariantCulture), Lon = double.Parse(ll[1], CultureInfo.InvariantCulture) }; },
+            () => { var o = WJ.Parse(WNet.Get("https://get.geojs.io/v1/ip/geo.json", 6000)); return new GeoHit { Name = WJ.Str(WJ.At(o, "city")), Country = WJ.Str(WJ.At(o, "country")), Code = WJ.Str(WJ.At(o, "country_code")), Lat = WJ.Num(WJ.At(o, "latitude"), 0), Lon = WJ.Num(WJ.At(o, "longitude"), 0) }; },
+            () => { var o = WJ.Parse(WNet.Get("https://freeipapi.com/api/json", 6000)); return new GeoHit { Name = WJ.Str(WJ.At(o, "cityName")), Country = WJ.Str(WJ.At(o, "countryName")), Code = WJ.Str(WJ.At(o, "countryCode")), Lat = WJ.Num(WJ.At(o, "latitude"), 0), Lon = WJ.Num(WJ.At(o, "longitude"), 0) }; },
         };
         foreach (var t in tries)
         {

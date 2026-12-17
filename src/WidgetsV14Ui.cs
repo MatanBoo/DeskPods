@@ -57,10 +57,51 @@ partial class ManagerWindow
             {
                 var tb = V14Box(w.areas, "alerts-areas", 360, true);
                 var snd = Toggle(!w.mute, v => Wupd(k, x => x.mute = !v, false)); snd.Tag = "toggle";
+                string chosen = AlertDir.Canon(w.alertSource);
+                var det = AlertDir.Resolve("auto", false);
+                var detLbl = UI.Lbl(string.Format(L.T("זוהה עכשיו: {0}"), det == null ? "" : det.Line()), 12.5, false, 0.65);
+                if (AlertDir.TestCountry == null && Oref.TestFetch == null && AlertDir.TestGet == null)
+                    WNet.Async(Dispatcher, () => { var s = AlertDir.Resolve("auto", true); return s == null ? "" : s.Line(); }, line => { detLbl.Text = string.Format(L.T("זוהה עכשיו: {0}"), line); }, ex => { });
+                var autoRow = new StackPanel();
+                autoRow.Children.Add(SmallBtn(L.T("אוטומטי לפי המיקום"), chosen == "auto", () => Wupd(k, x => x.alertSource = "auto", true)));
+                autoRow.Children.Add(detLbl);
+                var search = V14Box("", "alerts-src", 260, false);
+                var list = new WrapPanel();
+                var sc = new ScrollViewer { MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = list };
+                Action fill = () =>
+                {
+                    list.Children.Clear();
+                    string q = (search.Text ?? "").Trim();
+                    var items = new List<AlertSource>();
+                    foreach (var s in AlertDir.All) if (s.Code != "GLOBAL") items.Add(s);
+                    items.Sort((a, b) => string.Compare(a.NameEn, b.NameEn, StringComparison.OrdinalIgnoreCase));
+                    var world = AlertDir.Find("GLOBAL"); if (world != null) items.Add(world);
+                    int n = 0;
+                    foreach (var s in items)
+                    {
+                        if (q.Length > 0)
+                        {
+                            bool hit = (s.Code != null && s.Code.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
+                                || (s.NameEn != null && s.NameEn.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
+                                || (s.NameHe != null && s.NameHe.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
+                                || (s.Agency != null && s.Agency.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0);
+                            if (!hit) continue;
+                        }
+                        var src = s;
+                        list.Children.Add(SmallBtn(src.PlaceName() + " · " + src.AgencyName(), chosen == src.Code, () => Wupd(k, x => x.alertSource = src.Code, true)));
+                        n++;
+                    }
+                    if (n == 0) list.Children.Add(UI.Lbl(L.T("לא נמצאו תוצאות"), 12.5, false, 0.6));
+                };
+                search.TextChanged += (s, e) => fill();
+                fill();
+                var box = new StackPanel(); box.Children.Add(search); box.Children.Add(sc);
                 return Card(
-                    SRow(L.T("האזורים שלך"), L.T("שמות יישובים או אזורים כמו באתר פיקוד העורף, מופרדים בפסיק. ריק = כל הארץ."), BoxWithSave(tb, () => { string a = string.Join(", ", Oref.Mine(tb.Text)); Wupd(k, x => x.areas = a, true); }), false),
+                    SRow(L.T("מקור ההתרעות"), L.T("אוטומטי לפי המיקום"), autoRow, false),
+                    SRow(L.T("חפש מדינה"), null, box, false),
+                    SRow(L.T("האזורים שלך"), L.T("שמות אזורים או מילים מהכותרת ומהתיאור, מופרדים בפסיק. ריק = כל ההתרעות. ההתאמה לא מבדילה בין אותיות גדולות לקטנות."), BoxWithSave(tb, () => { string a = string.Join(", ", Oref.Mine(tb.Text)); Wupd(k, x => x.areas = a, true); }), false),
                     SRow(L.T("צליל בהתרעה"), L.T("צליל קצר כשיש התרעה חדשה באזורים שלך."), snd, false),
-                    HowRow(L.T("הווידג'ט בודק כל 3 שניות את עמוד ההתרעות הציבורי של פיקוד העורף (oref.org.il). הוא עובד רק מחיבור אינטרנט בישראל, ולא מחליף את האפליקציה הרשמית ואת הצפירות."), true));
+                    HowRow(L.T("במצב אוטומטי המדינה נקבעת לפי כתובת האינטרנט, ואם זה נכשל לפי אזור Windows. אפשר לבחור מדינה אחרת בכל רגע. פיקוד העורף נבדק כל 3 שניות, ושאר המקורות כל דקה עד שלוש. המקורות רשמיים ופומביים, בלי הרשמה. זה לא מחליף אפליקציה רשמית או אזעקות."), true));
             }
             case "water":
             {
