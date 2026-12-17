@@ -99,6 +99,9 @@ public class Settings
     public bool recycleTile { get; set; }         // show the Recycle Bin as a tile on DeskPods' desktop (takeover), without changing Windows' own setting
     public string folderOrder { get; set; }       // "My folders" list order: "name" (default) | "color" | "custom"
     public bool lockWarnSkip { get; set; }        // v0.11: "Don't show this again" on the locked-folder warning
+    public int usageSec { get; set; }             // cumulative seconds DeskPods has actually been running (the star prompt waits for a few hours of this)
+    public int starDueSec { get; set; }           // show the star prompt once usageSec reaches this; 0 = the first threshold (3 hours). "Later" pushes it forward
+    public bool starDone { get; set; }            // GitHub star, Microsoft Store rating, or the X: the prompt never comes back
     public List<string> folderCustom { get; set; } // custom order (folder ids)         // Game Mode is ON by default (false = on): DeskPods goes quiet while a game runs      // Games folder: download missing Steam art once (off = the Games folder never goes online)
     public Settings()
     {
@@ -135,6 +138,7 @@ static class Fx
         d.hostMode = cur.hostMode; d.takeover = cur.takeover; d.origDoubleClick = cur.origDoubleClick; d.autostart = cur.autostart; d.language = string.IsNullOrEmpty(cur.language) ? "auto" : cur.language;
         d.autoUpdate = cur.autoUpdate; d.firstRunDone = cur.firstRunDone; d.lastUpdateCheckUtc = cur.lastUpdateCheckUtc ?? ""; d.lastSeenVersion = cur.lastSeenVersion ?? ""; d.pendingUpdateNotice = cur.pendingUpdateNotice ?? "";
         d.lockWarnSkip = cur.lockWarnSkip;
+        d.usageSec = cur.usageSec; d.starDueSec = cur.starDueSec; d.starDone = cur.starDone;
         d.gamesFolder = cur.gamesFolder; d.gamesOnlineArt = cur.gamesOnlineArt; d.gamesNoDetails = cur.gamesNoDetails;
         return d;
     }
@@ -2547,6 +2551,7 @@ class HostApp
         WarmPopups();
         try { GamesHost.Attach(this); } catch (Exception ex) { Crash.Log("games attach", ex); }
         try { GameMode.Attach(this); } catch (Exception ex) { Crash.Log("game mode attach", ex); }
+        try { StarPrompt.StartClock(App.Dispatcher); } catch (Exception ex) { Crash.Log("star prompt", ex); }
         if (Perf.On)
         {   // --bench only: open + close the first folder twice after warm-up so the open latency lands in hostperf.log
             var bt = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2500) }; int n = 0;
@@ -3138,22 +3143,77 @@ partial class ManagerWindow : Window
         // v0.9.5: the "update succeeded" notice is an in-app banner pinned above the main area (Folders and Settings alike)
         var mainCol = new Grid();
         mainCol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        mainCol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         mainCol.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         mainCol.Children.Add(updateBannerHost);
-        Grid.SetRow(mainHost, 1); mainCol.Children.Add(mainHost);
+        Grid.SetRow(starHost, 1); mainCol.Children.Add(starHost);
+        Grid.SetRow(mainHost, 2); mainCol.Children.Add(mainHost);
         Grid.SetColumn(mainCol, 1); root.Children.Add(mainCol);
         Content = root;
 
         Closing += (s, e) => { if (!ConfirmLeave()) { e.Cancel = true; return; } if (HideOnClose) { e.Cancel = true; Hide(); } };
         if (folders.Count > 0) cur = folders[0];
         if (openSettings) { showSettings = true; cur = null; }
-        BuildSide(); BuildMain(); RefreshUpdateBanner();
-        IsVisibleChanged += (s, e) => { if (IsVisible) RefreshUpdateBanner(); };
+        BuildSide(); BuildMain(); RefreshUpdateBanner(); RefreshStarPrompt();
+        IsVisibleChanged += (s, e) => { if (IsVisible) { RefreshUpdateBanner(); RefreshStarPrompt(); } };
         Action onLang = () => Dispatcher.BeginInvoke(new Action(ApplyLang));
-        L.Changed += onLang; Closed += (s, e) => L.Changed -= onLang;
+        L.Changed += onLang;
+        Action onGm = () => { try { Dispatcher.BeginInvoke(new Action(RefreshStarPrompt)); } catch { } };
+        Action<Settings> onUse = OnStarUsage;
+        StarPrompt.GameModeChanged += onGm; StarPrompt.UsageSaved += onUse;
+        Closed += (s, e) => { L.Changed -= onLang; StarPrompt.GameModeChanged -= onGm; StarPrompt.UsageSaved -= onUse; };
     }
     // ---- v0.9.5: in-app "update succeeded" banner (replaces the floating corner popup)
     readonly Border updateBannerHost = new Border { Visibility = Visibility.Collapsed };
+    readonly Border starHost = new Border { Visibility = Visibility.Collapsed };
+    public Border StarPromptHost { get { return starHost; } }
+    public StarPromptBanner StarBanner { get { return starHost.Child as StarPromptBanner; } }
+    public int UsageForTest { get { return st.usageSec; } }
+    public int DueForTest { get { return st.starDueSec; } }
+    public bool StarDoneForTest { get { return st.starDone; } }
+    public void SetStarStateForTest(int usageSec, int dueSec, bool done, bool firstRun)
+    {
+        st.usageSec = usageSec; st.starDueSec = dueSec; st.starDone = done; st.firstRunDone = firstRun;
+        try
+        {
+            // the next button save merges these three fields from disk and will not clear a dismiss, so the test state has to be the file too
+            var disk = Store.LoadSettings();
+            disk.usageSec = usageSec; disk.starDueSec = dueSec; disk.starDone = done; disk.firstRunDone = firstRun;
+            Store.SaveSettings(disk);
+        }
+        catch { }
+        RefreshStarPrompt();
+    }
+    public void RefreshStarPrompt()
+    {
+        bool show = false;
+        try { show = StarPrompt.ShouldShow(st, GameMode.Lite); } catch { }
+        if (!show) { starHost.Child = null; starHost.Visibility = Visibility.Collapsed; return; }
+        bool store = false; try { store = Pkg.IsPackaged; } catch { }
+        var b = starHost.Child as StarPromptBanner;
+        if (b == null || b.Lang != L.Code || b.Accent != Accent || b.StoreBuild != store)
+        {
+            b = new StarPromptBanner(Accent, store, () => st, () => { try { SaveSt(); } catch { } RefreshStarPrompt(); });
+            starHost.Child = b; b.Opacity = 0;
+            b.BeginAnimation(OpacityProperty, Motion.P(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))));
+        }
+        starHost.Visibility = Visibility.Visible;
+    }
+    void OnStarUsage(Settings s)
+    {
+        if (s == null) return;
+        try
+        {
+            if (!object.ReferenceEquals(s, st))
+            {
+                if (s.usageSec > st.usageSec) st.usageSec = s.usageSec;
+                if (s.starDone) st.starDone = true;
+                if (s.starDueSec > st.starDueSec) st.starDueSec = s.starDueSec;
+            }
+            if (IsLoaded) RefreshStarPrompt();
+        }
+        catch { }
+    }
     public Border UpdateBannerHost { get { return updateBannerHost; } }
     public InAppUpdateBanner UpdateBanner { get { return updateBannerHost.Child as InAppUpdateBanner; } }
     public void RefreshUpdateBanner()
@@ -3199,7 +3259,7 @@ partial class ManagerWindow : Window
         try { st = Store.LoadSettings(); } catch { return; }
         if (applyLang) { L.Apply(st.language); FlowDirection = L.Flow; Title = L.T("DeskPods"); if (sideHd != null) sideHd.Text = L.T("התיקיות שלי"); if (lockBtn != null) lockBtn.Content = L.T("＋  תיקייה נעולה חדשה"); if (newBtn != null) newBtn.Content = L.T("＋  תיקייה חדשה"); if (settingsBtn != null) settingsBtn.Content = L.T("הגדרות"); }
         if (newBtn != null) newBtn.Background = new SolidColorBrush(Accent);
-        BuildSide(); BuildMain(); RefreshUpdateBanner();
+        BuildSide(); BuildMain(); RefreshUpdateBanner(); RefreshStarPrompt();
     }
     // language switched: new texts + reading direction, rebuilt in place (keeps the open page)
     public void ApplyLang()
@@ -3209,7 +3269,7 @@ partial class ManagerWindow : Window
         if (newBtn != null) newBtn.Content = L.T("＋  תיקייה חדשה");
         if (settingsBtn != null) settingsBtn.Content = L.T("הגדרות");
         if (lockBtn != null) lockBtn.Content = L.T("＋  תיקייה נעולה חדשה");   // v0.13.2 was left in the first language
-        BuildSide(); BuildMain(); RefreshUpdateBanner();
+        BuildSide(); BuildMain(); RefreshUpdateBanner(); RefreshStarPrompt();
     }
     Button lockBtn;
     public void OpenSettingsForAudit() { OpenSettings(); }
@@ -4089,7 +4149,7 @@ partial class ManagerWindow : Window
     }
 
     // ---- settings
-    void SaveSt() { try { Store.SaveSettings(st); } catch { } }
+    void SaveSt() { try { StarPrompt.SaveUser(st); } catch { } }
 
     FrameworkElement Toggle(bool on, Action<bool> cb)
     {
@@ -4783,6 +4843,7 @@ static class Program
             Updater.OnAutoFound = u => mw.UpdateFound(u);
             if (!Store.HostRunning()) Updater.StartAuto(app.Dispatcher);   // the host runs its own check
             if (showUpd) { }   // v0.9.5: shown as an in-app banner inside this window
+            try { StarPrompt.StartClock(app.Dispatcher); } catch (Exception ex) { Crash.Log("star prompt", ex); }
             app.Run(mw);
             Environment.Exit(0); return 0;
         }
