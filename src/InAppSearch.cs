@@ -7,7 +7,7 @@ using System.Windows.Input;
 // In-app search is built from live data: widget names and descriptions (every language), the user's
 // folders, and the controls actually drawn on each Settings tab. Nothing here is a hand-written list
 // of settings, so a new widget, folder, or setting shows up with no extra search code.
-public class SearchHit
+public class AppSearchHit
 {
     public string Scope = "";
     public string Id = "";
@@ -271,16 +271,16 @@ public static class AppSearch
         return r;
     }
 
-    public static List<SearchHit> MineHits(string query, IEnumerable<string> keys)
+    public static List<AppSearchHit> MineHits(string query, IEnumerable<string> keys)
     {
-        var r = new List<SearchHit>();
+        var r = new List<AppSearchHit>();
         if (IsBlank(query) || keys == null) return r;
         foreach (var k in keys)
         {
             if (string.IsNullOrEmpty(k)) continue;
             var fields = WidgetFields(k);
             if (!Hits(query, fields)) continue;
-            var h = new SearchHit();
+            var h = new AppSearchHit();
             h.Scope = ScopeWidgets;
             h.Id = k;
             h.Title = WidgetStore.NameOf(k);
@@ -325,16 +325,16 @@ public static class AppSearch
         return ix;
     }
 
-    public static List<SearchHit> FolderHits(string query, IEnumerable<FolderCfg> folders)
+    public static List<AppSearchHit> FolderHits(string query, IEnumerable<FolderCfg> folders)
     {
-        var r = new List<SearchHit>();
+        var r = new List<AppSearchHit>();
         if (IsBlank(query) || folders == null) return r;
         foreach (var f in folders)
         {
             if (f == null) continue;
             var apps = new List<string>();
             if (!FolderHit(f, query, apps)) continue;
-            var h = new SearchHit();
+            var h = new AppSearchHit();
             h.Scope = ScopeFolders;
             h.Id = f.id ?? "";
             h.Title = f.name ?? "";
@@ -363,9 +363,9 @@ public static class AppSearch
         return "";
     }
 
-    public static List<SearchHit> Harvest(DependencyObject root, int tab, string tabTitle)
+    public static List<AppSearchHit> Harvest(DependencyObject root, int tab, string tabTitle)
     {
-        var hits = new List<SearchHit>();
+        var hits = new List<AppSearchHit>();
         var st = new HarvestState();
         st.Hits = hits;
         st.Tab = tab;
@@ -376,7 +376,7 @@ public static class AppSearch
 
     class HarvestState
     {
-        public List<SearchHit> Hits;
+        public List<AppSearchHit> Hits;
         public int Tab;
         public string TabTitle = "";
         public string Section = "";
@@ -401,7 +401,7 @@ public static class AppSearch
     static void AddHit(HarvestState st, string title, string desc)
     {
         if (string.IsNullOrEmpty(title)) return;
-        var h = new SearchHit();
+        var h = new AppSearchHit();
         h.Scope = ScopeSettings;
         h.Tab = st.Tab;
         h.Title = title;
@@ -420,18 +420,18 @@ public static class AppSearch
         st.Hits.Add(h);
     }
 
-    public static List<SearchHit> Match(IList<SearchHit> hits, string query)
+    public static List<AppSearchHit> Match(IList<AppSearchHit> hits, string query)
     {
-        var r = new List<SearchHit>();
+        var r = new List<AppSearchHit>();
         if (hits == null || IsBlank(query)) return r;
         for (int i = 0; i < hits.Count; i++) if (hits[i] != null && Hits(query, hits[i].Fields)) r.Add(hits[i]);
         return r;
     }
 
     // Settings + the user's widgets + folders. Store catalog items are never added, and a store-scoped hit is dropped.
-    public static List<SearchHit> Global(string query, IList<SearchHit> settings, IEnumerable<string> mineKeys, IEnumerable<FolderCfg> folders)
+    public static List<AppSearchHit> Global(string query, IList<AppSearchHit> settings, IEnumerable<string> mineKeys, IEnumerable<FolderCfg> folders)
     {
-        var r = new List<SearchHit>();
+        var r = new List<AppSearchHit>();
         if (IsBlank(query)) return r;
         if (settings != null) foreach (var h in settings) if (h != null && h.Scope != ScopeStore && Hits(query, h.Fields)) r.Add(h);
         foreach (var h in MineHits(query, mineKeys)) r.Add(h);

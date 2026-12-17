@@ -16,7 +16,7 @@ partial class ManagerWindow
     public string LastRevealedSetting;
     public string SearchFocusTarget;
     bool globalOpen, settingsIndexing;
-    List<SearchHit> settingsHits;
+    List<AppSearchHit> settingsHits;
     string settingsHitsLang;
     readonly List<string> settingsTabTitles = new List<string>();
     readonly Dictionary<string, TextBox> searchBoxes = new Dictionary<string, TextBox>();
@@ -83,7 +83,7 @@ partial class ManagerWindow
     public string WidgetPageForTest { get { return widgetPage; } }
     public int SettingsTabCountForTest { get { EnsureSettingsTabs(); return settingsTabTitles.Count; } }
     public DependencyObject SettingsPaneForTest { get { return paneScroll; } }
-    public IList<SearchHit> SettingsIndexForTest { get { return EnsureSettingsIndex(); } }
+    public IList<AppSearchHit> SettingsIndexForTest { get { return EnsureSettingsIndex(); } }
     public void RebuildSettingsIndex() { settingsHits = null; EnsureSettingsIndex(); }
     public void AddFolderForTest(FolderCfg f) { if (f != null) folders.Add(f); }
     public void OpenFolderForTest(string id)
@@ -227,7 +227,7 @@ partial class ManagerWindow
 
     void OnGlobalQuery(string q) { globalQuery = q ?? ""; RefreshGlobalResults(); }
 
-    SearchHit FirstGlobalHit()
+    AppSearchHit FirstGlobalHit()
     {
         if (AppSearch.IsBlank(globalQuery)) return null;
         if (wcfg == null) wcfg = WidgetStore.Load();
@@ -253,7 +253,7 @@ partial class ManagerWindow
         int n = 0;
         for (int i = 0; i < scopes.Length; i++)
         {
-            var group = new List<SearchHit>();
+            var group = new List<AppSearchHit>();
             for (int j = 0; j < hits.Count; j++) if (hits[j].Scope == scopes[i]) group.Add(hits[j]);
             if (group.Count == 0) continue;
             var hd = UI.Lbl(labels[i], 12.5, true, 0.55);
@@ -270,7 +270,7 @@ partial class ManagerWindow
         }
     }
 
-    FrameworkElement HitRow(SearchHit h)
+    FrameworkElement HitRow(AppSearchHit h)
     {
         var hit = h;
         var b = new Border
@@ -303,7 +303,7 @@ partial class ManagerWindow
         return b;
     }
 
-    void ActivateHit(SearchHit h)
+    void ActivateHit(AppSearchHit h)
     {
         if (h == null) return;
         if (h.Scope == AppSearch.ScopeSettings) JumpToSetting(h.Tab, h.Title, h.Desc);
@@ -462,10 +462,10 @@ partial class ManagerWindow
 
     void InvalidateSettingsIndex() { if (!settingsIndexing) settingsHits = null; }
 
-    public List<SearchHit> EnsureSettingsIndex()
+    public List<AppSearchHit> EnsureSettingsIndex()
     {
         if (settingsHits != null && settingsHitsLang == L.Code) return settingsHits;
-        if (settingsIndexing) return settingsHits ?? new List<SearchHit>();
+        if (settingsIndexing) return settingsHits ?? new List<AppSearchHit>();
         settingsIndexing = true;
         int saved = settingsPage;
         var sw = welcomeBtn; var exb = exportBtn; var imb = importBtn;
@@ -474,7 +474,7 @@ partial class ManagerWindow
         try
         {
             EnsureSettingsTabs();
-            var all = new List<SearchHit>();
+            var all = new List<AppSearchHit>();
             for (int i = 0; i < settingsTabTitles.Count; i++)
             {
                 settingsPage = i;

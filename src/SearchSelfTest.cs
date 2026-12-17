@@ -113,17 +113,17 @@ static class SearchSelfTest
             zebra.Key = "cw:zebra.only"; zebra.Name = "ZebraCatalogOnly"; zebra.Desc = "only in the store catalog"; zebra.Official = false;
             var justZebra = new List<StoreItem>(); justZebra.Add(zebra);
             chk("store search finds a catalog-only item", AppSearch.FilterStore(justZebra, "ZebraCatalogOnly").Count == 1);
-            var noMine = AppSearch.Global("ZebraCatalogOnly", new List<SearchHit>(), new string[0], new FolderCfg[0]);
+            var noMine = AppSearch.Global("ZebraCatalogOnly", new List<AppSearchHit>(), new string[0], new FolderCfg[0]);
             chk("global search does not list a store-only catalog item", !noMine.Any(h => h.Scope == AppSearch.ScopeStore || h.Scope == AppSearch.ScopeWidgets || (h.Id != null && h.Id.IndexOf("zebra") >= 0)));
-            var planted = new SearchHit(); planted.Scope = AppSearch.ScopeStore; planted.Id = "cw:zebra.only"; planted.Title = "ZebraCatalogOnly"; planted.Fields = new List<string>(); planted.Fields.Add("ZebraCatalogOnly");
-            var plantedList = new List<SearchHit>(); plantedList.Add(planted);
+            var planted = new AppSearchHit(); planted.Scope = AppSearch.ScopeStore; planted.Id = "cw:zebra.only"; planted.Title = "ZebraCatalogOnly"; planted.Fields = new List<string>(); planted.Fields.Add("ZebraCatalogOnly");
+            var plantedList = new List<AppSearchHit>(); plantedList.Add(planted);
             chk("global search drops anything tagged as the store", !AppSearch.Global("ZebraCatalogOnly", plantedList, new string[0], new FolderCfg[0]).Any(h => h.Scope == AppSearch.ScopeStore));
 
             string clockName = WidgetStore.NameOf("clock");
             chk("my widgets ignores a catalog widget that is not added", AppSearch.MineHits(clockName, new[] { "note" }).Count == 0);
             chk("my widgets finds an added widget by its English name", AppSearch.MineHits(AppSearch.EnglishOf(clockName), new[] { "clock" }).Any(h => h.Scope == AppSearch.ScopeWidgets && h.Id == "clock"));
-            chk("global search omits a widget the user has not added", !AppSearch.Global(clockName, new List<SearchHit>(), new string[0], new FolderCfg[0]).Any(h => h.Scope == AppSearch.ScopeWidgets || h.Scope == AppSearch.ScopeStore));
-            chk("global search lists an added widget under widgets", AppSearch.Global("Pomodoro", new List<SearchHit>(), new[] { "timer" }, new FolderCfg[0]).Any(h => h.Scope == AppSearch.ScopeWidgets && h.Id == "timer"));
+            chk("global search omits a widget the user has not added", !AppSearch.Global(clockName, new List<AppSearchHit>(), new string[0], new FolderCfg[0]).Any(h => h.Scope == AppSearch.ScopeWidgets || h.Scope == AppSearch.ScopeStore));
+            chk("global search lists an added widget under widgets", AppSearch.Global("Pomodoro", new List<AppSearchHit>(), new[] { "timer" }, new FolderCfg[0]).Any(h => h.Scope == AppSearch.ScopeWidgets && h.Id == "timer"));
 
             var folder = new FolderCfg { id = "z", name = "ZebraFolder", apps = new List<AppCfg>() };
             folder.apps.Add(new AppCfg { name = "Notepad", path = "C:\\secret\\taskmgr.exe" });
@@ -136,14 +136,14 @@ static class SearchSelfTest
             chk("a folder-name filter shows every app", AppSearch.VisibleApps(folder, "zebra").Count == 2);
             chk("a blank folder filter shows every app", AppSearch.VisibleApps(folder, "  ").Count == 2);
             chk("a miss shows no apps", AppSearch.VisibleApps(folder, "no-such-app").Count == 0);
-            chk("global search lists the folder, not the store", AppSearch.Global("paint", new List<SearchHit>(), new string[0], new[] { folder }).Any(h => h.Scope == AppSearch.ScopeFolders && h.Id == "z")
-                && !AppSearch.Global("paint", new List<SearchHit>(), new string[0], new[] { folder }).Any(h => h.Scope == AppSearch.ScopeStore));
+            chk("global search lists the folder, not the store", AppSearch.Global("paint", new List<AppSearchHit>(), new string[0], new[] { folder }).Any(h => h.Scope == AppSearch.ScopeFolders && h.Id == "z")
+                && !AppSearch.Global("paint", new List<AppSearchHit>(), new string[0], new[] { folder }).Any(h => h.Scope == AppSearch.ScopeStore));
 
             chk("Ctrl+F is the find chord", AppSearch.IsFindChord(Key.F, ModifierKeys.Control));
             chk("Ctrl+Shift+F is still the find chord", AppSearch.IsFindChord(Key.F, ModifierKeys.Control | ModifierKeys.Shift));
             chk("Ctrl+Alt+F is not the find chord", !AppSearch.IsFindChord(Key.F, ModifierKeys.Control | ModifierKeys.Alt));
             chk("F alone is not the find chord", !AppSearch.IsFindChord(Key.F, ModifierKeys.None));
-            chk("a blank query matches nothing in a result list", AppSearch.Match(new List<SearchHit>(), "   ").Count == 0);
+            chk("a blank query matches nothing in a result list", AppSearch.Match(new List<AppSearchHit>(), "   ").Count == 0);
 
             foreach (var key in SearchLang.KeysForTest)
             {
@@ -162,7 +162,7 @@ static class SearchSelfTest
             w.Show(); w.UpdateLayout(); Pump(60);
             int tabs = w.SettingsTabCountForTest;
             chk("settings search discovers every nav tab", tabs >= 4);
-            var snapshot = new List<SearchHit>(w.SettingsIndexForTest());
+            var snapshot = new List<AppSearchHit>(w.SettingsIndexForTest());
             chk("settings index is built from the real pages", snapshot.Count > 0 && snapshot.All(h => h.Scope == AppSearch.ScopeSettings));
             var perTab = new List<List<string>>();
             for (int i = 0; i < tabs; i++)
