@@ -609,7 +609,9 @@ static class Store
     }
 
     // ---- resident host mode
-    public static bool HostRunning() { Mutex m; if (!Mutex.TryOpenExisting("Local\\DeskPodsHost", out m)) return false; m.Dispose(); return true; }
+    public static bool HostRunning() { return HostGate.Exists(HostGate.MutexName); }
+    // Two callers can both observe "not running" and both start a process. The child claims HostGate
+    // itself, so only one of them stays up; the other signals the winner and exits.
     public static void StartHost() { if (!HostRunning()) Process.Start(new ProcessStartInfo(Exe, "--host") { UseShellExecute = false }); }
     public static void StopHost()
     {
@@ -4854,6 +4856,87 @@ static class Uninstall
     }
 }
 
+// ---------------------------------------------------------------- one host per logged-in user
+// Local\ is the current Windows session, which is the logged-in user. The mutex object MUST stay
+// referenced for the whole process: a local that is never touched again is collected, its handle
+// closes, and the name disappears while this --host is still showing folders and widgets. The next
+// launch then believes it is the first one. --selftest and --guard never call ClaimHost / ClaimManager.
+static class HostGate
+{
+    public const string MutexName = "Local\\DeskPodsHost";
+    public const string ManagerMutexName = "Local\\DeskPodsManager";
+    static Mutex held, managerHeld;
+    public static Mutex Held { get { return held; } }
+    public static Mutex ManagerHeld { get { return managerHeld; } }
+
+    public static bool TakesHostMutex(string[] a)
+    {
+        return a != null && a.Length >= 1 && a[0] == "--host";
+    }
+    // Shortcut / Start Menu / Run (no args) and a person starting "DeskPods.exe --host" should reveal
+    // the window that is already open. The guard's "--host --guarded" restart must stay silent.
+    public static bool SecondLaunchSignals(string[] a)
+    {
+        if (a == null || a.Length == 0) return true;
+        if (a[0] != "--host") return false;
+        for (int i = 1; i < a.Length; i++) if (a[i] == "--guarded") return false;
+        return true;
+    }
+    // A name that cannot collide with a real host, so --selftest can run while DeskPods is open.
+    public static string TestName() { return "Local\\DeskPodsSelfTest_" + Guid.NewGuid().ToString("N"); }
+
+    public static bool Exists(string name)
+    {
+        Mutex open;
+        if (!Mutex.TryOpenExisting(name, out open)) return false;
+        open.Dispose();
+        return true;
+    }
+    // Owns `name`, or null when another live owner holds it. An abandoned mutex (the previous owner
+    // died and left the name behind) is taken over so a dead host does not block the next one forever.
+    // Windows mutexes are recursive: a second call on the SAME thread would succeed, so "already
+    // running" is decided by createdNew plus a wait from a thread that does not already own it.
+    public static Mutex Acquire(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return null;
+        bool created;
+        var m = new Mutex(true, name, out created);
+        if (created) return m;
+        try
+        {
+            if (m.WaitOne(0)) return m;
+        }
+        catch (AbandonedMutexException) { return m; }
+        catch { try { m.Dispose(); } catch { } return null; }
+        try { m.Dispose(); } catch { }
+        return null;
+    }
+    public static bool ClaimHost()
+    {
+        var m = Acquire(MutexName);
+        if (m == null) return false;
+        held = m;
+        return true;
+    }
+    public static bool ClaimManager()
+    {
+        var m = Acquire(ManagerMutexName);
+        if (m == null) return false;
+        managerHeld = m;
+        return true;
+    }
+    // Tests root a throwaway mutex in the same static the real host uses.
+    public static void Root(Mutex m) { held = m; }
+    public static void Release(Mutex m)
+    {
+        if (m == null) return;
+        try { m.ReleaseMutex(); } catch { }
+        try { m.Dispose(); } catch { }
+        if (object.ReferenceEquals(held, m)) held = null;
+        if (object.ReferenceEquals(managerHeld, m)) managerHeld = null;
+    }
+}
+
 // ---------------------------------------------------------------- entry
 static class Program
 {
@@ -4883,15 +4966,20 @@ static class Program
         if (a.Length >= 2 && a[0] == "--netcheck") return WidgetSelfTest.NetCheck(a[1]);   // live check of the free data sources (read only)
         if (a.Length >= 1 && a[0] == "--restore-desktop") { Take.Force(); return 0; }
         if (a.Length >= 1 && a[0] == "--uninstall") return Uninstall.Run(a.Contains("--quiet"));
-        if (a.Length >= 2 && a[0] == "--guard") { Take.Guard(a[1]); return 0; }
+        if (a.Length >= 2 && a[0] == "--guard") { Take.Guard(a[1]); return 0; }   // guard has its own mutex and must not be blocked by the host
         if (!(a.Length >= 1 && a[0] == "--host")) Take.Watchdog();
         if (a.Length >= 2 && a[0] == "--sethost") { Store.SetHostMode(a[1] == "on"); return 0; }
+        // --selftest / --guard / the other one-shot modes already returned. A second --host exits here,
+        // before folders, widgets, the tray icon or the guard exist. A person launching it again
+        // (shortcut, Start Menu, Run, or DeskPods.exe --host) is shown the window that is already open.
+        if (HostGate.TakesHostMutex(a) && !HostGate.ClaimHost())
+        {
+            if (HostGate.SecondLaunchSignals(a)) { try { Ipc.SignalExisting(); } catch { } }
+            return 0;
+        }
         if (a.Length == 0 || a[0] == "--host" || a[0] == "--settings" || a[0] == "--folder" || a[0] == "--just-updated") Motion.InstallDefaultRate();   // every animation at the chosen refresh rate
         if (a.Length >= 1 && a[0] == "--host")
         {
-            bool created;
-            var m = new Mutex(true, "Local\\DeskPodsHost", out created);
-            if (!created) return 0;
             IsHost = true;
             try { File.WriteAllText(System.IO.Path.Combine(Store.Dir, "host.pid"), Process.GetCurrentProcess().Id.ToString()); } catch { }
             Take.ClearExitMarker();
@@ -4910,7 +4998,8 @@ static class Program
             Updater.OnAutoFound = u => { if (!Pkg.IsPackaged && !GameMode.Active) Ipc.UpdateBalloon(u); };   // never a popup while a game runs; Store builds never offer a GitHub install
             if (!Pkg.IsPackaged) Updater.StartAuto(app.Dispatcher);   // does nothing (no network) unless Settings.autoUpdate is on; Store builds never check GitHub
             // v0.9.5: no floating corner popup any more; Decide stored the notice and the DeskPods window shows it as an in-app banner
-            app.Run();
+            try { app.Run(); }
+            finally { try { Ipc.HideTray(); } catch { } GC.KeepAlive(HostGate.Held); }   // static + KeepAlive: the host mutex cannot be collected
             HardExit.Exit(0); return 0;   // v0.12.3: hooks off first, then end without a second runtime shutdown (that was the 0xc0020001 exit crash)
         }
         if (a.Length >= 1 && a[0].StartsWith("--ui"))
@@ -4971,9 +5060,7 @@ static class Program
         else
         {
             if (Ipc.EnsureHostAndSignal()) return 0;
-            bool created;
-            var m = new Mutex(true, "Local\\DeskPodsManager", out created);
-            if (!created) { Ipc.SignalExisting(); return 0; }
+            if (!HostGate.ClaimManager()) { Ipc.SignalExisting(); return 0; }
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             bool showUpd = false; if (!Store.HostRunning()) { try { showUpd = UpdateNotice.Decide(a.Contains("--just-updated")); } catch (Exception ex) { Crash.Log("UpdateNotice", ex); } }
             try { WelcomeWindow.RunIfNeeded(); } catch (Exception ex) { Crash.Log("welcome", ex); }   // fresh install only: language + opt-in automatic updates
@@ -4986,6 +5073,7 @@ static class Program
             if (showUpd) { }   // v0.9.5: shown as an in-app banner inside this window
             try { StarPrompt.StartClock(app.Dispatcher); } catch (Exception ex) { Crash.Log("star prompt", ex); }
             app.Run(mw);
+            GC.KeepAlive(HostGate.ManagerHeld);
             Environment.Exit(0); return 0;
         }
     }
