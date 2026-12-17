@@ -565,7 +565,7 @@ static class News
 
 // ---------------------------------------------------------------- cooking timers
 public class CookPreset { public string Name = ""; public int Min; public bool BuiltIn; }
-public class CookRun { public string Name = ""; public DateTime End; public int TotalSec; public bool Done; public int Beeps; }
+public class CookRun { public string Name = ""; public bool BuiltIn; public DateTime End; public int TotalSec; public bool Done; public int Beeps; }
 static class Cooking
 {
     public static readonly string[][] Defaults = { new[] { "פסטה", "10" }, new[] { "ביצה רכה", "6" }, new[] { "ביצה קשה", "10" }, new[] { "אורז", "18" }, new[] { "תה", "4" }, new[] { "פיצה בתנור", "12" } };

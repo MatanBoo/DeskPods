@@ -10,7 +10,22 @@ using System.Windows.Media.Imaging;
 // v0.13: the widget store page ("Official and verified" + "Community") and the page of an installed community widget
 partial class ManagerWindow
 {
-    bool communityOpen; List<CwEntry> communityList; string communityErr; bool communityBusy;
+    bool communityOpen; List<CwEntry> communityList; bool communityBusy;
+    string communityErrKind = "", communityErrExtra = "";
+    // the stored kind is translated when the page is built, so a language switch rewrites an error that is still showing
+    string communityErr
+    {
+        get { return CommunityErrText(); }
+        set { communityErrKind = ""; communityErrExtra = ""; }
+    }
+    void SetCommunityErr(string kind, string extra) { communityErrKind = kind ?? ""; communityErrExtra = extra ?? ""; }
+    string CommunityErrText()
+    {
+        if (communityErrKind == "404") return L.T("הקטלוג של הקהילה עוד לא באוויר.");
+        if (communityErrKind == "load") return L.T("אי אפשר לטעון את הקטלוג כרגע.") + (communityErrExtra.Length == 0 ? "" : " (" + communityErrExtra + ")");
+        if (communityErrKind == "add") return L.T("לא ניתן להוסיף את הווידג'ט") + ": " + communityErrExtra;
+        return "";
+    }
 
     public static string DescOf(string k)
     {
@@ -53,7 +68,15 @@ partial class ManagerWindow
         if (communityBusy) return; communityBusy = true; communityErr = null; string url = (wcfg ?? WidgetStore.Load()).storeUrl;
         WNet.Async(Dispatcher, () => { string err; var l = CwCatalog.Load(url, out err); if (err != "") throw new InvalidOperationException(err); return l; },
             l => { communityBusy = false; communityList = l; try { CommunityStore.UpdateFrom(l); } catch { } if (OnWidgetPage && widgetPage == "store") BuildMain(); },
-            ex => { communityBusy = false; communityList = null; communityErr = (ex is System.Net.WebException && ((System.Net.WebException)ex).Response is System.Net.HttpWebResponse && (int)((System.Net.HttpWebResponse)((System.Net.WebException)ex).Response).StatusCode == 404) ? L.T("הקטלוג של הקהילה עוד לא באוויר.") : L.T("אי אפשר לטעון את הקטלוג כרגע.") + " (" + ex.Message + ")"; if (OnWidgetPage && widgetPage == "store") BuildMain(); });
+            ex =>
+            {
+                communityBusy = false; communityList = null;
+                var web = ex as System.Net.WebException;
+                var resp = web == null ? null : web.Response as System.Net.HttpWebResponse;
+                if (resp != null && (int)resp.StatusCode == 404) SetCommunityErr("404", "");
+                else SetCommunityErr("load", ex.Message);
+                if (OnWidgetPage && widgetPage == "store") BuildMain();
+            });
     }
     // v0.13.5 the line under the name on a details page: a verified community widget no longer says "not checked by the developer"
     public static string CreatorLine() { return "✓ " + L.T("נוצר על ידי היוצר"); }
@@ -155,7 +178,7 @@ partial class ManagerWindow
         {
             string id = key.Substring(3); bool inst = CommunityStore.Installed(id) && wcfg.community.Any(x => x.id == id);
             if (inst) { bt.Children.Add(SmallBtn(L.T("הסר"), false, () => DeleteWidget(key))); bt.Children.Add(SmallBtn(L.T("הגדרות"), false, () => OpenWidget(key))); }
-            else if (d.Entry != null) bt.Children.Add(SmallBtn(L.T("הורד"), true, () => { string err; if (!CommunityStore.Install(d.Entry, out err)) communityErr = L.T("לא ניתן להוסיף את הווידג'ט") + ": " + err; wcfg = WidgetStore.Load(); BuildSide(); BuildMain(); }));
+            else if (d.Entry != null) bt.Children.Add(SmallBtn(L.T("הורד"), true, () => { string err; if (!CommunityStore.Install(d.Entry, out err)) SetCommunityErr("add", err); wcfg = WidgetStore.Load(); BuildSide(); BuildMain(); }));
         }
         root.Children.Add(bt);
         // description + facts
