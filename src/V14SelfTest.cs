@@ -491,8 +491,8 @@ static class V14SelfTest
         try
         {
             var l = VersionList.Parse(V014Shots.DemoReleases());
-            if (l.Count != 9 || l[0].U.Version != "0.14.2-beta" || l.Last().U.Version != "0.9.0-beta" || !l.All(x => x.U.ZipUrl.StartsWith("https://github.com/MatanBoo/DeskPods/releases/download/") && x.U.Sha256 == new string('a', 64))) eV += " parse";
-            if (VersionList.Label(l[0], l) != "v0.14.2-beta (" + L.T("הגרסה העדכנית ביותר") + ")" || VersionList.Label(l[1], l) != "v0.13.7-beta") eV += " label";
+            if (l.Count != 9 || l[0].U.Version != "0.14.3-beta" || l.Last().U.Version != "0.9.0-beta" || !l.All(x => x.U.ZipUrl.StartsWith("https://github.com/MatanBoo/DeskPods/releases/download/") && x.U.Sha256 == new string('a', 64))) eV += " parse";
+            if (VersionList.Label(l[0], l) != "v0.14.3-beta (" + L.T("הגרסה העדכנית ביותר") + ")" || VersionList.Label(l[1], l) != "v0.13.7-beta") eV += " label";
             string bad = "[{\"tag_name\":\"v9.9.9\",\"draft\":true,\"assets\":[{\"name\":\"DeskPods-v9.9.9.zip\",\"browser_download_url\":\"https://github.com/MatanBoo/DeskPods/releases/download/v9.9.9/DeskPods-v9.9.9.zip\"}]},{\"tag_name\":\"v8.0.0\",\"assets\":[{\"name\":\"DeskPods-v8.0.0.zip\",\"browser_download_url\":\"https://evil.example/DeskPods-v8.0.0.zip\"}]},{\"tag_name\":\"v7.0.0\",\"assets\":[{\"name\":\"Other.zip\",\"browser_download_url\":\"https://github.com/MatanBoo/DeskPods/releases/download/v7.0.0/Other.zip\"}]}]";
             if (VersionList.Parse(bad).Count != 0) eV += " untrusted";
             if (!VersionList.IsOlder(l[1]) || VersionList.IsOlder(l[0]) || !VersionList.IsCurrent(l[0])) eV += " older";
