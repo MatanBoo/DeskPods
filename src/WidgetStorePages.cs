@@ -351,12 +351,11 @@ partial class ManagerWindow
         var root = new StackPanel { Margin = new Thickness(36, 28, 36, 30), Tag = "widget-page:add" };
         var head = new Grid(); head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var ht = new StackPanel(); ht.Children.Add(UI.Lbl(L.T("הוסף ווידג'ט"), 26, true, 1));
-        var sub = UI.Lbl(L.T("הווידג'טים של DeskPods. הם יורדים לבד אל האפליקציה, ואפשר להוסיף כל אחד לשולחן העבודה או למחוק אותו."), 13, false, 0.6);
+        var sub = UI.Lbl(L.T(OwnerWidgets.AddNote), 13, false, 0.6);
         sub.TextWrapping = TextWrapping.Wrap; ht.Children.Add(sub); head.Children.Add(ht);
         var mineB = SmallBtn(L.T("הווידג'טים שלי"), false, () => OpenWidget("mine")); mineB.VerticalAlignment = VerticalAlignment.Top; Grid.SetColumn(mineB, 1); head.Children.Add(mineB);
         root.Children.Add(head);
         var bar = WidgetSearchBar("add"); bar.Margin = new Thickness(0, 14, 0, 2); root.Children.Add(bar);
-        if (OwnerWidgets.Busy) { var dl = UI.Lbl(L.T("מוריד ווידג'טים…"), 13, false, 0.6); dl.Margin = new Thickness(0, 8, 0, 0); dl.Tag = "add-downloading"; root.Children.Add(dl); }
         addItemsHost = new StackPanel { Tag = "add-items" };
         root.Children.Add(addItemsHost);
         FillAddItems();

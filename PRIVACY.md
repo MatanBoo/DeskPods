@@ -52,9 +52,10 @@ The code is in [`src/Updater.cs`](src/Updater.cs) and [`src/VersionPicker.cs`](s
 A Store build is detected with Windows' package API (`GetCurrentPackageFullName` in [`src/WidgetCommunity.cs`](src/WidgetCommunity.cs)). In that build:
 
 - **Choose a version is hidden.** Store updates are delivered by the Microsoft Store, not by installing a GitHub ZIP over the Store package.
-- **Community widgets are disabled.** The app does not download the community catalog, does not run community widgets, and does not check them for updates.
-- **The GitHub update controls in Settings are still there.** **Check for updates** and **Automatic updates** are not hidden by the package check. Automatic updates stay off unless you turn them on. If you use them, they contact GitHub Releases as described above.
-- **Opening the Widget Store still asks GitHub for one public fact:** the star count of `MatanBoo/DeskPods`, used to sort the list. Opening a widget's details page also downloads the creator's public GitHub avatar. Both are described under [Widget Store](#widget-store-and-community-catalog).
+- **There is no widget store.** The app does not download a widget catalog, does not ask GitHub for a star count, and does not run a community submission.
+- **Three widgets are installed with the app.** Crypto + trending, World clocks, and GitHub repo stats are built into `DeskPods.exe` from the packages Matan published. They are not placed on the desktop until you add one. Removing one takes it off your widgets and leaves the copy that shipped with the app, so you can add it again without a download. Code: [`src/OwnerWidgets.cs`](src/OwnerWidgets.cs).
+- **Those three stay quiet until you add one and leave it on.** World clocks does not use the network. Crypto + trending then requests `https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd` and `https://api.coingecko.com/api/v3/search/trending`. GitHub repo stats then requests `https://api.github.com/repos/MatanBoo/DeskPods`. The user-agent is `DeskPods-CommunityWidget/1`. Turning the widget off stops that connection.
+- **GitHub update controls are hidden.** Settings shows the version and says the Microsoft Store delivers updates. The app does not check GitHub Releases.
 
 ## Optional online widgets
 
@@ -159,7 +160,7 @@ The address contains the game's public Steam app id. The user-agent is `DeskPods
 
 Official widgets are already inside `DeskPods.exe`. Adding one does not download the widget.
 
-Opening the Widget Store requests the public star count of repositories shown in the list, so the list can be sorted. Official widgets all point at `https://api.github.com/repos/MatanBoo/DeskPods`. The user-agent is `DeskPods-Store/1`. The count is cached on this PC for 6 hours. This request also runs in a Microsoft Store build, because the official list is still shown there.
+Opening the Widget Store requests the public star count of repositories shown in the list, so the list can be sorted. Official widgets all point at `https://api.github.com/repos/MatanBoo/DeskPods`. The user-agent is `DeskPods-Store/1`. The count is cached on this PC for 6 hours. A Microsoft Store build has no widget store, so it does not request this star count.
 
 Opening a widget's details page downloads the creator's public avatar from `https://github.com/<user>.png` and, for a community widget, its logo and screenshots. Images are cached under `cache\store` for about 7 days. A click on the creator's name, or on a video, opens that `https://github.com` or catalog address in your browser. Official screenshots are stored inside the program and are not downloaded.
 

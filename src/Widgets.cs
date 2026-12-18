@@ -687,6 +687,7 @@ static class WidgetHost
         try
         {   // v0.13.5 a community widget that was updated (here or from the store window) is rebuilt with its new package
             Directory.CreateDirectory(CommunityStore.Dir);
+            if (Pkg.IsPackaged) { try { OwnerWidgets.Seed(); } catch (Exception ex) { Crash.Log("owner-widgets", ex); } }   // Store build: his widgets are already in the exe
             cfw = new FileSystemWatcher(CommunityStore.Dir, "*.json") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName, EnableRaisingEvents = true };
             FileSystemEventHandler ch = (s, e) => { try { d.BeginInvoke(new Action(() => { if (!running || deb == null) return; lastRaw = null; deb.Stop(); deb.Start(); })); } catch { } };
             cfw.Changed += ch; cfw.Created += ch; cfw.Renamed += (s, e) => ch(s, null);
@@ -696,7 +697,6 @@ static class WidgetHost
         upd.Tick += (s, e) => { upd.Interval = TimeSpan.FromHours(6); CheckCommunityUpdates(); };
         upd.Start();
         Reload(true);
-        if (Pkg.IsPackaged) { try { OwnerWidgets.StartAuto(); } catch (Exception ex) { Crash.Log("owner-widgets", ex); } }   // Store build: his uploaded widgets, not the widget store
     }
     // looks for newer versions of the installed community widgets in the store catalog (only when some are installed; background thread)
     static bool checking;

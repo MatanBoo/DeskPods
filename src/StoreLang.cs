@@ -15,8 +15,7 @@ static class StoreLang
         "הוסף ווידג'ט",
         "למחוק את \"{0}\"? הוא יוסר מהווידג'טים שלך וההגדרות שלו יתאפסו. אפשר להוסיף אותו שוב.",
         "ווידג'טים מוכנים",
-        "הווידג'טים של DeskPods. הם יורדים לבד אל האפליקציה, ואפשר להוסיף כל אחד לשולחן העבודה או למחוק אותו.",
-        "מוריד ווידג'טים…",
+        OwnerWidgets.AddNote,
         "ווידג'ט של DeskPods.",
         "חיפוש ווידג'טים…",
         "אין ווידג'טים להוספה.",
@@ -57,16 +56,15 @@ static class StoreLang
             "Excluir \"{0}\"? Ele será removido dos seus widgets e as configurações dele serão redefinidas. Você pode adicioná-lo de novo.",
             "要删除“{0}”吗？它会从你的小组件中移除，设置会恢复为默认。之后可以重新添加。" };
         if (!tr.ContainsKey("ווידג'טים מוכנים")) tr["ווידג'טים מוכנים"] = new[] { "Ready to add", "Готовы к добавлению", "جاهزة للإضافة", "Listos para agregar", "Prêts à ajouter", "Bereit zum Hinzufügen", "Prontos para adicionar", "可以添加" };
-        if (!tr.ContainsKey("הווידג'טים של DeskPods. הם יורדים לבד אל האפליקציה, ואפשר להוסיף כל אחד לשולחן העבודה או למחוק אותו.")) tr["הווידג'טים של DeskPods. הם יורדים לבד אל האפליקציה, ואפשר להוסיף כל אחד לשולחן העבודה או למחוק אותו."] = new[] {
-            "DeskPods widgets. They download into the app on their own, and you can add each one to the desktop or remove it.",
-            "Виджеты DeskPods. Они сами скачиваются в приложение, и каждый можно добавить на рабочий стол или удалить.",
-            "ودجات DeskPods. تنزل وحدها إلى التطبيق، ويمكنك إضافة كل واحدة إلى سطح المكتب أو حذفها.",
-            "Widgets de DeskPods. Se descargan solos en la aplicación, y puedes agregar cada uno al escritorio o eliminarlo.",
-            "Widgets DeskPods. Ils se téléchargent tout seuls dans l'application, et vous pouvez ajouter chacun au bureau ou le supprimer.",
-            "DeskPods-Widgets. Sie laden sich von selbst in die App herunter, und du kannst jedes auf den Desktop legen oder entfernen.",
-            "Widgets do DeskPods. Eles baixam sozinhos para o aplicativo, e você pode adicionar cada um à área de trabalho ou removê-lo.",
-            "DeskPods 的小组件。它们会自动下载到应用里，你可以把每一个加到桌面，也可以删除。" };
-        if (!tr.ContainsKey("מוריד ווידג'טים…")) tr["מוריד ווידג'טים…"] = new[] { "Downloading widgets…", "Скачивание виджетов…", "يجري تنزيل الودجات…", "Descargando widgets…", "Téléchargement des widgets…", "Widgets werden heruntergeladen…", "Baixando widgets…", "正在下载小组件…" };
+        if (!tr.ContainsKey(OwnerWidgets.AddNote)) tr[OwnerWidgets.AddNote] = new[] {
+            "DeskPods widgets. They are installed with the app, and you can add each one to the desktop or remove it.",
+            "Виджеты DeskPods. Они установлены вместе с приложением, и каждый можно добавить на рабочий стол или удалить.",
+            "ودجات DeskPods. إنها مثبّتة مع التطبيق، ويمكنك إضافة كل واحدة إلى سطح المكتب أو حذفها.",
+            "Widgets de DeskPods. Se instalan con la aplicación, y puedes agregar cada uno al escritorio o eliminarlo.",
+            "Widgets DeskPods. Ils sont installés avec l'application, et vous pouvez ajouter chacun au bureau ou le supprimer.",
+            "DeskPods-Widgets. Sie sind mit der App installiert, und du kannst jedes auf den Desktop legen oder entfernen.",
+            "Widgets do DeskPods. Eles vêm instalados com o aplicativo, e você pode adicionar cada um à área de trabalho ou removê-lo.",
+            "DeskPods 的小组件。它们随应用一起安装，你可以把每一个加到桌面，也可以删除。" };
         if (!tr.ContainsKey("ווידג'ט של DeskPods.")) tr["ווידג'ט של DeskPods."] = new[] { "A DeskPods widget.", "Виджет DeskPods.", "ودجة من DeskPods.", "Un widget de DeskPods.", "Un widget DeskPods.", "Ein DeskPods-Widget.", "Um widget do DeskPods.", "DeskPods 的小组件。" };
         if (!tr.ContainsKey("חיפוש ווידג'טים…")) tr["חיפוש ווידג'טים…"] = new[] { "Search widgets…", "Поиск виджетов…", "البحث في الودجات…", "Buscar widgets…", "Rechercher des widgets…", "Widgets suchen…", "Pesquisar widgets…", "搜索小组件…" };
         if (!tr.ContainsKey("אין ווידג'טים להוספה.")) tr["אין ווידג'טים להוספה."] = new[] { "There are no widgets to add.", "Нет виджетов для добавления.", "لا توجد ودجات للإضافة.", "No hay widgets para agregar.", "Il n'y a pas de widgets à ajouter.", "Es gibt keine Widgets zum Hinzufügen.", "Não há widgets para adicionar.", "没有可添加的小组件。" };

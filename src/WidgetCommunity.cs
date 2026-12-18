@@ -760,7 +760,7 @@ static class OfficialInfo
 
 
 // v0.13: running as the Microsoft Store (MSIX) package? The Store build has no widget store (no Community
-// column, no GitHub catalog page). Widgets Matan uploaded still download on their own; see OwnerWidgets.
+// column, no GitHub catalog page). Widgets Matan prepared are built into the exe; see OwnerWidgets.
 static class Pkg
 {
     [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]

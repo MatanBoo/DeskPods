@@ -2,28 +2,25 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using System.Web.Script.Serialization;
 
-// Microsoft Store (MSIX) only. The widget store is not shown there. Widgets Matan prepared and uploaded
-// to the official catalog (github.com/MatanBoo/DeskPods-Widgets) download on their own. The user adds
-// one to the desktop or removes it. A community submission stays out: a widget counts as his only when
-// the package names him (author or author_github "MatanBoo"). The "by_developer" curation flag is not
-// enough, because that flag can also be set on a widget someone else wrote. The GitHub build never
-// calls this: Pkg.IsPackaged is false there, and its store is unchanged.
+// Microsoft Store (MSIX) only. The widget store is not shown there, and nothing is downloaded.
+// The widgets Matan prepared (Crypto + trending, World clocks, GitHub repo stats) are built into
+// DeskPods.exe. Seeding copies those bytes onto this PC so the user can add one or remove it.
+// They are not placed on the desktop. A community submission stays out: only these packages, and
+// only when the file still matches the copy in the exe. The GitHub build never calls Seed.
 static class OwnerWidgets
 {
     public const string Author = "MatanBoo";
+    // the three packages published in the official catalog, embedded by build.ps1
+    public static readonly string[] Ids = { "matanboo.crypto-trending", "matanboo.github-repo", "matanboo.world-clocks" };
     public static bool Active { get { return Pkg.IsPackaged; } }
     public static event Action Changed;
     static readonly object gate = new object();
     static Dictionary<string, string> allow = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-    static bool loaded, busy;
-    public static bool Busy { get { lock (gate) return busy; } }
-
-    // the official catalog only. A Store install never reads the user-typed community address.
-    public static string UrlOverride;   // selftest: a local catalog file. Empty in the real app.
-    public static string CatalogUrl { get { return string.IsNullOrEmpty(UrlOverride) ? CwCatalog.DefaultUrl : UrlOverride; } }
+    static bool loaded;
 
     public static bool IsHis(CwEntry e)
     {
@@ -45,10 +42,10 @@ static class OwnerWidgets
         return key;
     }
 
+    public const string AddNote = "הווידג'טים של DeskPods. הם מותקנים עם האפליקציה, ואפשר להוסיף כל אחד לשולחן העבודה או למחוק אותו.";
     public static void ResetForTest()
     {
-        lock (gate) { allow = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); loaded = false; busy = false; }
-        UrlOverride = null;
+        lock (gate) { allow = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); loaded = false; }
     }
 
     static string AllowFile { get { return Path.Combine(CommunityStore.Dir, "owner-allow.json"); } }
@@ -80,59 +77,59 @@ static class OwnerWidgets
     }
     static void Raise() { var h = Changed; if (h != null) try { h(); } catch { } }
 
-    // background, Store build only. Failures stay quiet: the built-in widgets can still be added.
-    public static void StartAuto()
+    public static string ResourceName(string id) { return "bundled." + id + ".json"; }
+    // the package bytes built into this exe, or null. No network.
+    public static byte[] Package(string id)
     {
-        if (!Active) return;
-        lock (gate) { if (busy) return; busy = true; }
-        System.Threading.ThreadPool.QueueUserWorkItem(delegate
+        if (string.IsNullOrEmpty(id)) return null;
+        try
         {
-            try
+            var asm = Assembly.GetExecutingAssembly();
+            using (var src = asm.GetManifestResourceStream(ResourceName(id)))
             {
-                string err;
-                var list = CwCatalog.Load(CatalogUrl, out err);
-                if (err == "") Take(list);
+                if (src == null) return null;
+                var ms = new MemoryStream();
+                src.CopyTo(ms);
+                return ms.ToArray();
             }
-            catch (Exception ex) { Crash.Log("owner-widgets", ex); }
-            finally { lock (gate) busy = false; Raise(); }
-        });
+        }
+        catch { return null; }
     }
 
-    // verified catalog entries -> packages on disk. Does not put them on the desktop. Returns how many
-    // were kept, or -1 when this is not the Store build (the GitHub build must not download them here).
-    public static int Take(IEnumerable<CwEntry> catalog)
+    // Store build only. Copies the embedded packages next to the other widget files. Does not add them
+    // to the desktop and does not contact a catalog. Returns how many were installed, or -1 on the GitHub build.
+    public static int Seed()
     {
         if (!Active) return -1;
         var next = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         int n = 0;
-        if (catalog != null) foreach (var e in catalog)
+        foreach (var id in Ids)
         {
-            if (e == null || e.Bytes == null || e.Pkg == null) continue;
-            if (!string.IsNullOrEmpty(e.Sha) && !CwCatalog.Sha(e.Bytes).Equals(e.Sha, StringComparison.OrdinalIgnoreCase)) continue;
-            List<string> pe; var p = CwPackage.Parse(Encoding.UTF8.GetString(e.Bytes), out pe);
-            if (p == null || p.Id != e.Id) continue;
-            e.Pkg = p;
-            if (!IsHis(e)) continue;
-            if (!SavePackage(e)) continue;
-            next[e.Id] = CwCatalog.Sha(e.Bytes);
+            byte[] bytes = Package(id);
+            if (bytes == null || bytes.Length == 0) continue;
+            List<string> pe; var p = CwPackage.Parse(Encoding.UTF8.GetString(bytes), out pe);
+            if (p == null || !string.Equals(p.Id, id, StringComparison.Ordinal)) continue;
+            if (!IsHis(new CwEntry { Id = id, Author = p.Author, Pkg = p })) continue;
+            if (!InstallFile(id, bytes)) continue;
+            next[id] = CwCatalog.Sha(bytes);
             n++;
         }
         lock (gate) { allow = next; loaded = true; }
         SaveAllow();
+        Raise();
         return n;
     }
 
-    static bool SavePackage(CwEntry e)
+    static bool InstallFile(string id, byte[] bytes)
     {
         try
         {
             Directory.CreateDirectory(CommunityStore.Dir);
-            string f = Path.Combine(CommunityStore.Dir, e.Id + ".json");
-            string sha = CwCatalog.Sha(e.Bytes);
+            string f = Path.Combine(CommunityStore.Dir, id + ".json");
+            string sha = CwCatalog.Sha(bytes);
             bool same = false;
             try { if (File.Exists(f)) same = CwCatalog.Sha(File.ReadAllBytes(f)).Equals(sha, StringComparison.OrdinalIgnoreCase); } catch { same = false; }
-            if (!same) CommunityStore.WriteFile(f, e.Bytes);
-            try { File.WriteAllLines(Path.Combine(CommunityStore.Dir, e.Id + ".src"), new[] { e.Loc ?? "", string.IsNullOrEmpty(e.Catalog) ? CatalogUrl : e.Catalog }); } catch { }
+            if (!same) CommunityStore.WriteFile(f, bytes);
             return true;
         }
         catch { return false; }
@@ -153,7 +150,7 @@ static class OwnerWidgets
         catch { return false; }
     }
 
-    // downloaded, and not already in My widgets
+    // installed with the app, and not already in My widgets
     public static List<string> Ready(WidgetsCfg c)
     {
         EnsureLoaded();
@@ -179,7 +176,7 @@ static class OwnerWidgets
         return true;
     }
 
-    // leaves the downloaded package, so Add can put it back without another download
+    // leaves the installed package, so Add can put it back
     public static void Unadd(string id)
     {
         if (string.IsNullOrEmpty(id)) return;
