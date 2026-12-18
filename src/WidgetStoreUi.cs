@@ -163,8 +163,12 @@ partial class ManagerWindow
         }
         hs.Children.Add(by);
         bool chk = !d.Official && d.Entry != null && d.Entry.Verified && StoreQuery.Trusted(wcfg != null ? wcfg.storeUrl : "");   // v0.13.5 same rule as the verified badge icon
-        bool fresh = d.Official && WidgetStore.CreatorOnly.Contains(key);   // v0.14.0 not checked by Matan yet: "created by the developer", not "verified"
-        var badge = UI.Lbl(fresh ? CreatorLine() : TrustLine(d.Official, chk), 12, true, d.Official || chk ? 1 : 0.7); badge.Margin = new Thickness(0, 6, 0, 0); if (d.Official || chk) badge.Foreground = new SolidColorBrush(Accent); hs.Children.Add(badge);
+        bool plain = d.Official && WidgetStore.HidesDeveloperBadge(key);   // Discord: no "created by the developer" / recommended / official sticker
+        if (!plain)
+        {
+            bool fresh = d.Official && WidgetStore.CreatorOnly.Contains(key);   // v0.14.0 not checked by Matan yet: "created by the developer", not "verified"
+            var badge = UI.Lbl(fresh ? CreatorLine() : TrustLine(d.Official, chk), 12, true, d.Official || chk ? 1 : 0.7); badge.Margin = new Thickness(0, 6, 0, 0); badge.Tag = "store-trust-line"; if (d.Official || chk) badge.Foreground = new SolidColorBrush(Accent); hs.Children.Add(badge);
+        }
         Grid.SetColumn(hs, 1); hg.Children.Add(hs); root.Children.Add(hg);
         // add / remove
         var bt = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };

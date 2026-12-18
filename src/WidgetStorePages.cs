@@ -68,7 +68,7 @@ partial class ManagerWindow
     void FlagsOf(string key, out bool rec, out bool dev, out bool ver)
     {
         rec = dev = ver = false;
-        if (!key.StartsWith("cw:")) { bool fresh = WidgetStore.CreatorOnly.Contains(key); rec = WidgetStore.Recommended.Contains(key) && !fresh; dev = true; ver = !fresh; return; }   // v0.14.0 new widgets: only "created by the developer"
+        if (!key.StartsWith("cw:")) { WidgetStore.ListingBadges(key, out rec, out dev, out ver); return; }   // v0.14.0 new widgets: only "created by the developer"; Discord: none of these badges
         if (communityList == null || !StoreQuery.Trusted(wcfg != null ? wcfg.storeUrl : "")) return;
         var e = communityList.FirstOrDefault(x => "cw:" + x.Id == key); if (e == null) return;
         rec = e.Recommended; dev = e.ByDeveloper; ver = e.Verified;
