@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -59,6 +60,39 @@ static class SelfTest
         t.Start();
         System.Windows.Threading.Dispatcher.PushFrame(frame);
     }
+    // The local mutex must die with this method. If the JIT inlines it, the caller's frame can keep the
+    // object alive and the test would no longer show the bug (a collected mutex releases the OS name).
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static WeakReference OrphanHostMutex(string name)
+    {
+        bool created;
+        var m = new Mutex(true, name, out created);
+        return new WeakReference(m);
+    }
+    static void CollectAll()
+    {
+        // Wait on a side thread with a timeout. Waiting on this thread can deadlock if a finalizer
+        // needs the UI thread, and a stuck finalizer must not hang the whole self-test.
+        for (int i = 0; i < 3; i++)
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+            var done = new ManualResetEvent(false);
+            var waiter = new Thread(() => { try { GC.WaitForPendingFinalizers(); } finally { try { done.Set(); } catch { } } });
+            waiter.IsBackground = true; waiter.Start();
+            if (!done.WaitOne(3000)) break;
+        }
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+    }
+    // Acquire on a different thread: a second call on the owning thread would succeed (mutexes are recursive)
+    // and would not prove that another process is blocked.
+    static Mutex ClaimFromOtherThread(string name)
+    {
+        Mutex got = null; Exception error = null;
+        var th = new Thread(() => { try { got = HostGate.Acquire(name); } catch (Exception e) { error = e; } });
+        th.IsBackground = true; th.Start(); th.Join();
+        if (error != null) throw error;
+        return got;
+    }
     public static int Run(string[] a)
     {
         string outDir = a.Length > 1 ? a[1] : Store.Dir; Directory.CreateDirectory(outDir);
@@ -96,6 +130,94 @@ static class SelfTest
             if (cells.Count > 1) { occ0.Add(cells[0]); var pk = gg.Pick(cells[0], occ0); chk("grid pick avoids occupied cell (no nesting)", Math.Abs(pk.X - cells[0].Left) > 1 || Math.Abs(pk.Y - cells[0].Top) > 1); }
             string err = ShellOps.Recycle(f2); chk("delete to Recycle Bin (" + err + ")", err == null && !File.Exists(f2));
             var items = DeskItems.Enumerate(); chk("enumerate desktop items: " + items.Count, items.Count > 0);
+            try
+            {   // single-instance host: a test-scoped mutex name, so this never takes or blocks a real DeskPods --host
+                bool realBefore = false; try { realBefore = Store.HostRunning(); } catch { }
+                log.Add("INFO real host mutex (" + HostGate.MutexName + ") held: " + realBefore);
+                string sample = HostGate.TestName();
+                chk("selftest mutex name is not the real host, manager or guard mutex",
+                    sample != HostGate.MutexName && sample != HostGate.ManagerMutexName && sample != Take.GuardMutexName && sample.IndexOf("DeskPodsSelfTest_") > 0 && !HostGate.Exists(sample));
+                chk("this --selftest did not take the host or settings mutex", HostGate.Held == null && HostGate.ManagerHeld == null);
+                chk("--selftest is not blocked by the host mutex", !HostGate.TakesHostMutex(new[] { "--selftest" }) && !HostGate.TakesHostMutex(new[] { "--selftest", "out" }));
+                chk("--guard is not blocked by the host mutex", !HostGate.TakesHostMutex(new[] { "--guard", "16452" }) && Take.GuardMutexName != HostGate.MutexName);
+                chk("only --host is single-instanced (including --guarded and --just-updated)", HostGate.TakesHostMutex(new[] { "--host" }) && HostGate.TakesHostMutex(new[] { "--host", "--guarded" }) && HostGate.TakesHostMutex(new[] { "--host", "--just-updated" }));
+                chk("one-shot modes and a no-arg launch are not blocked by the host mutex", !HostGate.TakesHostMutex(null) && !HostGate.TakesHostMutex(new string[0]) && !HostGate.TakesHostMutex(new[] { "--locktest" }) && !HostGate.TakesHostMutex(new[] { "--uninstall" }) && !HostGate.TakesHostMutex(new[] { "--restore-desktop" }) && !HostGate.TakesHostMutex(new[] { "--exittest" }) && !HostGate.TakesHostMutex(new[] { "--folder", "x" }));
+                chk("a second interactive launch signals the running host (shortcut / --host / --just-updated)", HostGate.SecondLaunchSignals(new string[0]) && HostGate.SecondLaunchSignals(new[] { "--host" }) && HostGate.SecondLaunchSignals(new[] { "--host", "--just-updated" }));
+                chk("a guard restart does not raise the settings window", !HostGate.SecondLaunchSignals(new[] { "--host", "--guarded" }) && !HostGate.SecondLaunchSignals(new[] { "--guard", "1" }) && !HostGate.SecondLaunchSignals(new[] { "--selftest" }));
+                chk("per-user host mutex is Local\\DeskPodsHost", HostGate.MutexName == "Local\\DeskPodsHost" && HostGate.ManagerMutexName == "Local\\DeskPodsManager" && Take.GuardMutexName == "Local\\DeskPodsGuard");
+
+                string heldName = HostGate.TestName();
+                var owned = HostGate.Acquire(heldName);
+                var blocked = ClaimFromOtherThread(heldName);
+                chk("the first claim owns the mutex and a second caller does not", owned != null && blocked == null && HostGate.Exists(heldName));
+                HostGate.Root(owned); owned = null;
+                CollectAll();
+                var blockedAfterGc = ClaimFromOtherThread(heldName);
+                chk("a rooted host mutex is still held after a full GC", blockedAfterGc == null && HostGate.Exists(heldName) && HostGate.Held != null);
+                GC.KeepAlive(HostGate.Held);
+                HostGate.Release(HostGate.Held);
+                var restarted = ClaimFromOtherThread(heldName);
+                chk("after the host releases the mutex a new host can start", restarted != null && HostGate.Held == null);
+                if (restarted != null) { try { restarted.Dispose(); } catch { } }
+
+                string orphanName = HostGate.TestName();
+                var wr = OrphanHostMutex(orphanName);
+                chk("an unrooted mutex is visible before the GC runs", wr != null && wr.IsAlive && HostGate.Exists(orphanName));
+                Mutex revived = null;
+                for (int i = 0; i < 6 && revived == null; i++) { CollectAll(); revived = ClaimFromOtherThread(orphanName); }
+                for (int i = 0; i < 3 && wr.IsAlive; i++) CollectAll();
+                bool orphanFreed = revived != null;
+                if (revived != null) { try { revived.Dispose(); } catch { } }   // last handle: the name must disappear with it
+                chk("a mutex that nothing roots is released by the GC (this is how extra --host processes got in)", orphanFreed && !HostGate.Exists(orphanName));
+                chk("the unrooted mutex object itself was collected", !wr.IsAlive);
+
+                string raceName = HostGate.TestName();
+                int wins = 0; const int racers = 8;
+                var go = new ManualResetEvent(false); var release = new ManualResetEvent(false); var ready = new CountdownEvent(racers);
+                var threads = new Thread[racers];
+                for (int i = 0; i < racers; i++)
+                {
+                    threads[i] = new Thread(() =>
+                    {
+                        go.WaitOne();
+                        Mutex mine = null;
+                        try { mine = HostGate.Acquire(raceName); if (mine != null) Interlocked.Increment(ref wins); }
+                        finally { ready.Signal(); }
+                        release.WaitOne();
+                        if (mine != null) HostGate.Release(mine);
+                    });
+                    threads[i].IsBackground = true; threads[i].Start();
+                }
+                go.Set();
+                bool allReady = ready.Wait(10000);
+                int won = Interlocked.CompareExchange(ref wins, 0, 0);
+                release.Set();
+                for (int i = 0; i < racers; i++) threads[i].Join(5000);
+                chk("exactly one of several simultaneous claims becomes the host", allReady && won == 1 && !HostGate.Exists(raceName));
+
+                string abName = HostGate.TestName();
+                Mutex leaked = null;
+                var owner = new Thread(() => { leaked = HostGate.Acquire(abName); });
+                owner.IsBackground = true; owner.Start(); owner.Join();
+                Mutex took = null;
+                for (int i = 0; i < 20 && took == null; i++) { took = HostGate.Acquire(abName); if (took == null) Thread.Sleep(15); }
+                chk("a dead owner's abandoned mutex is taken over by the next host", leaked != null && took != null);
+                if (leaked != null) { try { leaked.Dispose(); } catch { } }
+                if (took != null) HostGate.Release(took);
+                chk("a taken-over mutex can be dropped so the name is free", !HostGate.Exists(abName));
+
+                bool realAfter = false; try { realAfter = Store.HostRunning(); } catch { }
+                chk("selftest never acquires or drops the real host mutex (safe while DeskPods is open)", realBefore == realAfter);
+
+                try
+                {
+                    var ni = new System.Windows.Forms.NotifyIcon();
+                    Ipc.DisposeNotifyIcon(ni); Ipc.DisposeNotifyIcon(ni); Ipc.DisposeNotifyIcon(null); Ipc.HideTray(); Ipc.HideTray();
+                    chk("clean exit disposes the tray icon without throwing (no ghost icon)", true);
+                }
+                catch (Exception ex) { chk("clean exit disposes the tray icon without throwing (no ghost icon)", false); log.Add("INFO tray " + ex.Message); }
+            }
+            catch (Exception ex) { log.Add("FAIL single-instance " + ex); }
             {   // ---- v0.9.2-beta: version metadata, marker migration (.deskpods.json + legacy .matanfolder.json), data-folder fallback
                 var fvi = System.Diagnostics.FileVersionInfo.GetVersionInfo(Store.Exe);
                 var asm = System.Reflection.Assembly.GetExecutingAssembly();
