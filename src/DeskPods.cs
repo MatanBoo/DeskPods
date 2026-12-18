@@ -3175,7 +3175,9 @@ partial class ManagerWindow : Window
         Action onGm = () => { try { Dispatcher.BeginInvoke(new Action(RefreshStarPrompt)); } catch { } };
         Action<Settings> onUse = OnStarUsage;
         StarPrompt.GameModeChanged += onGm; StarPrompt.UsageSaved += onUse;
-        Closed += (s, e) => { L.Changed -= onLang; StarPrompt.GameModeChanged -= onGm; StarPrompt.UsageSaved -= onUse; };
+        Action onOwner = null;
+        if (Pkg.IsPackaged) { onOwner = () => { try { Dispatcher.BeginInvoke(new Action(RefreshOwnerWidgets)); } catch { } }; OwnerWidgets.Changed += onOwner; }
+        Closed += (s, e) => { L.Changed -= onLang; StarPrompt.GameModeChanged -= onGm; StarPrompt.UsageSaved -= onUse; if (onOwner != null) OwnerWidgets.Changed -= onOwner; };
     }
     // ---- v0.9.5: in-app "update succeeded" banner (replaces the floating corner popup)
     readonly Border updateBannerHost = new Border { Visibility = Visibility.Collapsed };

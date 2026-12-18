@@ -1025,9 +1025,186 @@ static class WidgetSelfTest
                 bool a1 = RecycleBin.AddToFolder(bf, false), a2 = RecycleBin.AddToFolder(bf, false); int nl = Directory.GetFiles(bd, "*.lnk").Count(RecycleBin.IsShortcut);
                 chk("recycle bin: dropping it on a folder makes one real shortcut there (never twice)", a1 && a2 && nl == 1);
             }
+            OwnerPackTests(chk, tmp);
         }
         catch (Exception ex) { chk("widgets: unexpected error " + ex, false); }
         finally { WidgetStore.PathOverride = old; }
+    }
+    // Microsoft Store build: no widget store, Matan's uploaded widgets download on their own, add and delete stay.
+    // The GitHub build (ForceForTest left null) still has the store. Everything here is local: no catalog request leaves the machine.
+    static void OwnerPackTests(Action<string, bool> chk, string tmp)
+    {
+        string oldPo = WidgetStore.PathOverride, oldDir = CommunityStore.DirOverride, langWas = L.Setting;
+        bool? oldForce = Pkg.ForceForTest;
+        ManagerWindow mw = null, plain = null;
+        string dir = Path.Combine(tmp, "owner-widgets");
+        try
+        {
+            int miss = 0;
+            foreach (var ks in StoreLang.PackKeysForTest) foreach (var cs in L.Codes)
+            {
+                string vs = L.In(cs, ks);
+                if (string.IsNullOrEmpty(vs) || (cs != "he" && vs == ks)) miss++;
+                if (ks.Contains("{0}") && (vs == null || !vs.Contains("{0}"))) miss++;
+            }
+            chk("store build: the add / remove texts exist in all 9 languages, and none of them is the widget-store wording", miss == 0 && StoreLang.KeysForTest.Length == 4 && L.In("en", "הוסף ווידג'ט") == "Add a widget" && L.In("zh", OwnerWidgets.SearchNote).IndexOf("商店") < 0);
+
+            List<string> pe;
+            var plainPkg = CwPackage.Parse("{\"format\":1,\"type\":\"declarative\",\"id\":\"matanboo.plain\",\"name\":\"Plain\",\"description\":\"d\",\"author\":\"MatanBoo\",\"version\":\"1.0.0\",\"layout\":[{\"type\":\"title\",\"text\":\"Hi\"}]}", out pe);
+            var adaPkg = CwPackage.Parse("{\"format\":1,\"type\":\"declarative\",\"id\":\"ada.hello\",\"name\":\"Hello\",\"description\":\"d\",\"author\":\"Ada\",\"author_github\":\"Ada\",\"version\":\"1.0.0\",\"layout\":[{\"type\":\"title\",\"text\":\"Hi\"}]}", out pe);
+            var spoofPkg = CwPackage.Parse("{\"format\":1,\"type\":\"declarative\",\"id\":\"matanboo.spoof\",\"name\":\"Spoof\",\"description\":\"d\",\"author\":\"MatanBoo\",\"author_github\":\"Ada\",\"version\":\"1.0.0\",\"layout\":[{\"type\":\"title\",\"text\":\"No\"}]}", out pe);
+            chk("store build: a widget is his when he authored it, and a community submission stays out even if it is marked by the developer",
+                plainPkg != null && OwnerWidgets.IsHis(new CwEntry { Id = "matanboo.plain", Author = "MatanBoo", ByDeveloper = false, Pkg = plainPkg })
+                && adaPkg != null && !OwnerWidgets.IsHis(new CwEntry { Id = "ada.hello", Author = "Ada", ByDeveloper = true, Verified = true, Pkg = adaPkg })
+                && spoofPkg != null && !OwnerWidgets.IsHis(new CwEntry { Id = "matanboo.spoof", Author = "MatanBoo", Pkg = spoofPkg })
+                && CwCatalog.DefaultUrl == "https://raw.githubusercontent.com/MatanBoo/DeskPods-Widgets/main/index.json");
+
+            Directory.CreateDirectory(Path.Combine(dir, "widgets"));
+            var enc = new UTF8Encoding(false);
+            string his = "{\"format\":1,\"type\":\"declarative\",\"id\":\"matanboo.clocks\",\"name\":{\"en\":\"Desk clocks\",\"he\":\"שעונים\"},\"description\":\"Cities and the time.\",\"author\":\"MatanBoo\",\"author_github\":\"MatanBoo\",\"version\":\"1.0.0\",\"layout\":[{\"type\":\"title\",\"text\":\"Now\"}]}";
+            string ada = "{\"format\":1,\"type\":\"declarative\",\"id\":\"ada.hello\",\"name\":\"Hello\",\"description\":\"Hi\",\"author\":\"Ada\",\"author_github\":\"Ada\",\"version\":\"1.0.0\",\"layout\":[{\"type\":\"title\",\"text\":\"Hi\"}]}";
+            string spoof = "{\"format\":1,\"type\":\"declarative\",\"id\":\"matanboo.spoof\",\"name\":\"Spoof\",\"description\":\"No\",\"author\":\"MatanBoo\",\"author_github\":\"Ada\",\"version\":\"1.0.0\",\"layout\":[{\"type\":\"title\",\"text\":\"No\"}]}";
+            File.WriteAllBytes(Path.Combine(dir, "widgets", "matanboo.clocks.json"), enc.GetBytes(his));
+            File.WriteAllBytes(Path.Combine(dir, "widgets", "ada.hello.json"), enc.GetBytes(ada));
+            File.WriteAllBytes(Path.Combine(dir, "widgets", "matanboo.spoof.json"), enc.GetBytes(spoof));
+            Func<string, string> shaOf = rel => CwCatalog.Sha(File.ReadAllBytes(Path.Combine(dir, rel.Replace('/', Path.DirectorySeparatorChar))));
+            string index = Path.Combine(dir, "index.json");
+            File.WriteAllText(index, "{\"format\":1,\"widgets\":["
+                + "{\"id\":\"matanboo.clocks\",\"name\":\"Desk clocks\",\"description\":\"Cities and the time.\",\"author\":\"MatanBoo\",\"version\":\"1.0.0\",\"package\":\"widgets/matanboo.clocks.json\",\"sha256\":\"" + shaOf("widgets/matanboo.clocks.json") + "\",\"by_developer\":true},"
+                + "{\"id\":\"ada.hello\",\"name\":\"Hello\",\"description\":\"Hi\",\"author\":\"Ada\",\"version\":\"1.0.0\",\"package\":\"widgets/ada.hello.json\",\"sha256\":\"" + shaOf("widgets/ada.hello.json") + "\",\"by_developer\":true,\"verified\":true},"
+                + "{\"id\":\"matanboo.spoof\",\"name\":\"Spoof\",\"description\":\"No\",\"author\":\"MatanBoo\",\"version\":\"1.0.0\",\"package\":\"widgets/matanboo.spoof.json\",\"sha256\":\"" + shaOf("widgets/matanboo.spoof.json") + "\",\"by_developer\":true}"
+                + "]}", enc);
+
+            CommunityStore.DirOverride = Path.Combine(tmp, "owner-installed");
+            WidgetStore.PathOverride = Path.Combine(tmp, "owner-widgets.json");
+            OwnerWidgets.ResetForTest();
+            string cerr; var loaded = CwCatalog.Load(index, out cerr);
+            int skipped = OwnerWidgets.Take(loaded);
+            chk("store build: the GitHub build does not download his widgets through this path", !Pkg.IsPackaged && skipped == -1 && cerr == "" && loaded.Count == 3 && !File.Exists(Path.Combine(CommunityStore.DirOverride, "matanboo.clocks.json")));
+            OwnerWidgets.UrlOverride = index;
+            OwnerWidgets.StartAuto();
+            PumpW(40);
+            chk("store build: automatic download does not run in the GitHub build", !OwnerWidgets.Busy && !File.Exists(Path.Combine(CommunityStore.DirOverride, "matanboo.clocks.json")));
+
+            Pkg.ForceForTest = true;
+            OwnerWidgets.ResetForTest();
+            OwnerWidgets.UrlOverride = index;
+            OwnerWidgets.StartAuto();
+            int spins = 0; while (OwnerWidgets.Busy && spins < 50) { PumpW(40); spins++; }
+            var mine0 = StoreQuery.Mine(WidgetStore.Load());
+            chk("store build: his uploaded widgets download on their own and are not turned on until the user adds them",
+                !OwnerWidgets.Busy && CommunityStore.Installed("matanboo.clocks") && !CommunityStore.Installed("ada.hello") && !CommunityStore.Installed("matanboo.spoof")
+                && OwnerWidgets.IsAllowed("matanboo.clocks") && !OwnerWidgets.IsAllowed("ada.hello") && !OwnerWidgets.IsAllowed("matanboo.spoof") && !OwnerWidgets.IsAllowed("test.hello")
+                && OwnerWidgets.Ready(WidgetStore.Load()).Contains("matanboo.clocks") && !mine0.Contains("cw:matanboo.clocks"));
+            WidgetStore.Update(c => c.community.Add(new WCfg { id = "ada.hello", on = true, added = true }));
+            bool np = DeskCard.NoPlace; DeskCard.NoPlace = true; DeskCard made = null;
+            try { made = WidgetHost.MakeForTest("cw:ada.hello", new WCfg { id = "ada.hello", on = true }); }
+            finally { DeskCard.NoPlace = np; try { if (made != null) made.Close(); } catch { } }
+            chk("store build: a community widget is not listed and cannot run, even if it was written into the config",
+                made == null && !StoreQuery.Mine(WidgetStore.Load()).Contains("cw:ada.hello") && WidgetHost.MakeForTest("cw:test.hello", new WCfg { id = "test.hello" }) == null);
+            chk("store build: adding his widget puts it in My widgets and it can run", OwnerWidgets.Add("matanboo.clocks") && StoreQuery.Mine(WidgetStore.Load()).Contains("cw:matanboo.clocks"));
+            DeskCard ran = null; np = DeskCard.NoPlace; DeskCard.NoPlace = true;
+            try { ran = WidgetHost.MakeForTest("cw:matanboo.clocks", WidgetStore.Load().Get("cw:matanboo.clocks")); chk("store build: his downloaded widget opens", ran is CommunityWidget); }
+            finally { DeskCard.NoPlace = np; try { var cwr = ran as CommunityWidget; if (cwr != null) cwr.Stop(); } catch { } try { if (ran != null) ran.Close(); } catch { } }
+            OwnerWidgets.Unadd("matanboo.clocks");
+            chk("store build: remove takes his widget out of My widgets and keeps the downloaded file so it can be added again",
+                !StoreQuery.Mine(WidgetStore.Load()).Contains("cw:matanboo.clocks") && CommunityStore.Installed("matanboo.clocks") && OwnerWidgets.IsAllowed("matanboo.clocks") && OwnerWidgets.Add("matanboo.clocks"));
+
+            mw = new ManagerWindow(true); mw.ShowActivated = false; mw.WindowStartupLocation = WindowStartupLocation.Manual; mw.Left = -20000; mw.Top = 0; mw.Show(); mw.UpdateLayout(); PumpW(40);
+            WidgetStore.Update(delegate(WidgetsCfg c) { foreach (var k in WidgetStore.Kinds) { var w = c.Get(k); if (w != null) { w.added = false; w.on = false; } } c.community.Clear(); });
+            mw.OpenWidget("mine"); mw.UpdateLayout();
+            bool emptyOk = HasText(mw, L.T("עוד לא הוספת ווידג'טים.")) && !HasText(mw, L.T("עוד לא הוספת ווידג'טים. אפשר להוסיף אותם מהחנות."))
+                && Tagged(mw, t => t == "mine-open-add").Count == 1 && Tagged(mw, t => t == "mine-open-store").Count == 0
+                && Tagged(mw, t => t == "widget-nav:add").Count == 1 && Tagged(mw, t => t == "widget-nav:store").Count == 0;
+            mw.OpenWidget("add"); mw.UpdateLayout();
+            bool addOk = Tagged(mw, t => t == "widget-page:add").Count == 1 && Tagged(mw, t => t == "add-do:note").Count == 1 && Tagged(mw, t => t == "add-do:cw:matanboo.clocks").Count == 1
+                && Tagged(mw, t => t == "search-bar:add").Count == 1 && Tagged(mw, t => t == "search-bar:store").Count == 0;
+            Action<string> press = delegate(string tag)
+            {
+                var hits = Tagged(mw, t => t == tag); var b = hits.Count == 0 ? null : hits[0] as Button;
+                if (b != null) b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                mw.UpdateLayout();
+            };
+            press("add-do:note"); press("add-do:cw:matanboo.clocks");
+            var mine1 = StoreQuery.Mine(WidgetStore.Load());
+            mw.OpenWidget("store"); bool reAdd = mw.WidgetPageForTest == "add";
+            mw.OpenWidget("store:clock"); bool reDet = mw.WidgetPageForTest == "add" && Tagged(mw, t => t == "widget-page:store" || t == "store-details:clock" || (t != null && (t.StartsWith("store-") || t == "widget-nav:store" || t == "search:store" || t == "mine-open-store"))).Count == 0;
+            chk("store build: the window has Add a widget, not the widget store, and Add puts a built-in and his widget into My widgets",
+                emptyOk && addOk && mine1.Contains("note") && mine1.Contains("cw:matanboo.clocks") && reAdd && reDet);
+
+            string[] banned = {
+                "חנות ווידג'טים", "רשמיים וקהילה", "רשמי ומאומת", "כוכבים ב-GitHub", "חזרה לחנות", "פתח את החנות", "חיפוש בחנות הווידג'טים…",
+                "עוד לא הוספת ווידג'טים. אפשר להוסיף אותם מהחנות.",
+                "הוסף ווידג'טים לשולחן העבודה. הרשמיים נבנו ונבדקו על ידי DeskPods; ווידג'טים מהקהילה נוצרו על ידי משתמשים.",
+                "הוסף ווידג'טים לשולחן העבודה. כל הווידג'טים כאן רשמיים, נבנו ונבדקו על ידי DeskPods.",
+                "ווידג'טים מהקהילה", "הצג ווידג'טים מהקהילה", "כתובת הקטלוג",
+                "קהילה · נבדק ואומת על ידי המפתח", "קהילה · לא נבדק על ידי המפתח",
+                "ווידג'ט מהקהילה: לא רשמי ולא נבדק על ידי המפתח.", "ווידג'ט מהקהילה",
+                "למחוק את \"{0}\"? הוא יוסר מהווידג'טים שלך וההגדרות שלו יתאפסו. אפשר להוסיף אותו שוב מהחנות.",
+                "למחוק את \"{0}\"? הוא יימחק מהמחשב, כולל הקבצים שהורדו וההגדרות שלו. אפשר להוריד אותו שוב מהחנות.",
+                Release0143.LangKeys[0]
+            };
+            string dirty = "";
+            foreach (var code in L.Codes)
+            {
+                L.Apply(code); PumpW(30);
+                var blobs = new List<string>();
+                foreach (var page in new[] { "add", "mine", "clock", "cw:matanboo.clocks" }) { mw.OpenWidget(page); mw.UpdateLayout(); blobs.Add(string.Join("\n", Texts9(mw))); }
+                PumpW(30);
+                blobs.Add(string.Join("\n", Texts9(mw)));
+                string blob = string.Join("\n", blobs);
+                foreach (var key in banned) { string phrase = L.In(code, key); if (!string.IsNullOrEmpty(phrase) && blob.IndexOf(phrase, StringComparison.Ordinal) >= 0) dirty += " " + code + ":" + phrase; }
+                if (blob.IndexOf("GitHub: ", StringComparison.Ordinal) >= 0 || blob.IndexOf("github.com", StringComparison.OrdinalIgnoreCase) >= 0) dirty += " " + code + ":GitHub";
+                if (blob.IndexOf("widget store", StringComparison.OrdinalIgnoreCase) >= 0 || blob.IndexOf("Widget-Store", StringComparison.Ordinal) >= 0) dirty += " " + code + ":widget store";
+                var notes = UpdateNotice.Notes(Updater.Current);
+                string oldNote = L.In(code, Release0143.LangKeys[0]), newNote = L.In(code, OwnerWidgets.SearchNote);
+                if (notes.Count == 0 || notes[0] != newNote) dirty += " " + code + ":notes";
+                foreach (var line in notes) if (line != null && (line.IndexOf("GitHub", StringComparison.Ordinal) >= 0 || (oldNote != newNote && line.IndexOf(oldNote, StringComparison.Ordinal) >= 0))) dirty += " " + code + ":old-note";
+            }
+            chk("store build: My widgets, Add a widget, a widget's page and What's new have no widget-store or GitHub-store wording in any language" + dirty, dirty == "");
+
+            try { L.Apply(langWas); } catch { }
+            PumpW(40);
+            string delKey = "למחוק את \"{0}\"? הוא יוסר מהווידג'טים שלך וההגדרות שלו יתאפסו. אפשר להוסיף אותו שוב.";
+            string seen = "";
+            ManagerWindow.TestConfirmDelete = delegate(string ti, string m) { seen = m; return false; };
+            mw.DeleteWidget("note");
+            bool kept = seen == string.Format(L.T(delKey), WidgetStore.NameOf("note")) && StoreQuery.Mine(WidgetStore.Load()).Contains("note") && seen.IndexOf(L.T("מהחנות"), StringComparison.Ordinal) < 0;
+            ManagerWindow.TestConfirmDelete = delegate(string ti, string m) { seen = m; return true; };
+            mw.DeleteWidget("note");
+            bool goneNote = !StoreQuery.Mine(WidgetStore.Load()).Contains("note");
+            mw.DeleteWidget("cw:matanboo.clocks");
+            bool goneCw = seen == string.Format(L.T(delKey), WidgetStore.NameOf("cw:matanboo.clocks")) && !StoreQuery.Mine(WidgetStore.Load()).Contains("cw:matanboo.clocks") && CommunityStore.Installed("matanboo.clocks");
+            mw.OpenWidget("add"); mw.UpdateLayout(); press("add-do:cw:matanboo.clocks"); press("add-do:note");
+            var mine2 = StoreQuery.Mine(WidgetStore.Load());
+            chk("store build: delete asks without mentioning the store, remove works, and both widgets can be added again", kept && goneNote && goneCw && mine2.Contains("note") && mine2.Contains("cw:matanboo.clocks"));
+            try { if (mw != null) mw.Close(); } catch { } mw = null;
+
+            Pkg.ForceForTest = null;
+            chk("GitHub build: What's new keeps the original line", OwnerWidgets.Highlight(Release0143.LangKeys[0]) == Release0143.LangKeys[0] && !Pkg.IsPackaged && Pkg.CommunityAllowed);
+            WidgetStore.Update(delegate(WidgetsCfg c) { var w = c.Get("clock"); if (w != null) { w.added = true; w.on = true; } });
+            plain = new ManagerWindow(true); plain.ShowActivated = false; plain.WindowStartupLocation = WindowStartupLocation.Manual; plain.Left = -20000; plain.Top = 0; plain.Show(); plain.UpdateLayout(); PumpW(40);
+            plain.OpenWidget("store"); plain.UpdateLayout(); PumpW(40);
+            bool storeBack = Tagged(plain, t => t == "widget-nav:store").Count == 1 && Tagged(plain, t => t == "widget-page:store").Count == 1 && Tagged(plain, t => t == "widget-nav:add").Count == 0 && plain.WidgetPageForTest == "store";
+            string asked = "";
+            ManagerWindow.TestConfirmDelete = delegate(string ti, string m) { asked = m; return false; };
+            plain.OpenWidget("mine"); plain.DeleteWidget("clock");
+            string oldDel = string.Format(L.T("למחוק את \"{0}\"? הוא יוסר מהווידג'טים שלך וההגדרות שלו יתאפסו. אפשר להוסיף אותו שוב מהחנות."), WidgetStore.NameOf("clock"));
+            chk("GitHub build: the widget store and its delete wording are unchanged", storeBack && asked == oldDel && StoreQuery.Mine(WidgetStore.Load()).Contains("clock"));
+        }
+        catch (Exception ex) { chk("store build: unexpected error " + ex.GetType().Name + ": " + ex.Message, false); }
+        finally
+        {
+            int guard = 0; while (OwnerWidgets.Busy && guard < 50) { PumpW(40); guard++; }
+            try { if (mw != null) mw.Close(); } catch { }
+            try { if (plain != null) plain.Close(); } catch { }
+            ManagerWindow.TestConfirmDelete = null;
+            Pkg.ForceForTest = oldForce;
+            OwnerWidgets.ResetForTest();
+            WidgetStore.PathOverride = oldPo;
+            CommunityStore.DirOverride = oldDir;
+            try { L.Apply(langWas); } catch { }
+        }
     }
     // Playback engine, playlist resolution and the loopback relay. Offline: no socket leaves the machine.
     static void RadioEngineTests(Action<string, bool> chk)

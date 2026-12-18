@@ -696,6 +696,7 @@ static class WidgetHost
         upd.Tick += (s, e) => { upd.Interval = TimeSpan.FromHours(6); CheckCommunityUpdates(); };
         upd.Start();
         Reload(true);
+        if (Pkg.IsPackaged) { try { OwnerWidgets.StartAuto(); } catch (Exception ex) { Crash.Log("owner-widgets", ex); } }   // Store build: his uploaded widgets, not the widget store
     }
     // looks for newer versions of the installed community widgets in the store catalog (only when some are installed; background thread)
     static bool checking;
@@ -735,6 +736,7 @@ static class WidgetHost
         foreach (var p in c.pins) want["pin:" + p.id] = p;
         if (c.note.added) foreach (var n in c.notes) if (n.on) want["note:" + n.id] = n;   // v0.13.1 more notes
         if (Pkg.CommunityAllowed) foreach (var p in c.community) if (p.on && CommunityStore.Installed(p.id)) want["cw:" + p.id] = p;
+        else if (Pkg.IsPackaged) foreach (var p in c.community) if (p.on && OwnerWidgets.IsAllowed(p.id)) want["cw:" + p.id] = p;
         foreach (var k in live.Keys.ToList()) if (!want.ContainsKey(k) || (k.StartsWith("cw:") && cwStamp.ContainsKey(k) && cwStamp[k] != CommunityStore.Stamp(k.Substring(3)))) { var w = live[k]; live.Remove(k); try { w.Stop(); w.Close(); } catch { } }
         bool added = false;
         foreach (var kv in want)
@@ -781,7 +783,7 @@ static class WidgetHost
         }
         if (kind.StartsWith("pin:")) return new PinWidget(kind, c);
         if (kind.StartsWith("note:")) return new NoteWidget(kind, c);
-        if (kind.StartsWith("cw:") && Pkg.CommunityAllowed) { var p = CommunityStore.Load(kind.Substring(3)); return p == null ? null : new CommunityWidget(kind.Substring(3), p, c); }
+        if (kind.StartsWith("cw:") && (Pkg.CommunityAllowed || (Pkg.IsPackaged && OwnerWidgets.IsAllowed(kind.Substring(3))))) { var p = CommunityStore.Load(kind.Substring(3)); return p == null ? null : new CommunityWidget(kind.Substring(3), p, c); }
         return null;
     }
     public static void PlaceZ()

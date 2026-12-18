@@ -18,7 +18,8 @@ partial class ManagerWindow
     public void OpenWidget(string kind)
     {
         if (!ConfirmLeave()) return;
-        if (kind == "store" && !(OnWidgetPage && (widgetPage ?? "").StartsWith("store"))) { try { wcfg = WidgetStore.Update(c => { c.storeFilter = "official"; c.storeSort = "stars"; }); } catch { } }   // entering the store: official only, by GitHub stars
+        if (Pkg.IsPackaged && (kind == "store" || (kind != null && kind.StartsWith("store:")))) kind = "add";   // Store build: there is no widget store
+        else if (kind == "store" && !(OnWidgetPage && (widgetPage ?? "").StartsWith("store"))) { try { wcfg = WidgetStore.Update(c => { c.storeFilter = "official"; c.storeSort = "stars"; }); } catch { } }   // entering the store: official only, by GitHub stars
         widgetPage = kind; showSettings = false; showAll = false; cur = null; BuildSide(); BuildMain();
     }
     bool OnWidgetPage { get { return widgetPage != null && cur == null && !showAll && !showSettings; } }
@@ -62,6 +63,8 @@ partial class ManagerWindow
 
     void BuildWidgetPage()
     {
+        if (Pkg.IsPackaged && widgetPage != null && (widgetPage == "store" || widgetPage.StartsWith("store:"))) widgetPage = "add";
+        if (widgetPage == "add") { if (Pkg.IsPackaged) { BuildAddWidgets(); return; } widgetPage = "store"; }
         if (widgetPage == "store") { BuildStoreApp(); return; }
         if (widgetPage == "mine") { BuildMyWidgets(); return; }
         if (widgetPage != null && widgetPage.StartsWith("store:")) { BuildStoreDetails(widgetPage.Substring(6)); return; }
@@ -69,7 +72,7 @@ partial class ManagerWindow
         string k = widgetPage; var w = wcfg.Get(k); if (w == null) { widgetPage = null; BuildMain(); return; }
         var root = new StackPanel { Margin = new Thickness(36, 30, 36, 30), Tag = "widget-page:" + k };
         root.Children.Add(UI.Lbl(WidgetStore.NameOf(k), 24, true, 1));
-        string desc = DescOf(k) + (k.StartsWith("cw:") ? "\n" + L.T("ווידג'ט מהקהילה: לא רשמי ולא נבדק על ידי המפתח.") : "");
+        string desc = DescOf(k) + (k.StartsWith("cw:") ? "\n" + (Pkg.IsPackaged ? L.T("ווידג'ט של DeskPods.") : L.T("ווידג'ט מהקהילה: לא רשמי ולא נבדק על ידי המפתח.")) : "");
         var sub = UI.Lbl(desc, 13, false, 0.6); sub.TextWrapping = TextWrapping.Wrap; sub.Margin = new Thickness(0, 4, 0, 16); root.Children.Add(sub);
 
         var onT = Toggle(w.on, v => Wupd(k, x => { x.on = v; if (v) x.added = true; }, false)); onT.Tag = "toggle";

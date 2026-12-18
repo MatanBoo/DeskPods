@@ -759,8 +759,8 @@ static class OfficialInfo
 }
 
 
-// v0.13: running as the Microsoft Store (MSIX) package? The Store build shows only the official widgets (no Community column,
-// no community widgets), so everything in it is ours and checked.
+// v0.13: running as the Microsoft Store (MSIX) package? The Store build has no widget store (no Community
+// column, no GitHub catalog page). Widgets Matan uploaded still download on their own; see OwnerWidgets.
 static class Pkg
 {
     [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]

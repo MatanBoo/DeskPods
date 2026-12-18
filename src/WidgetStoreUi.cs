@@ -89,7 +89,9 @@ partial class ManagerWindow
     {
         var p = CommunityStore.Load(id);
         string net = p == null ? "" : p.Network.Count == 0 ? L.T("לא מתחבר לאינטרנט") : L.T("מתחבר אל: ") + string.Join(", ", p.Network);
-        var rm = new WrapPanel(); rm.Children.Add(SmallBtn(L.T("הסר מהמחשב"), false, () => DeleteWidget("cw:" + id)));
+        var rm = new WrapPanel(); rm.Children.Add(SmallBtn(Pkg.IsPackaged ? L.T("הסר") : L.T("הסר מהמחשב"), false, () => DeleteWidget("cw:" + id)));
+        if (Pkg.IsPackaged) return Card(SRow(L.T("ווידג'ט של DeskPods."), (p == null ? L.T("ווידג'ט של DeskPods.") : string.Format(L.T("מאת {0} · גרסה {1}"), p.Author, p.Version) + "\n" + net), new Border(), false),
+            SRow(L.T("הסר"), L.T("מסיר את הווידג'ט מהווידג'טים שלך. אפשר להוסיף אותו שוב."), rm, true));
         return Card(SRow(L.T("ווידג'ט מהקהילה"), L.T("לא רשמי ולא נבדק על ידי המפתח. לא מריץ קוד ולא ניגש לקבצים או למחשב.") + (p == null ? "" : "\n" + string.Format(L.T("מאת {0} · גרסה {1}"), p.Author, p.Version) + "\n" + net), new Border(), false),
             SRow(L.T("הסר"), L.T("מוחק את הווידג'ט מהמחשב."), rm, true));
     }
@@ -139,6 +141,7 @@ partial class ManagerWindow
     }
     void BuildStoreDetails(string key)
     {
+        if (Pkg.IsPackaged) { widgetPage = "add"; BuildAddWidgets(); return; }
         wcfg = WidgetStore.Load();
         var d = (key.StartsWith("cw:") && !Pkg.CommunityAllowed) ? null : DetailOf(key); if (d == null) { widgetPage = "store"; BuildStoreApp(); return; }
         var root = new StackPanel { Margin = new Thickness(36, 24, 36, 30), Tag = "store-details:" + key };
