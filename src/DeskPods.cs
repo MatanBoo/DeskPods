@@ -4764,11 +4764,8 @@ partial class ManagerWindow : Window
         if (id == "about.main") sp.Children.Add(AboutFoot());
     }
 
-    void BuildSettings() { BuildSettings(false); }
-    void BuildSettings(bool animate)
-    {
-        RenderSettings(animate);
-    }
+    void BuildSettings() { RenderSettings(); }
+    void BuildSettings(bool animate) { RenderSettings(); } // the content pane itself does not fade or slide
 
 }
 

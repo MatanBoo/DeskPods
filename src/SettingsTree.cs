@@ -127,12 +127,15 @@ partial class ManagerWindow
     bool openCatsReady;
     ScrollViewer settingsNavScroll;
     int builtSettingsPage = -1;
-    string animCat;
-    bool animCatOpen;
+    readonly HashSet<string> animOpen = new HashSet<string>();
+    readonly HashSet<string> animClose = new HashSet<string>();
+    string animPrimary;
     string lastCatAnim = "";
     int lastCatAnimMs, lastCatAnimRate;
     double lastCatFrom, lastCatTo;
     readonly List<double> lastCatHeights = new List<double>();
+    int clientAreaOverride = -1;
+    bool lastWinAnim = true;
     string backFolderId;
     bool backShowAll;
     string backWidget;
@@ -226,26 +229,37 @@ partial class ManagerWindow
     void ToggleCategory(string id)
     {
         bool opening = !openCats.Contains(id);
-        if (opening) openCats.Add(id);
-        else openCats.Remove(id);
-        animCat = id;
-        animCatOpen = opening;
-        bool slide = false;
-        if (opening && SettingsCatalog.CatOf(settingsPage) != id)
+        animPrimary = id;
+        animOpen.Clear();
+        animClose.Clear();
+        if (opening)
         {
-            int first = SettingsCatalog.FirstOf(id);
-            if (first >= 0 && first != settingsPage)
+            var was = new List<string>();
+            foreach (var c in openCats) was.Add(c);
+            openCats.Clear();
+            openCats.Add(id);
+            animOpen.Add(id);
+            for (int i = 0; i < was.Count; i++) if (was[i] != id) animClose.Add(was[i]);
+            if (SettingsCatalog.CatOf(settingsPage) != id)
             {
-                if (paneScroll != null) SettingsScrollSet(settingsPage, paneScroll.VerticalOffset);
-                settingsPage = first;
-                SettingsScrollSet(first, 0);
-                slide = true;
+                int first = SettingsCatalog.FirstOf(id);
+                if (first >= 0 && first != settingsPage)
+                {
+                    if (paneScroll != null) SettingsScrollSet(settingsPage, paneScroll.VerticalOffset);
+                    settingsPage = first;
+                    SettingsScrollSet(first, 0);
+                }
             }
         }
-        BuildSettings(slide);
+        else
+        {
+            openCats.Remove(id);
+            animClose.Add(id);
+        }
+        BuildSettings(false);
     }
 
-    void RenderSettings(bool animate)
+    void RenderSettings()
     {
         InvalidateSettingsIndex();
         EnsureOpenCats();
@@ -268,7 +282,8 @@ partial class ManagerWindow
         var ns = UI.Lbl(L.T("כל שינוי נשמר ומוחל מיד"), 12, false, 0.5); ns.Margin = new Thickness(6, 0, 0, 8); np.Children.Add(ns);
         np.Children.Add(MakeSettingsSearchPanel());
         foreach (var cat in SettingsCatalog.Cats) np.Children.Add(MakeCatBlock(cat));
-        animCat = null;
+        animOpen.Clear();
+        animClose.Clear();
         var navSv = new ScrollViewer { Tag = "settings-nav-scroll", Focusable = false, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = np };
         QuietScroll(navSv);
         settingsNavScroll = navSv;
@@ -295,15 +310,9 @@ partial class ManagerWindow
         ScheduleSettingReveal(sv);
         if (!revealing) { RestoreOffset(sv, keep); HoldBring(); }
         RestoreOffset(navSv, navKeep);
-        var slide = new TranslateTransform(0, 0); sp.RenderTransform = slide;
         paneBorder = new Border { Child = sv };
         Grid.SetColumn(paneBorder, 1); outer.Children.Add(paneBorder);
         mainHost.Child = outer;
-        if (animate)
-        {
-            Motion.From(paneBorder, UIElement.OpacityProperty, 0, 1, 220, Motion.Out);
-            Motion.From(slide, TranslateTransform.YProperty, 14, 0, 300, Motion.Out);
-        }
     }
 
     Button MakeSettingsBack()
@@ -362,10 +371,12 @@ partial class ManagerWindow
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        bool animating = animCat == cat.Id && open == animCatOpen;
+        bool openingAnim = animOpen.Contains(cat.Id);
+        bool closingAnim = animClose.Contains(cat.Id);
+        bool animating = openingAnim || closingAnim;
         double closedAngle = L.IsRtl ? 90 : -90;
         double chevAngle = open ? 0 : closedAngle;
-        if (animating) chevAngle = animCatOpen ? closedAngle : 0;
+        if (animating) chevAngle = openingAnim ? closedAngle : 0;
         var chevRot = new RotateTransform(chevAngle);
         var chev = new TextBlock
         {
@@ -407,27 +418,39 @@ partial class ManagerWindow
             foreach (var sub in cat.Subs) subs.Children.Add(MakeSubRow(sub));
             var clip = new Border { ClipToBounds = true, Child = subs, Tag = "settings-cat-body:" + cat.Id };
             box.Children.Add(clip);
-            if (animating) PlayCatAnim(clip, chevRot, animCatOpen, cat.Id, closedAngle);
+            if (animating) PlayCatAnim(clip, chevRot, openingAnim, cat.Id, closedAngle);
         }
         return box;
+    }
+
+    bool ClientAreaAnimationOn()
+    {
+        if (clientAreaOverride == 0) return false;
+        if (clientAreaOverride == 1) return true;
+        try { return SystemParameters.ClientAreaAnimation; } catch { return true; }
     }
 
     int CatAnimMs()
     {
         if (Motion.Dormant) return 1;
         if (!st.animations) return 1;
-        try { if (!SystemParameters.ClientAreaAnimation) return 1; } catch { }
-        return 240;
+        // Sidebar rows still slide when DeskPods animations are on, even if Windows visual effects are off.
+        lastWinAnim = ClientAreaAnimationOn();
+        return 280;
     }
 
     void PlayCatAnim(Border clip, RotateTransform chev, bool opening, string id, double closedAngle)
     {
         int ms = CatAnimMs();
-        lastCatAnim = (opening ? "open:" : "close:") + id;
-        lastCatAnimMs = ms;
-        lastCatFrom = 0; lastCatTo = 0;
-        lastCatHeights.Clear();
-        try { lastCatAnimRate = Motion.RateFor(null); } catch { lastCatAnimRate = 60; }
+        bool primary = id == animPrimary;
+        if (primary)
+        {
+            lastCatAnim = (opening ? "open:" : "close:") + id;
+            lastCatAnimMs = ms;
+            lastCatFrom = 0; lastCatTo = 0;
+            lastCatHeights.Clear();
+            try { lastCatAnimRate = Motion.RateFor(null); } catch { lastCatAnimRate = 60; }
+        }
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         var dur = TimeSpan.FromMilliseconds(ms);
         if (chev != null) chev.BeginAnimation(RotateTransform.AngleProperty, Motion.P(new DoubleAnimation(opening ? 0 : closedAngle, dur) { EasingFunction = ease }));
@@ -446,8 +469,7 @@ partial class ManagerWindow
             started = true;
             if (onLayout != null) clip.LayoutUpdated -= onLayout;
             double h = CatBodyHeight(clip, width);
-            lastCatFrom = opening ? 0 : h;
-            lastCatTo = opening ? h : 0;
+            if (primary) { lastCatFrom = opening ? 0 : h; lastCatTo = opening ? h : 0; }
             DoubleAnimation a;
             if (opening)
             {
@@ -462,7 +484,7 @@ partial class ManagerWindow
                 a.Completed += delegate { try { clip.Visibility = Visibility.Collapsed; } catch { } };
                 clip.BeginAnimation(UIElement.OpacityProperty, Motion.P(new DoubleAnimation(1, 0, dur)));
             }
-            a.CurrentTimeInvalidated += delegate
+            if (primary) a.CurrentTimeInvalidated += delegate
             {
                 try { if (lastCatHeights.Count < 16 && !double.IsNaN(clip.MaxHeight) && !double.IsInfinity(clip.MaxHeight)) lastCatHeights.Add(clip.MaxHeight); } catch { }
             };
@@ -576,7 +598,7 @@ partial class ManagerWindow
             e.Handled = true;
             if (settingsPage == p) return;
             if (paneScroll != null) SettingsScrollSet(settingsPage, paneScroll.VerticalOffset);
-            settingsPage = p; SettingsScrollSet(p, 0); OpenCategoryForPage(p); BuildSettings(true);
+            settingsPage = p; SettingsScrollSet(p, 0); OpenCategoryForPage(p); BuildSettings(false);
         };
         return b;
     }
@@ -824,6 +846,9 @@ partial class ManagerWindow
     public double SettingsCatToForTest { get { return lastCatTo; } }
     public double[] SettingsCatHeightsForTest { get { return lastCatHeights.ToArray(); } }
     public int CatAnimMsForTest() { return CatAnimMs(); }
+    public bool SettingsWinAnimForTest { get { return lastWinAnim; } }
+    public void SetClientAreaAnimationForTest(bool on) { clientAreaOverride = on ? 1 : 0; }
+    public void ClearClientAreaAnimationForTest() { clientAreaOverride = -1; }
     public void SetSmallAnimationsForTest(bool on) { st.animations = on; }
     public string WidgetSizeForTest { get { return st.widgetSize; } }
     public void SetWidgetSizeForTest(string size) { st.widgetSize = string.IsNullOrEmpty(size) ? "match" : size; try { SaveSt(); } catch { } }

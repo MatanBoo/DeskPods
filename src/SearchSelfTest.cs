@@ -321,6 +321,35 @@ static class SearchSelfTest
             try { Motion.Dormant = true; chk("category animation stops while a game is running", w.CatAnimMsForTest() == 1); }
             finally { Motion.Dormant = dormantWas; }
 
+            w.ShowSettingsSubForTest("design.color");
+            w.SetSettingsCategoryOpenForTest("design", true);
+            w.SetSettingsCategoryOpenForTest("appear", false);
+            w.UpdateLayout(); Pump(40);
+            w.SetClientAreaAnimationForTest(false);
+            try
+            {
+                Click(FindTag(w.Content as DependencyObject, "settings-cat:appear"));
+                var appearH = new List<double>();
+                var designH = new List<double>();
+                for (int i = 0; i < 10; i++)
+                {
+                    Pump(28);
+                    NoteCatHeight(w, "appear", appearH);
+                    NoteCatHeight(w, "design", designH);
+                }
+                int winMs = w.SettingsCatAnimMsForTest;
+                bool appearMoved = HeightMoved(appearH, true) || HeightMoved(w.SettingsCatHeightsForTest, true);
+                chk("category animation keeps its duration when Windows visual effects are off", !w.SettingsWinAnimForTest && winMs >= 240 && winMs <= 320 && w.SettingsCatAnimForTest == "open:appear");
+                chk("category height still changes when Windows visual effects are off", appearMoved);
+                chk("the category that closes when another opens slides closed", HeightMoved(designH, false));
+                Pump(winMs + 120);
+                var designLeft = FindTag(w.Content as DependencyObject, "settings-sub-on:design.color");
+                if (designLeft == null) designLeft = FindTag(w.Content as DependencyObject, "settings-sub:design.color");
+                var appearOn = FindTag(w.Content as DependencyObject, "settings-sub-on:appear.hover");
+                chk("opening another category keeps the new page and hides the one that slid closed", w.SettingsSubIdForTest() == "appear.hover" && appearOn != null && SettingLabelRules.Shown(appearOn) && !SettingLabelRules.Shown(designLeft));
+            }
+            finally { w.ClearClientAreaAnimationForTest(); }
+
             w.OpenWidget("mine"); w.UpdateLayout();
             chk("leaving settings for my widgets restores the app navigation", w.WidgetPageForTest == "mine" && !w.AppNavHiddenForTest());
             w.OpenSettingsForAudit(); w.UpdateLayout();
@@ -479,6 +508,14 @@ static class SearchSelfTest
             if (dep != null && FindBoxText(dep, text)) return true;
         }
         return false;
+    }
+
+    static void NoteCatHeight(ManagerWindow w, string id, List<double> seen)
+    {
+        var clip = FindTag(w.Content as DependencyObject, "settings-cat-body:" + id) as FrameworkElement;
+        if (clip == null || seen == null) return;
+        double h = clip.MaxHeight;
+        if (!double.IsNaN(h) && !double.IsInfinity(h) && h >= 0) seen.Add(h);
     }
 
     static List<double> SampleCatHeight(ManagerWindow w, string id)
