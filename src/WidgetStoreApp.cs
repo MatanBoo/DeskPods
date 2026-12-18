@@ -27,9 +27,9 @@ static class StoreQuery
         var r = new List<StoreItem>();
         foreach (var k in WidgetStore.Kinds)
         {
-            var w = c.Get(k);
+            var w = c.Get(k); bool rec, dev, ver; WidgetStore.ListingBadges(k, out rec, out dev, out ver);
             r.Add(new StoreItem { Key = k, Name = WidgetStore.NameOf(k), Desc = ManagerWindow.DescOf(k), Author = OfficialInfo.Author, Github = OfficialInfo.Author, Repo = OfficialRepo, Glyph = WidgetStore.GlyphOf(k),
-                Official = true, Recommended = WidgetStore.Recommended.Contains(k) && !WidgetStore.CreatorOnly.Contains(k), ByDeveloper = true, Verified = !WidgetStore.CreatorOnly.Contains(k), Added = w != null && w.added, On = w != null && w.on, Updated = OfficialInfo.Updated(k) });
+                Official = true, Recommended = rec, ByDeveloper = dev, Verified = ver, Added = w != null && w.added, On = w != null && w.on, Updated = OfficialInfo.Updated(k) });
         }
         return r;
     }

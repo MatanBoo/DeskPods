@@ -54,11 +54,52 @@ static class V14SelfTest
             && L.In("en", "פינג ורשת") == "Ping & network" && L.In("en", "התרעות חירום") == "Emergency alerts" && L.In("en", "סטטוס Discord") == "Discord status");
         // badges
         var off = StoreQuery.Official(d);
-        chk("badges: new widgets (the 12 + camera / mic + Steam) are only 'created by the developer', not recommended and not verified; older widgets keep their badges",
+        chk("badges: new widgets (the 12 + camera / mic + Steam) are only 'created by the developer', not recommended and not verified; older widgets keep their badges; Discord is listed with none of those badges",
             WidgetStore.CreatorOnly.Length == 14 && WidgetStore.CreatorOnly.Contains("cammic") && WidgetStore.CreatorOnly.Contains("steam") && New.All(k => WidgetStore.CreatorOnly.Contains(k))
-            && off.Where(x => WidgetStore.CreatorOnly.Contains(x.Key)).All(x => x.ByDeveloper && !x.Verified && !x.Recommended)
-            && off.First(x => x.Key == "clock").Verified && off.First(x => x.Key == "clock").Recommended && off.First(x => x.Key == "note").Verified && !off.First(x => x.Key == "note").Recommended
+            && off.Where(x => WidgetStore.CreatorOnly.Contains(x.Key) && !WidgetStore.HidesDeveloperBadge(x.Key)).All(x => x.ByDeveloper && !x.Verified && !x.Recommended)
+            && off.First(x => x.Key == "clock").Verified && off.First(x => x.Key == "clock").Recommended && off.First(x => x.Key == "clock").ByDeveloper
+            && off.First(x => x.Key == "note").Verified && !off.First(x => x.Key == "note").Recommended && off.First(x => x.Key == "note").ByDeveloper
+            && off.First(x => x.Key == "ping").ByDeveloper && !off.First(x => x.Key == "ping").Verified && !off.First(x => x.Key == "ping").Recommended
+            && WidgetStore.HidesDeveloperBadge("discord") && WidgetStore.NoDeveloperBadge.SequenceEqual(new[] { "discord" })
+            && !off.First(x => x.Key == "discord").ByDeveloper && !off.First(x => x.Key == "discord").Recommended && !off.First(x => x.Key == "discord").Verified
+            && off.Where(x => x.Key != "discord").All(x => x.ByDeveloper)
             && ManagerWindow.BadgeTips[1] == "נוצר על ידי המפתח" && L.In("en", "נוצר על ידי המפתח") == "Created by the developer" && ManagerWindow.CreatorLine().Contains(L.T("נוצר על ידי המפתח")));
+        string eD = "";
+        try
+        {
+            if (!WidgetStore.Kinds.Contains("discord") || !StoreQuery.Official(d).Any(x => x.Key == "discord" && x.Official)) eD += " catalog";
+            var blank = new WidgetsCfg(); WidgetStore.ApplyFreshDefaults(blank);
+            if (blank.discord == null || blank.discord.on || blank.discord.added || Array.IndexOf(WidgetStore.DefaultAdded, "discord") >= 0 || Array.IndexOf(WidgetStore.DefaultOn, "discord") >= 0 || !blank.clock.on || !blank.calendar.on) eD += " defaults";
+            string wf = Path.Combine(tmp, "discord-defaults-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".json");
+            string prev = WidgetStore.PathOverride; WidgetStore.PathOverride = wf;
+            try
+            {
+                if (File.Exists(wf)) File.Delete(wf);
+                var first = WidgetStore.Load();
+                if (first.discord.on || first.discord.added || !first.clock.on || !WidgetStore.Kinds.Contains("discord")) eD += " fresh";
+                WidgetStore.Update(c => { c.discord.added = false; c.discord.on = false; });
+                WidgetStore.EnsureFreshDefaults();
+                var stayed = WidgetStore.Load();
+                if (stayed.discord.on || stayed.discord.added) eD += " kept-off";
+                WidgetStore.Update(c => { c.discord.added = true; c.discord.on = true; });
+                WidgetStore.DeleteBuiltin("discord");
+                var reset = WidgetStore.Load();
+                if (reset.discord.on || reset.discord.added || !reset.clock.on) eD += " reset";
+                try { File.Delete(wf); } catch { }
+                var again = WidgetStore.Load();
+                var againItem = StoreQuery.Official(again).First(x => x.Key == "discord");
+                if (again.discord.on || again.discord.added || !again.clock.on || againItem.On || againItem.Added || againItem.ByDeveloper || againItem.Recommended || againItem.Verified) eD += " relaunch";
+            }
+            finally { WidgetStore.PathOverride = prev; }
+            var cat = StoreQuery.Official(new WidgetsCfg());
+            if (cat.Count(x => x.Key == "discord") != 1) eD += " listed";
+            var devOnly = StoreQuery.Filter(cat, "official", new[] { "developer" });
+            if (devOnly.Any(x => x.Key == "discord") || !devOnly.Any(x => x.Key == "ping") || !devOnly.Any(x => x.Key == "clock") || !devOnly.Any(x => x.Key == "note")) eD += " chip";
+            if (!StoreQuery.Filter(cat, "official", null).Any(x => x.Key == "discord")) eD += " filter";
+            if (cat.Where(x => x.Key != "discord").Any(x => !x.ByDeveloper)) eD += " others";
+        }
+        catch (Exception ex) { eD += " " + ex.GetType().Name + ": " + ex.Message; }
+        chk("Discord: stays in the Widget Store, is not enabled on a fresh install, first launch or widget reset, and shows no developer badge while every other built-in widget still does" + eD, eD == "");
         chk("badges: 'Created by the developer' exists in all 9 languages (tooltip, filter and what's new)",
             Words("נוצר על ידי המפתח", "Created by the developer", "Создано разработчиком", "من إنشاء المطوّر", "Creado por el desarrollador", "Créé par le développeur", "Vom Entwickler erstellt", "Criado pelo desenvolvedor", "由开发者创建")
             && Words("נוצרו על ידי המפתח", "Created by the developer", "Созданные разработчиком", "من إنشاء المطوّر", "Creados por el desarrollador", "Créés par le développeur", "Vom Entwickler erstellt", "Criados pelo desenvolvedor", "由开发者创建")
@@ -414,7 +455,32 @@ static class V14SelfTest
                 var tx = OfficialShots.AllTexts(mw).ToList();
                 if (Tagged(mw, t => t.StartsWith("badge:")).Count != 0 || !tx.Contains(ManagerWindow.CreatorLine()) || !tx.Any(x => x.Contains("16/12/2026") || x.Contains("16.12.2026") || x.Contains("2026/12/16") || x.Contains("12/16/2026"))) eP += " details:" + k;
             }
-            mw.OpenWidget("store:clock"); mw.UpdateLayout(); Pump(30); if (Tagged(mw, t => t.StartsWith("badge:")).Count != 3) eP += " details:clock";
+            mw.OpenWidget("store:clock"); mw.UpdateLayout(); Pump(30); if (Tagged(mw, t => t.StartsWith("badge:")).Count != 3 || Tagged(mw, t => t == "store-trust-line").Count != 1) eP += " details:clock";
+            mw.OpenWidget("store:discord"); mw.UpdateLayout(); Pump(30);
+            var detD = Tagged(mw, t => t == "store-details:discord").FirstOrDefault();
+            string created = L.T("נוצר על ידי המפתח"), recommended = L.T("מומלץ על ידי המפתח"), officialLine = L.T("רשמי ומאומת");
+            if (detD == null) eP += " details:discord-missing";
+            else
+            {
+                var txD = OfficialShots.AllTexts(detD).ToList();
+                if (!txD.Any(x => x.Contains(L.T("סטטוס Discord")))) eP += " details:discord-missing";
+                if (Tagged(detD, t => t.StartsWith("badge:")).Count != 0 || Tagged(detD, t => t == "store-trust-line").Count != 0
+                    || txD.Contains(ManagerWindow.CreatorLine()) || txD.Any(x => x.Contains(created) || x.Contains(recommended) || x.Contains(officialLine))) eP += " details:discord-badge";
+            }
+            mw.OpenWidget("store"); mw.UpdateLayout(); Pump(40);
+            Func<string, FrameworkElement> itemOf = key => Tagged(mw, t => t == "store-item:" + key).FirstOrDefault();
+            Func<string, int> badgeN = key => { var it = itemOf(key); return it == null ? -1 : Tagged(it, t => t.StartsWith("badge:")).Count; };
+            Func<string, int> devN = key => { var it = itemOf(key); return it == null ? -1 : Tagged(it, t => t == "badge:developer").Count; };
+            if (itemOf("discord") == null || badgeN("discord") != 0) eP += " store:discord-badge";
+            else
+            {
+                var cardTxt = OfficialShots.AllTexts(itemOf("discord")).ToList();
+                if (cardTxt.Any(x => x.Contains(created) || x.Contains(recommended) || x.Contains(officialLine))) eP += " store:discord-text";
+            }
+            if (devN("ping") != 1 || devN("cammic") != 1 || devN("steam") != 1 || devN("clock") != 1 || devN("note") != 1 || badgeN("clock") != 3) eP += " store:others-badge";
+            WidgetStore.Update(c => c.storeView = "list"); mw.OpenWidget("store"); mw.UpdateLayout(); Pump(30);
+            if (badgeN("discord") != 0 || devN("ping") != 1 || devN("clock") != 1) eP += " store-list:badges";
+            WidgetStore.Update(c => c.storeView = "grid");
         }
         catch (Exception ex) { eP += " (" + ex.GetType().Name + ": " + ex.Message + ")"; }
         finally { try { if (mw != null) mw.Close(); } catch { } }
@@ -425,8 +491,8 @@ static class V14SelfTest
         try
         {
             var l = VersionList.Parse(V014Shots.DemoReleases());
-            if (l.Count != 9 || l[0].U.Version != "0.14.2-beta" || l.Last().U.Version != "0.9.0-beta" || !l.All(x => x.U.ZipUrl.StartsWith("https://github.com/MatanBoo/DeskPods/releases/download/") && x.U.Sha256 == new string('a', 64))) eV += " parse";
-            if (VersionList.Label(l[0], l) != "v0.14.2-beta (" + L.T("הגרסה העדכנית ביותר") + ")" || VersionList.Label(l[1], l) != "v0.13.7-beta") eV += " label";
+            if (l.Count != 9 || l[0].U.Version != "0.14.3-beta" || l.Last().U.Version != "0.9.0-beta" || !l.All(x => x.U.ZipUrl.StartsWith("https://github.com/MatanBoo/DeskPods/releases/download/") && x.U.Sha256 == new string('a', 64))) eV += " parse";
+            if (VersionList.Label(l[0], l) != "v0.14.3-beta (" + L.T("הגרסה העדכנית ביותר") + ")" || VersionList.Label(l[1], l) != "v0.13.7-beta") eV += " label";
             string bad = "[{\"tag_name\":\"v9.9.9\",\"draft\":true,\"assets\":[{\"name\":\"DeskPods-v9.9.9.zip\",\"browser_download_url\":\"https://github.com/MatanBoo/DeskPods/releases/download/v9.9.9/DeskPods-v9.9.9.zip\"}]},{\"tag_name\":\"v8.0.0\",\"assets\":[{\"name\":\"DeskPods-v8.0.0.zip\",\"browser_download_url\":\"https://evil.example/DeskPods-v8.0.0.zip\"}]},{\"tag_name\":\"v7.0.0\",\"assets\":[{\"name\":\"Other.zip\",\"browser_download_url\":\"https://github.com/MatanBoo/DeskPods/releases/download/v7.0.0/Other.zip\"}]}]";
             if (VersionList.Parse(bad).Count != 0) eV += " untrusted";
             if (!VersionList.IsOlder(l[1]) || VersionList.IsOlder(l[0]) || !VersionList.IsCurrent(l[0])) eV += " older";
@@ -438,7 +504,7 @@ static class V14SelfTest
             ManagerWindow pw = null;
             try
             {
-                pw = new ManagerWindow(true); pw.ShowActivated = false; pw.Left = -20000; pw.Top = 0; pw.Show(); pw.OpenSettingsForAudit(); pw.UpdateLayout(); Pump(40);
+                pw = new ManagerWindow(true); pw.ShowActivated = false; pw.Left = -20000; pw.Top = 0; pw.Show(); pw.OpenSettingsForAudit(); pw.ShowSettingsSubForTest("sys.updates"); pw.UpdateLayout(); Pump(40);
                 if (Tagged(pw, t => t == "version:pick").Count != 1) eV += " button";
                 pw.LoadVersionsNowForTest(); pw.UpdateLayout(); Pump(30);
                 if (Tagged(pw, t => t.StartsWith("version-row:")).Count != 9 || Tagged(pw, t => t.StartsWith("version-install:")).Count != 8) eV += " rows";
