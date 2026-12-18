@@ -146,6 +146,32 @@ static class SearchSelfTest
             chk("F alone is not the find chord", !AppSearch.IsFindChord(Key.F, ModifierKeys.None));
             chk("a blank query matches nothing in a result list", AppSearch.Match(new List<AppSearchHit>(), "   ").Count == 0);
 
+            var nameHit = new AppSearchHit { Scope = AppSearch.ScopeSettings, Id = "n", Title = "Paint" };
+            nameHit.NameFields.Add("Paint"); nameHit.NameFields.Add("צבע");
+            var descHit = new AppSearchHit { Scope = AppSearch.ScopeSettings, Id = "d", Title = "Brush" };
+            descHit.NameFields.Add("Brush"); descHit.OtherFields.Add("a paint roller");
+            var mixed = new List<AppSearchHit>(); mixed.Add(descHit); mixed.Add(nameHit);
+            var ranked = AppSearch.Match(mixed, "paint");
+            chk("name matches rank above description-only matches", ranked.Count == 2 && ranked[0].Id == "n" && ranked[0].Band == 0 && ranked[1].Id == "d" && ranked[1].Band == 1);
+            chk("a similar description still matches in the second group", AppSearch.BandOf("paints", new[] { "Brush" }, new[] { "use a paint roller" }) == 1 && AppSearch.Similar("paints", new[] { "use a paint roller" }));
+            var hi = new StoreItem { Key = "hi", Name = "PaintBox", Desc = "plain" };
+            var lo = new StoreItem { Key = "lo", Name = "Other", Desc = "a paint brush" };
+            var storeMix = new List<StoreItem>(); storeMix.Add(lo); storeMix.Add(hi);
+            var storeRanked = AppSearch.FilterStore(storeMix, "paint");
+            chk("store name matches rank above description-only matches", storeRanked.Count == 2 && storeRanked[0].Key == "hi" && storeRanked[1].Key == "lo" && AppSearch.StoreBand(hi, "paint") == 0 && AppSearch.StoreBand(lo, "paint") == 1);
+            var byName = new FolderCfg { id = "n", name = "PaintBox", apps = new List<AppCfg>() };
+            var byApp = new FolderCfg { id = "a", name = "Work", apps = new List<AppCfg> { new AppCfg { name = "Paint", path = "C:\\p.exe" } } };
+            var folderRanked = AppSearch.FolderHits("paint", new[] { byApp, byName });
+            chk("folder name matches rank above description-only matches", folderRanked.Count == 2 && folderRanked[0].Id == "n" && folderRanked[0].Band == 0 && folderRanked[1].Id == "a" && folderRanked[1].Band == 1);
+            var mineRanked = AppSearch.MineHits("clock", WidgetStore.Kinds);
+            bool mineOrder = true; bool sawOther = false; bool sawName = false;
+            foreach (var mh in mineRanked)
+            {
+                if (mh.Band == 0) { sawName = true; if (sawOther) mineOrder = false; }
+                else { sawOther = true; }
+            }
+            chk("widget name matches rank above description-only matches", mineOrder && sawName && AppSearch.WidgetBand("clock", "desktop clock") == 1 && AppSearch.WidgetBand("clock", "Clock") == 0);
+
             foreach (var key in SearchLang.KeysForTest.Concat(SettingsTreeLang.KeysForTest))
             {
                 string kk = key;
@@ -203,8 +229,14 @@ static class SearchSelfTest
             }
             else chk("clicking a setting opens its tab and highlights it", false);
             w.ShowSettingsTabForTest(0);
+            var settingsTitle = FindTag(w.Content as DependencyObject, "settings-title") as TextBlock;
+            var mag = FindTag(w.Content as DependencyObject, "settings-search-btn");
+            var settingsBody = FindTag(w.Content as DependencyObject, "settings-body");
+            chk("magnifier sits beside the Settings title", settingsTitle != null && mag != null && settingsTitle.Text == L.T("הגדרות") && LogicalTreeHelper.GetParent(settingsTitle) == LogicalTreeHelper.GetParent(mag));
+            chk("the settings page has no search bar", settingsBody != null && FindBox(settingsBody, "search:settings") == null);
+            Click(mag); w.UpdateLayout(); Pump(40);
             var setBox = FindBox(w.Content as DependencyObject, "search:settings");
-            chk("settings has a search bar", setBox != null);
+            chk("the magnifier opens settings search", setBox != null && SettingLabelRules.Shown(setBox) && w.SettingsSearchOpenForTest && !SettingLabelRules.Inside(setBox, "settings-body"));
             if (setBox != null && !string.IsNullOrEmpty(only1))
             {
                 setBox.Text = only1;
@@ -215,6 +247,12 @@ static class SearchSelfTest
                 var empty = FindTag(w.Content as DependencyObject, "search-empty");
                 chk("settings search shows no results", empty != null && empty.Visibility == Visibility.Visible);
             }
+            var bandName = new AppSearchHit { Scope = AppSearch.ScopeSettings, Id = "bn", Title = "Paint", Band = 0 };
+            var bandDesc = new AppSearchHit { Scope = AppSearch.ScopeSettings, Id = "bd", Title = "Brush", Band = 1 };
+            var bandList = new List<AppSearchHit>(); bandList.Add(bandName); bandList.Add(bandDesc);
+            w.ShowSettingsHitsForTest(bandList); w.UpdateLayout();
+            var band = FindTag(w.Content as DependencyObject, "search-band") as TextBlock;
+            chk("description matches sit under a heading", band != null && band.Visibility == Visibility.Visible && band.Text == L.T("נמצא בתיאור או בטקסט"));
             chk("settings hides the app navigation", w.AppNavHiddenForTest());
             w.ShowSettingsSubForTest("design.color");
             w.SetSettingsCategoryOpenForTest("appear", false); w.UpdateLayout();
@@ -227,6 +265,50 @@ static class SearchSelfTest
                 chk("a search jump expands the category and selects the sub-category", w.SettingsCategoryOpenForTest("appear") && w.SettingsSubIdForTest() == "appear.hover" && w.LastRevealedSetting == expand.Title);
             }
             else chk("a search jump expands the category and selects the sub-category", false);
+
+            w.MinHeight = 320;
+            w.Height = 420;
+            w.ShowSettingsSubForTest("design.size"); w.UpdateLayout(); Pump(60);
+            var scroll = FindTag(w.Content as DependencyObject, "settings-scroll") as ScrollViewer;
+            double target = scroll == null ? 0 : Math.Min(160, scroll.ScrollableHeight);
+            if (scroll != null) scroll.ScrollToVerticalOffset(target);
+            w.UpdateLayout(); Pump(30);
+            double before = scroll == null ? 0 : scroll.VerticalOffset;
+            var toggle = FindTag(w.Content as DependencyObject, "toggle");
+            Click(toggle); w.UpdateLayout(); Pump(40);
+            Click(toggle); w.UpdateLayout(); Pump(40);
+            scroll = FindTag(w.Content as DependencyObject, "settings-scroll") as ScrollViewer;
+            double afterToggle = scroll == null ? -1 : scroll.VerticalOffset;
+            chk("scroll position preserved after a switch", scroll != null && before > 20 && Math.Abs(afterToggle - before) < 8);
+            string sizeWas = w.WidgetSizeForTest;
+            try
+            {
+                var sizeSeg = FindTag(w.Content as DependencyObject, "setting-widget-size") as Border;
+                var sizeStack = sizeSeg == null ? null : sizeSeg.Child as StackPanel;
+                var sizeCell = (sizeStack != null && sizeStack.Children.Count > 1) ? sizeStack.Children[1] as Border : null;
+                Click(sizeCell); w.UpdateLayout(); Pump(160);
+                var scroll2 = FindTag(w.Content as DependencyObject, "settings-scroll") as ScrollViewer;
+                double afterSize = scroll2 == null ? -1 : scroll2.VerticalOffset;
+                chk("scroll position preserved after changing a setting", scroll2 != null && before > 20 && Math.Abs(afterSize - before) < 8 && w.WidgetSizeForTest != sizeWas);
+            }
+            finally { w.SetWidgetSizeForTest(sizeWas); }
+            w.MinHeight = 620;
+            w.Height = 700;
+
+            w.ShowSettingsSubForTest("design.color");
+            w.SetSettingsCategoryOpenForTest("appear", true); w.UpdateLayout();
+            Click(FindTag(w.Content as DependencyObject, "settings-cat-open:appear")); w.UpdateLayout(); Pump(20);
+            var closedBody = FindTag(w.Content as DependencyObject, "settings-cat-body:appear");
+            chk("a settings category animates closed", w.SettingsCatAnimForTest == "close:appear" && closedBody != null && w.SettingsCatAnimMsForTest == w.CatAnimMsForTest());
+            Click(FindTag(w.Content as DependencyObject, "settings-cat:appear")); w.UpdateLayout(); Pump(20);
+            var openedBody = FindTag(w.Content as DependencyObject, "settings-cat-body:appear");
+            chk("a settings category animates open", w.SettingsCatAnimForTest == "open:appear" && openedBody != null && w.SettingsCatAnimMsForTest == w.CatAnimMsForTest());
+            chk("category animation follows the refresh rate", w.SettingsCatAnimRateForTest >= 30);
+            try { w.SetSmallAnimationsForTest(false); chk("category animation respects reduced motion", w.CatAnimMsForTest() == 1); } finally { w.SetSmallAnimationsForTest(true); }
+            bool dormantWas = Motion.Dormant;
+            try { Motion.Dormant = true; chk("category animation stops while a game is running", w.CatAnimMsForTest() == 1); }
+            finally { Motion.Dormant = dormantWas; }
+
             w.OpenWidget("mine"); w.UpdateLayout();
             chk("leaving settings for my widgets restores the app navigation", w.WidgetPageForTest == "mine" && !w.AppNavHiddenForTest());
             w.OpenSettingsForAudit(); w.UpdateLayout();
@@ -299,9 +381,8 @@ static class SearchSelfTest
             }
             else chk("a folder search shows the matching app", false);
 
-            w.ShowSettingsTabForTest(0);
             w.ApplyFindShortcut(Key.F, ModifierKeys.Control); Pump(40);
-            chk("Ctrl+F outside the store opens quick search", w.GlobalSearchOpen);
+            chk("Ctrl+F outside the store opens quick search", w.GlobalSearchOpen && !w.SettingsSearchOpenForTest);
             var gbox = FindBox(w.Content as DependencyObject, "search:global");
             chk("quick search has its own bar", gbox != null);
             if (gbox != null)
@@ -312,6 +393,10 @@ static class SearchSelfTest
                 chk("quick search lists settings", CountPrefix(w.Content as DependencyObject, "search-hit:settings:") > 0);
                 gbox.Text = "";
             }
+            w.CloseGlobalForTest();
+            w.ShowSettingsTabForTest(0);
+            w.ApplyFindShortcut(Key.F, ModifierKeys.Control); Pump(40);
+            chk("Ctrl+F in settings opens settings search", !w.GlobalSearchOpen && w.SearchFocusTarget == "settings" && w.SettingsSearchOpenForTest);
 
             try { L.Apply("en"); } catch { }
             Pump(80);
@@ -350,5 +435,12 @@ static class SearchSelfTest
             if (dep != null && FindBoxText(dep, text)) return true;
         }
         return false;
+    }
+
+    static void Click(FrameworkElement el)
+    {
+        if (el == null || Mouse.PrimaryDevice == null) return;
+        try { el.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent }); }
+        catch { }
     }
 }

@@ -6,6 +6,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
 
 // Settings fills the DeskPods window. The app's own navigation is hidden until Back.
 // Categories expand to sub-categories; the chosen sub-category's settings fill the content pane.
@@ -123,6 +125,12 @@ partial class ManagerWindow
     ColumnDefinition appSideCol;
     readonly HashSet<string> openCats = new HashSet<string>();
     bool openCatsReady;
+    ScrollViewer settingsNavScroll;
+    int builtSettingsPage = -1;
+    string animCat;
+    bool animCatOpen;
+    string lastCatAnim = "";
+    int lastCatAnimMs, lastCatAnimRate;
     string backFolderId;
     bool backShowAll;
     string backWidget;
@@ -170,6 +178,7 @@ partial class ManagerWindow
         if (!ConfirmLeave()) return;
         showSettings = false;
         settingsQuery = "";
+        settingsSearchOpen = false;
         pendingJumpTitle = null;
         pendingJumpDesc = null;
         string folder = backFolderId;
@@ -214,19 +223,19 @@ partial class ManagerWindow
 
     void ToggleCategory(string id)
     {
-        if (openCats.Contains(id)) openCats.Remove(id);
-        else
+        bool opening = !openCats.Contains(id);
+        if (opening) openCats.Add(id);
+        else openCats.Remove(id);
+        animCat = id;
+        animCatOpen = opening;
+        if (opening && SettingsCatalog.CatOf(settingsPage) != id)
         {
-            openCats.Add(id);
-            if (SettingsCatalog.CatOf(settingsPage) != id)
+            int first = SettingsCatalog.FirstOf(id);
+            if (first >= 0)
             {
-                int first = SettingsCatalog.FirstOf(id);
-                if (first >= 0)
-                {
-                    if (paneScroll != null) SettingsScrollSet(settingsPage, paneScroll.VerticalOffset);
-                    settingsPage = first;
-                    SettingsScrollSet(first, 0);
-                }
+                if (paneScroll != null) SettingsScrollSet(settingsPage, paneScroll.VerticalOffset);
+                settingsPage = first;
+                SettingsScrollSet(first, 0);
             }
         }
         BuildSettings(false);
@@ -239,6 +248,11 @@ partial class ManagerWindow
         var sub = SettingsCatalog.At(settingsPage);
         if (sub == null) { settingsPage = 0; sub = SettingsCatalog.At(0); }
         OpenCategoryForPage(settingsPage);
+        double keep;
+        if (paneScroll != null && builtSettingsPage == settingsPage) { keep = paneScroll.VerticalOffset; SettingsScrollSet(settingsPage, keep); }
+        else keep = SettingsScrollGet(settingsPage);
+        double navKeep = settingsNavScroll == null ? 0 : settingsNavScroll.VerticalOffset;
+        bool revealing = !string.IsNullOrEmpty(pendingJumpTitle);
 
         var outer = new Grid();
         outer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(300) });
@@ -247,10 +261,14 @@ partial class ManagerWindow
         var nav = new Border { Tag = "settings-tree", Background = new SolidColorBrush(Color.FromArgb(0x30, 0, 0, 0)), BorderBrush = new SolidColorBrush(W(0x12)), BorderThickness = new Thickness(1, 0, 0, 0) };
         var np = new StackPanel { Margin = new Thickness(14, 16, 14, 16) };
         np.Children.Add(MakeSettingsBack());
-        var nt = UI.Lbl(L.T("הגדרות"), 26, true, 1); nt.Margin = new Thickness(6, 6, 0, 2); np.Children.Add(nt);
-        var ns = UI.Lbl(L.T("כל שינוי נשמר ומוחל מיד"), 12, false, 0.5); ns.Margin = new Thickness(6, 0, 0, 14); np.Children.Add(ns);
+        np.Children.Add(MakeSettingsTitleRow());
+        var ns = UI.Lbl(L.T("כל שינוי נשמר ומוחל מיד"), 12, false, 0.5); ns.Margin = new Thickness(6, 0, 0, 8); np.Children.Add(ns);
+        np.Children.Add(MakeSettingsSearchPanel());
         foreach (var cat in SettingsCatalog.Cats) np.Children.Add(MakeCatBlock(cat));
-        nav.Child = new ScrollViewer { Tag = "settings-nav-scroll", VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = np };
+        animCat = null;
+        var navSv = new ScrollViewer { Tag = "settings-nav-scroll", Focusable = false, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = np };
+        settingsNavScroll = navSv;
+        nav.Child = navSv;
         outer.Children.Add(nav);
 
         var sp = new StackPanel { Margin = new Thickness(34, 26, 34, 30) };
@@ -259,22 +277,18 @@ partial class ManagerWindow
         {
             var subL = UI.Lbl(L.T(sub.Blurb), 12.5, false, 0.55); subL.Margin = new Thickness(6, 0, 0, 10); sp.Children.Add(subL);
         }
-        var settingsBar = MakeSearchBar("settings", L.T("חיפוש בהגדרות…"), settingsQuery, OnSettingsQuery);
-        settingsBar.Margin = new Thickness(6, 4, 6, 6);
-        sp.Children.Add(settingsBar);
-        settingsResultsHost = new StackPanel { Tag = "search-results:settings", Visibility = Visibility.Collapsed };
-        sp.Children.Add(settingsResultsHost);
         var body = new StackPanel { Tag = "settings-body" };
         settingsBodyHost = body;
         FillSettingsBody(body);
         sp.Children.Add(body);
         ApplySettingsFilter();
 
-        var sv = new ScrollViewer { Tag = "settings-scroll", VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = sp };
+        var sv = new ScrollViewer { Tag = "settings-scroll", Focusable = false, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = sp };
         paneScroll = sv;
+        builtSettingsPage = settingsPage;
         ScheduleSettingReveal(sv);
-        double keep = SettingsScrollGet(settingsPage);
-        if (keep > 0) sv.Loaded += (s, e) => sv.ScrollToVerticalOffset(keep);
+        if (!revealing) RestoreOffset(sv, keep);
+        RestoreOffset(navSv, navKeep);
         var slide = new TranslateTransform(0, 0); sp.RenderTransform = slide;
         paneBorder = new Border { Child = sv };
         Grid.SetColumn(paneBorder, 1); outer.Children.Add(paneBorder);
@@ -342,13 +356,19 @@ partial class ManagerWindow
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        bool animating = animCat == cat.Id && open == animCatOpen;
+        double closedAngle = L.IsRtl ? 90 : -90;
+        double chevAngle = open ? 0 : closedAngle;
+        if (animating) chevAngle = animCatOpen ? closedAngle : 0;
+        var chevRot = new RotateTransform(chevAngle);
         var chev = new TextBlock
         {
-            Text = open ? "\uE70D" : (L.IsRtl ? "\uE76B" : "\uE76C"),
+            Text = "\uE70D",
             FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 12,
             Foreground = new SolidColorBrush(Color.FromArgb(0xCC, 255, 255, 255)),
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(L.IsRtl ? 8 : 0, 0, L.IsRtl ? 0 : 8, 0),
-            FlowDirection = FlowDirection.LeftToRight, Tag = "settings-chevron:" + cat.Id
+            FlowDirection = FlowDirection.LeftToRight, Tag = "settings-chevron:" + cat.Id,
+            RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = chevRot
         };
         var title = UI.Lbl(L.T(cat.Title), 15, true, 1); title.VerticalAlignment = VerticalAlignment.Center;
         g.Children.Add(chev);
@@ -375,8 +395,127 @@ partial class ManagerWindow
         string cid = cat.Id;
         head.MouseLeftButtonUp += (s, e) => { e.Handled = true; ToggleCategory(cid); };
         box.Children.Add(head);
-        if (open) foreach (var sub in cat.Subs) box.Children.Add(MakeSubRow(sub));
+        if (open || animating)
+        {
+            var subs = new StackPanel();
+            foreach (var sub in cat.Subs) subs.Children.Add(MakeSubRow(sub));
+            var clip = new Border { ClipToBounds = true, Child = subs, Tag = "settings-cat-body:" + cat.Id };
+            box.Children.Add(clip);
+            if (animating) PlayCatAnim(clip, chevRot, animCatOpen, cat.Id, closedAngle);
+        }
         return box;
+    }
+
+    int CatAnimMs()
+    {
+        if (Motion.Dormant) return 1;
+        if (!st.animations) return 1;
+        try { if (!SystemParameters.ClientAreaAnimation) return 1; } catch { }
+        return 240;
+    }
+
+    void PlayCatAnim(Border clip, RotateTransform chev, bool opening, string id, double closedAngle)
+    {
+        int ms = CatAnimMs();
+        lastCatAnim = (opening ? "open:" : "close:") + id;
+        lastCatAnimMs = ms;
+        try { lastCatAnimRate = Motion.RateFor(null); } catch { lastCatAnimRate = 60; }
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var dur = TimeSpan.FromMilliseconds(ms);
+        if (chev != null) chev.BeginAnimation(RotateTransform.AngleProperty, Motion.P(new DoubleAnimation(opening ? 0 : closedAngle, dur) { EasingFunction = ease }));
+        if (opening) { clip.MaxHeight = 0; clip.Opacity = 0; clip.Visibility = Visibility.Visible; }
+        Action start = delegate
+        {
+            double width = clip.ActualWidth;
+            if (width < 1 && clip.Parent is FrameworkElement) width = ((FrameworkElement)clip.Parent).ActualWidth;
+            clip.Measure(new Size(Math.Max(100, width), double.PositiveInfinity));
+            double h = Math.Max(1, clip.DesiredSize.Height);
+            if (opening)
+            {
+                var a = Motion.P(new DoubleAnimation(0, h, dur) { EasingFunction = ease });
+                a.Completed += delegate { try { clip.BeginAnimation(FrameworkElement.MaxHeightProperty, null); clip.MaxHeight = double.PositiveInfinity; } catch { } };
+                clip.BeginAnimation(FrameworkElement.MaxHeightProperty, a);
+                clip.BeginAnimation(UIElement.OpacityProperty, Motion.P(new DoubleAnimation(0, 1, dur)));
+            }
+            else
+            {
+                var a = Motion.P(new DoubleAnimation(h, 0, dur) { EasingFunction = ease });
+                a.Completed += delegate { try { clip.Visibility = Visibility.Collapsed; } catch { } };
+                clip.BeginAnimation(FrameworkElement.MaxHeightProperty, a);
+                clip.BeginAnimation(UIElement.OpacityProperty, Motion.P(new DoubleAnimation(1, 0, dur)));
+            }
+        };
+        clip.Loaded += delegate { start(); };
+    }
+
+    void RestoreOffset(ScrollViewer sv, double y)
+    {
+        if (sv == null || y <= 0.5) return;
+        Action go = delegate
+        {
+            try
+            {
+                double max = sv.ScrollableHeight;
+                sv.ScrollToVerticalOffset(max > 0 ? Math.Min(y, max) : y);
+            }
+            catch { }
+        };
+        go();
+        sv.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, go);
+        sv.Dispatcher.BeginInvoke(DispatcherPriority.Input, go);
+        sv.Dispatcher.BeginInvoke(DispatcherPriority.Background, go);
+    }
+
+    FrameworkElement MakeSettingsTitleRow()
+    {
+        var row = new Grid { Tag = "settings-title-row", Margin = new Thickness(6, 6, 0, 2) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var nt = UI.Lbl(L.T("הגדרות"), 26, true, 1);
+        nt.Tag = "settings-title";
+        nt.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(nt);
+        var icon = new TextBlock
+        {
+            Text = "\uE721", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 16, Foreground = Brushes.White,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            FlowDirection = FlowDirection.LeftToRight, IsHitTestVisible = false
+        };
+        var btn = new Border
+        {
+            Tag = "settings-search-btn", Width = 36, Height = 36, CornerRadius = new CornerRadius(12),
+            Cursor = Cursors.Hand, Margin = new Thickness(8, 0, 0, 0), ToolTip = L.T("חיפוש בהגדרות…"),
+            VerticalAlignment = VerticalAlignment.Center, Child = icon
+        };
+        settingsSearchButton = btn;
+        PaintSettingsSearchButton();
+        btn.MouseLeftButtonUp += (s, e) => { e.Handled = true; ToggleSettingsSearch(); };
+        Grid.SetColumn(btn, 1);
+        row.Children.Add(btn);
+        return row;
+    }
+
+    FrameworkElement MakeSettingsSearchPanel()
+    {
+        var panel = new StackPanel
+        {
+            Tag = "settings-search-panel",
+            Margin = new Thickness(0, 0, 0, 8),
+            Visibility = settingsSearchOpen ? Visibility.Visible : Visibility.Collapsed
+        };
+        settingsSearchPanel = panel;
+        var bar = MakeSearchBar("settings", L.T("חיפוש בהגדרות…"), settingsQuery, OnSettingsQuery);
+        bar.Margin = new Thickness(0, 4, 0, 4);
+        panel.Children.Add(bar);
+        settingsResultsHost = new StackPanel { Tag = "search-results:settings", Visibility = Visibility.Collapsed };
+        var sv = new ScrollViewer
+        {
+            Tag = "settings-search-results", MaxHeight = 280, Focusable = false,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = settingsResultsHost
+        };
+        panel.Children.Add(sv);
+        return panel;
     }
 
     FrameworkElement MakeSubRow(SettingsSub sub)
@@ -438,7 +577,7 @@ partial class ManagerWindow
         int[] colOpts = { 0, 2, 3, 4, 5 };
         var rows = new List<FrameworkElement>();
         rows.Add(SRow(L.T("גודל התיקיות על שולחן העבודה"), L.T("״כמו שולחן העבודה״ מתאים את עצמו לגודל ולרווחים של האייקונים של Windows (גם אחרי Ctrl+גלגלת)."),
-            Segmented(new[] { L.T("כמו שולחן העבודה"), L.T("קטן"), L.T("בינוני"), L.T("גדול"), L.T("מותאם") }, wsSel, i => { st.widgetSize = wsKeys[i]; SaveSt(); BuildMain(); }), false));
+            Segmented(new[] { L.T("כמו שולחן העבודה"), L.T("קטן"), L.T("בינוני"), L.T("גדול"), L.T("מותאם") }, wsSel, i => { st.widgetSize = wsKeys[i]; SaveSt(); BuildMain(); }, "setting-widget-size"), false));
         if (wsSel == 4) rows.Add(SliderRow(L.T("גודל מותאם"), L.T("בפיקסלים"), 24, 160, st.widgetCustom <= 0 ? 56 : st.widgetCustom, v => v + "px", v => { st.widgetCustom = v; SaveSt(); }, false));
         rows.Add(SRow(L.T("הצג שמות אפליקציות"), L.T("בתוך חלונית התיקייה"), Toggle(st.showNames, v => { st.showNames = v; SaveSt(); }), false));
         rows.Add(SRow(L.T("מספר עמודות"), L.T("אוטומטי: 3 עמודות, ו-4 כשיש יותר מ-9 אפליקציות"), Segmented(new[] { L.T("אוטומטי"), "2", "3", "4", "5" }, Math.Max(0, Array.IndexOf(colOpts, st.columns)), i => { st.columns = colOpts[i]; SaveSt(); }), false));
@@ -647,4 +786,11 @@ partial class ManagerWindow
     {
         return appSide != null && appSide.Visibility != Visibility.Visible;
     }
+    public string SettingsCatAnimForTest { get { return lastCatAnim ?? ""; } }
+    public int SettingsCatAnimMsForTest { get { return lastCatAnimMs; } }
+    public int SettingsCatAnimRateForTest { get { return lastCatAnimRate; } }
+    public int CatAnimMsForTest() { return CatAnimMs(); }
+    public void SetSmallAnimationsForTest(bool on) { st.animations = on; }
+    public string WidgetSizeForTest { get { return st.widgetSize; } }
+    public void SetWidgetSizeForTest(string size) { st.widgetSize = string.IsNullOrEmpty(size) ? "match" : size; try { SaveSt(); } catch { } }
 }

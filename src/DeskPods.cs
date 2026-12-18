@@ -3485,9 +3485,32 @@ partial class ManagerWindow : Window
         SyncAppNav();
         sideList.Children.Clear();
         if (foldersOpen) sideList.Children.Add(AllRow());
-        if (foldersOpen) foreach (var f in Ordered())
+        var sideShown = new List<FolderCfg>();
+        if (foldersOpen) foreach (var f0 in Ordered()) if (FolderShownInSide(f0)) sideShown.Add(f0);
+        bool sideSplit = false;
+        if (foldersOpen && !AppSearch.IsBlank(folderQuery) && !showSettings && !OnWidgetPage)
         {
-            if (!FolderShownInSide(f)) continue;
+            var sideNames = new List<FolderCfg>();
+            var sideOther = new List<FolderCfg>();
+            foreach (var f0 in sideShown)
+            {
+                if (AppSearch.FolderBand(f0, folderQuery) == 0) sideNames.Add(f0);
+                else sideOther.Add(f0);
+            }
+            sideSplit = sideNames.Count > 0 && sideOther.Count > 0;
+            sideNames.AddRange(sideOther);
+            sideShown = sideNames;
+        }
+        bool sideBandPlaced = false;
+        if (foldersOpen) foreach (var f in sideShown)
+        {
+            if (sideSplit && !sideBandPlaced && AppSearch.FolderBand(f, folderQuery) == 1)
+            {
+                sideBandPlaced = true;
+                var band = UI.Lbl(L.T("נמצא בתיאור או בטקסט"), 12, true, 0.55);
+                band.Tag = "search-band"; band.Margin = new Thickness(8, 8, 8, 6); band.FlowDirection = L.Flow;
+                sideList.Children.Add(band);
+            }
             var fc = f; bool sel = f == cur && !showSettings;
             var row = new Border { CornerRadius = new CornerRadius(16), Padding = new Thickness(10), Margin = new Thickness(0, 0, 0, 6), Cursor = Cursors.Hand,
                 Background = sel ? new SolidColorBrush(W(0x2A)) : Brushes.Transparent };
@@ -3750,7 +3773,25 @@ partial class ManagerWindow : Window
         root.Children.Add(sub);
         var allBar = MakeSearchBar("folders", L.T("חיפוש תיקיות ואפליקציות…"), folderQuery, OnFolderQuery);
         allBar.Margin = new Thickness(0, 0, 0, 8); root.Children.Add(allBar);
-        var order = Ordered(); string mode = FolderOrder.Norm(st.folderOrder);
+        var natural = Ordered(); var order = natural; string mode = FolderOrder.Norm(st.folderOrder);
+        bool folderSplit = false;
+        if (!AppSearch.IsBlank(folderQuery))
+        {
+            var byName = new List<FolderCfg>();
+            var byOther = new List<FolderCfg>();
+            var missed = new List<FolderCfg>();
+            foreach (var f0 in order)
+            {
+                int b = AppSearch.FolderBand(f0, folderQuery);
+                if (b == 0) byName.Add(f0);
+                else if (b == 1) byOther.Add(f0);
+                else missed.Add(f0);
+            }
+            folderSplit = byName.Count > 0 && byOther.Count > 0;
+            byName.AddRange(byOther);
+            byName.AddRange(missed);
+            order = byName;
+        }
         bulkSel.RemoveWhere(id => !folders.Any(f => f.id == id));
         // order + arrange
         var seg = Segmented(new[] { L.T("לפי שם"), L.T("לפי צבע"), L.T("סדר מותאם") }, mode == "color" ? 1 : mode == "custom" ? 2 : 0,
@@ -3769,9 +3810,17 @@ partial class ManagerWindow : Window
         Grid.SetColumn(sa, 1); lh.Children.Add(sa); root.Children.Add(lh);
         var list = new Border { Background = new SolidColorBrush(W(0x10)), CornerRadius = new CornerRadius(18), Padding = new Thickness(8), Tag = "all-list" };
         var lsp = new StackPanel(); list.Child = lsp;
-        var ids = order.Select(f => f.id).ToList();
+        var ids = natural.Select(f => f.id).ToList();
+        bool folderBandPlaced = false;
         foreach (var f in order)
         {
+            if (folderSplit && !folderBandPlaced && AppSearch.FolderBand(f, folderQuery) == 1)
+            {
+                var band = UI.Lbl(L.T("נמצא בתיאור או בטקסט"), 12.5, true, 0.55);
+                band.Tag = "search-band"; band.Margin = new Thickness(8, 10, 8, 6); band.FlowDirection = L.Flow;
+                lsp.Children.Add(band);
+                folderBandPlaced = true;
+            }
             var fc = f; bool on = bulkSel.Contains(f.id);
             var r = new Grid { Margin = new Thickness(4) };
             r.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); r.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -4060,10 +4109,24 @@ partial class ManagerWindow : Window
             return;
         }
         bool partial = vis.Count != cur.apps.Count;
+        bool showEvery = filtering && (AppSearch.Contains(cur.name, folderQuery) || AppSearch.Similar(folderQuery, new string[] { cur.name })) && vis.Count == cur.apps.Count;
+        bool sawAppName = false, appBandPlaced = false;
         string sym = "Segoe Fluent Icons, Segoe MDL2 Assets";
         for (int n = 0; n < vis.Count; n++)
         {
             int idx = vis[n]; var a = cur.apps[idx];
+            if (filtering && !showEvery)
+            {
+                bool byName = AppSearch.Contains(a.name, folderQuery);
+                if (!byName && sawAppName && !appBandPlaced)
+                {
+                    appBandPlaced = true;
+                    var band = UI.Lbl(L.T("נמצא בתיאור או בטקסט"), 12.5, true, 0.55);
+                    band.Tag = "search-band"; band.Margin = new Thickness(4, 8, 4, 6); band.FlowDirection = L.Flow;
+                    appsPanel.Children.Add(band);
+                }
+                if (byName) sawAppName = true;
+            }
             var row = new Border { Background = new SolidColorBrush(W(0x14)), CornerRadius = new CornerRadius(16), Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 8, 8) };
             var g = new Grid();
             for (int c = 0; c < 5; c++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = c == 1 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
@@ -4216,12 +4279,12 @@ partial class ManagerWindow : Window
         track.Child = knob;
         Action paint = () => { track.Background = new SolidColorBrush(on ? Accent : W(0x40)); knob.HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left; };
         paint();
-        track.MouseLeftButtonUp += (s, e) => { on = !on; paint(); cb(on); };
+        track.MouseLeftButtonUp += (s, e) => { e.Handled = true; on = !on; paint(); cb(on); };
         return track;
     }
-    FrameworkElement Segmented(string[] opts, int sel, Action<int> cb)
+    FrameworkElement Segmented(string[] opts, int sel, Action<int> cb, string tag = null)
     {
-        var outer = new Border { Background = new SolidColorBrush(W(0x1C)), CornerRadius = new CornerRadius(12), Padding = new Thickness(3), VerticalAlignment = VerticalAlignment.Center };
+        var outer = new Border { Tag = tag, Background = new SolidColorBrush(W(0x1C)), CornerRadius = new CornerRadius(12), Padding = new Thickness(3), VerticalAlignment = VerticalAlignment.Center };
         var sp = new StackPanel { Orientation = Orientation.Horizontal };
         var cells = new List<Border>(); var texts = new List<TextBlock>();
         int chars = 0; foreach (var o in opts) chars += o.Length; double padX = chars > 34 ? 9 : 14;
@@ -4231,7 +4294,7 @@ partial class ManagerWindow : Window
             int ix = i;
             var c = new Border { CornerRadius = new CornerRadius(9), Padding = new Thickness(padX, 7, padX, 7), Cursor = Cursors.Hand, Child = UI.Lbl(opts[i], 13.5, false, 1) };
             ((TextBlock)c.Child).TextWrapping = TextWrapping.NoWrap;
-            c.MouseLeftButtonUp += (s, e) => { sel = ix; paint(); cb(ix); };
+            c.MouseLeftButtonUp += (s, e) => { e.Handled = true; sel = ix; paint(); cb(ix); };
             cells.Add(c); sp.Children.Add(c);
         }
         paint(); outer.Child = sp; return outer;
