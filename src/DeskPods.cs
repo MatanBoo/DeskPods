@@ -3110,6 +3110,8 @@ partial class ManagerWindow : Window
     readonly ResourceDictionary rd = UI.Dict();
     readonly StackPanel sideList = new StackPanel();
     readonly Border mainHost = new Border();
+    string pageStamp = "";
+    int bringHold;
     TextBox nameBox; TextBlock statusTxt; StackPanel appsPanel; System.Windows.Controls.Image previewImg; TextBlock appsCount;
     Button settingsBtn, newBtn; TextBlock sideHd;
     string sysNote = "";
@@ -3139,7 +3141,8 @@ partial class ManagerWindow : Window
         sg.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         sg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var hd = UI.Lbl(L.T("התיקיות שלי"), 22, true, 1); hd.Margin = new Thickness(6, 0, 0, 16); sg.Children.Add(FoldersHeader(hd)); sideHd = hd;
-        var ssv = new ScrollViewer { Tag = "side-scroll", VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = sideList };
+        var ssv = new ScrollViewer { Tag = "side-scroll", Focusable = false, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = sideList };
+        QuietScroll(ssv);
         Grid.SetRow(ssv, 1); sg.Children.Add(ssv);
         var bot = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
         newBtn = UI.Btn(rd, L.T("＋  תיקייה חדשה"), Accent, Colors.White); newBtn.Margin = new Thickness(0, 0, 0, 8); newBtn.Click += (s, e) => NewFolder();
@@ -3557,7 +3560,7 @@ partial class ManagerWindow : Window
             var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             var t = UI.Lbl(L.T("בחר תיקייה מהרשימה או צור תיקייה חדשה"), 18, false, 0.6); t.TextAlignment = TextAlignment.Center; t.Margin = new Thickness(0, 0, 0, 18);
             var b = UI.Btn(rd, L.T("＋  תיקייה חדשה"), Accent, Colors.White); b.Padding = new Thickness(28, 11, 28, 11); b.Click += (s, e) => NewFolder();
-            sp.Children.Add(t); sp.Children.Add(b); mainHost.Child = sp; return;
+            sp.Children.Add(t); sp.Children.Add(b); SetMainPlain(sp, "empty"); return;
         }
         var g = new Grid { Margin = new Thickness(36, 8, 36, 24) };
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -3653,7 +3656,7 @@ partial class ManagerWindow : Window
             folderScroll.ScrollToVerticalOffset(folderScroll.VerticalOffset - e.Delta * 0.6);
             e.Handled = true;
         };
-        mainHost.Child = folderScroll;
+        SetMainScroll(folderScroll, "folder:" + (cur == null ? "" : cur.id));
         BuildApps();
         if (dirty) MarkDirty();
     }
@@ -3765,7 +3768,6 @@ partial class ManagerWindow : Window
     }
     void BuildAllFolders()
     {
-        double keep = (allScroll != null && ReferenceEquals(mainHost.Child, allScroll)) ? allScroll.VerticalOffset : 0;
         bulkRows.Clear(); allFolderApps.Clear();
         var root = new StackPanel { Margin = new Thickness(36, 30, 36, 24), Tag = "all-folders-page" };
         root.Children.Add(UI.Lbl(L.T("כל התיקיות"), 24, true, 1));
@@ -3891,12 +3893,90 @@ partial class ManagerWindow : Window
         root.Children.Add(edSec);
         if (bulkNote.Length > 0) { var n = UI.Lbl(bulkNote, 13.5, false, 1); n.Foreground = new SolidColorBrush(Color.FromRgb(0x6C, 0xE6, 0x8A)); n.Margin = new Thickness(6, 14, 0, 0); root.Children.Add(n); bulkNote = ""; }
         var sc = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = root, Focusable = false };
-        mainHost.Child = sc; allScroll = sc;
-        if (keep > 0)
-        {   // a rebuild (order, arrange, bulk edit) stays where the user was
-            sc.ScrollToVerticalOffset(keep);
-            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => { try { if (ReferenceEquals(mainHost.Child, sc)) sc.ScrollToVerticalOffset(keep); } catch { } }));
+        allScroll = sc;
+        SetMainScroll(sc, "all-folders");
+    }
+
+    // One place owns the main scroller. Rebuilding the page you are already on keeps the scroll position.
+    // Opening a different page starts at the top. Focus and BringIntoView cannot yank a visible page back to the top.
+    void SetMainPlain(UIElement content, string stamp)
+    {
+        pageStamp = stamp ?? "";
+        mainHost.Child = content;
+    }
+
+    void SetMainScroll(ScrollViewer sv, string stamp)
+    {
+        double keep = 0;
+        if (sv != null && !string.IsNullOrEmpty(stamp) && stamp == pageStamp)
+        {
+            var old = mainHost.Child as ScrollViewer;
+            if (old != null) keep = old.VerticalOffset;
         }
+        pageStamp = stamp ?? "";
+        if (sv == null) { mainHost.Child = null; return; }
+        if (sv.Tag == null) sv.Tag = "page-scroll";
+        QuietScroll(sv);
+        HoldBring();
+        mainHost.Child = sv;
+        KeepScroll(sv, keep);
+    }
+
+    void NotePage(string stamp) { pageStamp = stamp ?? ""; }
+
+    void HoldBring() { bringHold = Environment.TickCount + 400; }
+
+    bool BringHeld()
+    {
+        if (bringHold == 0) return false;
+        return unchecked(Environment.TickCount - bringHold) < 0;
+    }
+
+    void QuietScroll(ScrollViewer sv)
+    {
+        if (sv == null) return;
+        sv.Focusable = false;
+        sv.RequestBringIntoView += delegate(object s, RequestBringIntoViewEventArgs e)
+        {
+            if (SwallowBring(sv, e)) e.Handled = true;
+        };
+    }
+
+    bool SwallowBring(ScrollViewer sv, RequestBringIntoViewEventArgs e)
+    {
+        if (BringHeld()) return true;
+        if (sv == null || e == null) return false;
+        var fe = e.TargetObject as FrameworkElement;
+        if (fe == null || fe == sv) return true;
+        if (sv.Content != null && ReferenceEquals(fe, sv.Content)) return true;
+        try
+        {
+            if (sv.ViewportHeight < 1) return false;
+            var pt = fe.TransformToAncestor(sv).Transform(new Point(0, 0));
+            double h = fe.ActualHeight;
+            if (h > sv.ViewportHeight - 8) return true;
+            if (pt.Y >= -4 && pt.Y + h <= sv.ViewportHeight + 4) return true;
+        }
+        catch { }
+        return false;
+    }
+
+    void KeepScroll(ScrollViewer sv, double y)
+    {
+        if (sv == null || y <= 0.5) return;
+        Action go = delegate
+        {
+            try
+            {
+                double max = sv.ScrollableHeight;
+                sv.ScrollToVerticalOffset(max > 0 ? Math.Min(y, max) : y);
+            }
+            catch { }
+        };
+        go();
+        sv.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, go);
+        sv.Dispatcher.BeginInvoke(DispatcherPriority.Input, go);
+        sv.Dispatcher.BeginInvoke(DispatcherPriority.Background, go);
     }
     static bool IsIn(DependencyObject d, Type t)
     {

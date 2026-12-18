@@ -303,7 +303,8 @@ partial class ManagerWindow
                 root.Children.Add(Card(SRow(L.T("כתובת הקטלוג"), L.T("מאיפה נטענת רשימת הווידג'טים של הקהילה. \"שחזר ברירת מחדל\" מחזיר את הקטלוג הרשמי של הקהילה."), row, true)));
             }
         }
-        mainHost.Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = root, Focusable = false };
+        var page = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = root };
+        SetMainScroll(page, "widget:" + (widgetPage ?? ""));
     }
 
     // ---- "My widgets"
@@ -320,6 +321,7 @@ partial class ManagerWindow
         mineItemsHost = new StackPanel { Tag = "mine-items" };
         root.Children.Add(mineItemsHost);
         FillMineItems();
-        mainHost.Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = root, Focusable = false };
+        var page = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = root };
+        SetMainScroll(page, "widget:" + (widgetPage ?? ""));
     }
 }

@@ -218,6 +218,7 @@ partial class ManagerWindow
             }
             root.Children.Add(gal);
         }
-        mainHost.Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = root, Focusable = false };
+        var page = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = root };
+        SetMainScroll(page, "widget:" + (widgetPage ?? ""));
     }
 }

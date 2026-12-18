@@ -131,6 +131,8 @@ partial class ManagerWindow
     bool animCatOpen;
     string lastCatAnim = "";
     int lastCatAnimMs, lastCatAnimRate;
+    double lastCatFrom, lastCatTo;
+    readonly List<double> lastCatHeights = new List<double>();
     string backFolderId;
     bool backShowAll;
     string backWidget;
@@ -228,17 +230,19 @@ partial class ManagerWindow
         else openCats.Remove(id);
         animCat = id;
         animCatOpen = opening;
+        bool slide = false;
         if (opening && SettingsCatalog.CatOf(settingsPage) != id)
         {
             int first = SettingsCatalog.FirstOf(id);
-            if (first >= 0)
+            if (first >= 0 && first != settingsPage)
             {
                 if (paneScroll != null) SettingsScrollSet(settingsPage, paneScroll.VerticalOffset);
                 settingsPage = first;
                 SettingsScrollSet(first, 0);
+                slide = true;
             }
         }
-        BuildSettings(false);
+        BuildSettings(slide);
     }
 
     void RenderSettings(bool animate)
@@ -247,7 +251,6 @@ partial class ManagerWindow
         EnsureOpenCats();
         var sub = SettingsCatalog.At(settingsPage);
         if (sub == null) { settingsPage = 0; sub = SettingsCatalog.At(0); }
-        OpenCategoryForPage(settingsPage);
         double keep;
         if (paneScroll != null && builtSettingsPage == settingsPage) { keep = paneScroll.VerticalOffset; SettingsScrollSet(settingsPage, keep); }
         else keep = SettingsScrollGet(settingsPage);
@@ -267,6 +270,7 @@ partial class ManagerWindow
         foreach (var cat in SettingsCatalog.Cats) np.Children.Add(MakeCatBlock(cat));
         animCat = null;
         var navSv = new ScrollViewer { Tag = "settings-nav-scroll", Focusable = false, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = np };
+        QuietScroll(navSv);
         settingsNavScroll = navSv;
         nav.Child = navSv;
         outer.Children.Add(nav);
@@ -284,10 +288,12 @@ partial class ManagerWindow
         ApplySettingsFilter();
 
         var sv = new ScrollViewer { Tag = "settings-scroll", Focusable = false, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = sp };
+        QuietScroll(sv);
         paneScroll = sv;
         builtSettingsPage = settingsPage;
+        NotePage("settings:" + settingsPage);
         ScheduleSettingReveal(sv);
-        if (!revealing) RestoreOffset(sv, keep);
+        if (!revealing) { RestoreOffset(sv, keep); HoldBring(); }
         RestoreOffset(navSv, navKeep);
         var slide = new TranslateTransform(0, 0); sp.RenderTransform = slide;
         paneBorder = new Border { Child = sv };
@@ -419,52 +425,77 @@ partial class ManagerWindow
         int ms = CatAnimMs();
         lastCatAnim = (opening ? "open:" : "close:") + id;
         lastCatAnimMs = ms;
+        lastCatFrom = 0; lastCatTo = 0;
+        lastCatHeights.Clear();
         try { lastCatAnimRate = Motion.RateFor(null); } catch { lastCatAnimRate = 60; }
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         var dur = TimeSpan.FromMilliseconds(ms);
         if (chev != null) chev.BeginAnimation(RotateTransform.AngleProperty, Motion.P(new DoubleAnimation(opening ? 0 : closedAngle, dur) { EasingFunction = ease }));
         if (opening) { clip.MaxHeight = 0; clip.Opacity = 0; clip.Visibility = Visibility.Visible; }
-        Action start = delegate
+        else clip.Opacity = 1;
+        bool started = false;
+        EventHandler onLayout = null;
+        Action<bool> start = delegate(bool force)
         {
+            if (started || clip == null) return;
             double width = clip.ActualWidth;
-            if (width < 1 && clip.Parent is FrameworkElement) width = ((FrameworkElement)clip.Parent).ActualWidth;
-            clip.Measure(new Size(Math.Max(100, width), double.PositiveInfinity));
-            double h = Math.Max(1, clip.DesiredSize.Height);
+            var parent = clip.Parent as FrameworkElement;
+            if (width < 8 && parent != null) width = parent.ActualWidth;
+            if (width < 8 && !force) return;
+            if (width < 8) width = 240;
+            started = true;
+            if (onLayout != null) clip.LayoutUpdated -= onLayout;
+            double h = CatBodyHeight(clip, width);
+            lastCatFrom = opening ? 0 : h;
+            lastCatTo = opening ? h : 0;
+            DoubleAnimation a;
             if (opening)
             {
-                var a = Motion.P(new DoubleAnimation(0, h, dur) { EasingFunction = ease });
-                a.Completed += delegate { try { clip.BeginAnimation(FrameworkElement.MaxHeightProperty, null); clip.MaxHeight = double.PositiveInfinity; } catch { } };
-                clip.BeginAnimation(FrameworkElement.MaxHeightProperty, a);
+                clip.MaxHeight = 0; clip.Opacity = 0;
+                a = Motion.P(new DoubleAnimation(0, h, dur) { EasingFunction = ease });
+                a.Completed += delegate { try { clip.BeginAnimation(FrameworkElement.MaxHeightProperty, null); clip.MaxHeight = double.PositiveInfinity; clip.Opacity = 1; } catch { } };
                 clip.BeginAnimation(UIElement.OpacityProperty, Motion.P(new DoubleAnimation(0, 1, dur)));
             }
             else
             {
-                var a = Motion.P(new DoubleAnimation(h, 0, dur) { EasingFunction = ease });
+                a = Motion.P(new DoubleAnimation(h, 0, dur) { EasingFunction = ease });
                 a.Completed += delegate { try { clip.Visibility = Visibility.Collapsed; } catch { } };
-                clip.BeginAnimation(FrameworkElement.MaxHeightProperty, a);
                 clip.BeginAnimation(UIElement.OpacityProperty, Motion.P(new DoubleAnimation(1, 0, dur)));
             }
+            a.CurrentTimeInvalidated += delegate
+            {
+                try { if (lastCatHeights.Count < 16 && !double.IsNaN(clip.MaxHeight) && !double.IsInfinity(clip.MaxHeight)) lastCatHeights.Add(clip.MaxHeight); } catch { }
+            };
+            clip.BeginAnimation(FrameworkElement.MaxHeightProperty, a);
         };
-        clip.Loaded += delegate { start(); };
+        onLayout = delegate { start(false); };
+        clip.Loaded += delegate { start(false); };
+        clip.LayoutUpdated += onLayout;
+        if (clip.IsLoaded) start(false);
+        clip.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate { start(false); }));
+        clip.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate { start(true); }));
     }
 
-    void RestoreOffset(ScrollViewer sv, double y)
+    double CatBodyHeight(Border clip, double width)
     {
-        if (sv == null || y <= 0.5) return;
-        Action go = delegate
+        clip.BeginAnimation(FrameworkElement.MaxHeightProperty, null);
+        var child = clip.Child as FrameworkElement;
+        double h = 0;
+        if (child != null)
         {
-            try
-            {
-                double max = sv.ScrollableHeight;
-                sv.ScrollToVerticalOffset(max > 0 ? Math.Min(y, max) : y);
-            }
-            catch { }
-        };
-        go();
-        sv.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, go);
-        sv.Dispatcher.BeginInvoke(DispatcherPriority.Input, go);
-        sv.Dispatcher.BeginInvoke(DispatcherPriority.Background, go);
+            child.Measure(new Size(Math.Max(100, width), double.PositiveInfinity));
+            h = child.DesiredSize.Height + clip.Padding.Top + clip.Padding.Bottom;
+        }
+        if (h < 8)
+        {
+            clip.MaxHeight = double.PositiveInfinity;
+            clip.Measure(new Size(Math.Max(100, width), double.PositiveInfinity));
+            h = clip.DesiredSize.Height;
+        }
+        return Math.Max(8, h);
     }
+
+    void RestoreOffset(ScrollViewer sv, double y) { KeepScroll(sv, y); }
 
     FrameworkElement MakeSettingsTitleRow()
     {
@@ -789,6 +820,9 @@ partial class ManagerWindow
     public string SettingsCatAnimForTest { get { return lastCatAnim ?? ""; } }
     public int SettingsCatAnimMsForTest { get { return lastCatAnimMs; } }
     public int SettingsCatAnimRateForTest { get { return lastCatAnimRate; } }
+    public double SettingsCatFromForTest { get { return lastCatFrom; } }
+    public double SettingsCatToForTest { get { return lastCatTo; } }
+    public double[] SettingsCatHeightsForTest { get { return lastCatHeights.ToArray(); } }
     public int CatAnimMsForTest() { return CatAnimMs(); }
     public void SetSmallAnimationsForTest(bool on) { st.animations = on; }
     public string WidgetSizeForTest { get { return st.widgetSize; } }

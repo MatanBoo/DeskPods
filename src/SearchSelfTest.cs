@@ -295,14 +295,26 @@ static class SearchSelfTest
             w.MinHeight = 620;
             w.Height = 700;
 
-            w.ShowSettingsSubForTest("design.color");
-            w.SetSettingsCategoryOpenForTest("appear", true); w.UpdateLayout();
-            Click(FindTag(w.Content as DependencyObject, "settings-cat-open:appear")); w.UpdateLayout(); Pump(20);
-            var closedBody = FindTag(w.Content as DependencyObject, "settings-cat-body:appear");
-            chk("a settings category animates closed", w.SettingsCatAnimForTest == "close:appear" && closedBody != null && w.SettingsCatAnimMsForTest == w.CatAnimMsForTest());
-            Click(FindTag(w.Content as DependencyObject, "settings-cat:appear")); w.UpdateLayout(); Pump(20);
-            var openedBody = FindTag(w.Content as DependencyObject, "settings-cat-body:appear");
-            chk("a settings category animates open", w.SettingsCatAnimForTest == "open:appear" && openedBody != null && w.SettingsCatAnimMsForTest == w.CatAnimMsForTest());
+            w.ShowSettingsSubForTest("design.color"); w.UpdateLayout(); Pump(40);
+            string stayed = w.SettingsSubIdForTest();
+            Click(FindTag(w.Content as DependencyObject, "settings-cat-open:design"));
+            var closeHeights = SampleCatHeight(w, "design");
+            bool closeMoved = HeightMoved(closeHeights, false) || HeightMoved(w.SettingsCatHeightsForTest, false);
+            int closeMs = w.SettingsCatAnimMsForTest;
+            chk("category close changes height over time", w.SettingsCatAnimForTest == "close:design" && (closeMoved || (closeMs <= 1 && w.SettingsCatFromForTest > w.SettingsCatToForTest + 4)));
+            Pump(closeMs + 120);
+            var closedSub = FindTag(w.Content as DependencyObject, "settings-sub-on:design.color");
+            if (closedSub == null) closedSub = FindTag(w.Content as DependencyObject, "settings-sub:design.color");
+            var body = FindTag(w.Content as DependencyObject, "settings-body");
+            chk("closing the current category keeps its page and hides the sub-categories", stayed == "design.color" && w.SettingsSubIdForTest() == stayed && !SettingLabelRules.Shown(closedSub) && SettingLabelRules.Shown(body));
+            Click(FindTag(w.Content as DependencyObject, "settings-cat:design"));
+            var openHeights = SampleCatHeight(w, "design");
+            bool openMoved = HeightMoved(openHeights, true) || HeightMoved(w.SettingsCatHeightsForTest, true);
+            int openMs = w.SettingsCatAnimMsForTest;
+            chk("category open changes height over time", w.SettingsCatAnimForTest == "open:design" && (openMoved || (openMs <= 1 && w.SettingsCatToForTest > w.SettingsCatFromForTest + 4)));
+            Pump(openMs + 80);
+            var openedSub = FindTag(w.Content as DependencyObject, "settings-sub-on:design.color");
+            chk("opening the category shows its sub-categories again", openedSub != null && SettingLabelRules.Shown(openedSub));
             chk("category animation follows the refresh rate", w.SettingsCatAnimRateForTest >= 30);
             try { w.SetSmallAnimationsForTest(false); chk("category animation respects reduced motion", w.CatAnimMsForTest() == 1); } finally { w.SetSmallAnimationsForTest(true); }
             bool dormantWas = Motion.Dormant;
@@ -318,7 +330,39 @@ static class SearchSelfTest
             w.UpdateLayout(); Pump(40);
             chk("Back returns to my widgets and shows the app navigation", backBtn != null && w.WidgetPageForTest == "mine" && !w.AppNavHiddenForTest());
 
+            var clockWas = WidgetStore.Load().clock;
+            string anchorWas = clockWas == null ? "tl" : clockWas.anchor;
+            int stampWas = clockWas == null ? 0 : clockWas.anchorStamp;
+            bool placedWas = clockWas != null && clockWas.placed;
+            double winH = w.Height, winMin = w.MinHeight;
+            try
+            {
+                w.MinHeight = 280; w.Height = 360;
+                w.OpenWidget("clock"); w.UpdateLayout(); Pump(50);
+                var center = FindButton(w.Content as DependencyObject, L.T("במרכז"));
+                KeepPageScroll(w, center, chk, "widget page keeps its scroll position after a button rebuilds it");
+            }
+            finally
+            {
+                try { WidgetStore.Update(c => { if (c.clock == null) return; c.clock.anchor = anchorWas; c.clock.anchorStamp = stampWas; c.clock.placed = placedWas; }); } catch { }
+                w.MinHeight = winMin; w.Height = winH;
+            }
+
             w.OpenWidget("store"); w.UpdateLayout(); Pump(40);
+            string viewWas = "grid";
+            try { var loaded = WidgetStore.Load(); if (loaded != null && !string.IsNullOrEmpty(loaded.storeView)) viewWas = loaded.storeView; } catch { }
+            try
+            {
+                w.MinHeight = 280; w.Height = 360; w.UpdateLayout(); Pump(30);
+                var listBtn = FindTag(w.Content as DependencyObject, "store-view:list");
+                KeepPageScroll(w, listBtn, chk, "store page keeps its scroll position after a control rebuilds it");
+            }
+            finally
+            {
+                try { WidgetStore.Update(c => c.storeView = viewWas); } catch { }
+                w.MinHeight = winMin; w.Height = winH;
+                w.OpenWidget("store"); w.UpdateLayout(); Pump(40);
+            }
             var storeBox = FindBox(w.Content as DependencyObject, "search:store");
             int allCards = CountPrefix(w.Content as DependencyObject, "store-item:");
             chk("widget store search bar is there and the catalog is listed", storeBox != null && allCards == WidgetStore.Kinds.Length);
@@ -435,6 +479,64 @@ static class SearchSelfTest
             if (dep != null && FindBoxText(dep, text)) return true;
         }
         return false;
+    }
+
+    static List<double> SampleCatHeight(ManagerWindow w, string id)
+    {
+        var seen = new List<double>();
+        for (int i = 0; i < 10; i++)
+        {
+            Pump(28);
+            var clip = FindTag(w.Content as DependencyObject, "settings-cat-body:" + id) as FrameworkElement;
+            if (clip == null) continue;
+            double h = clip.MaxHeight;
+            if (!double.IsNaN(h) && !double.IsInfinity(h) && h >= 0) seen.Add(h);
+        }
+        return seen;
+    }
+
+    static bool HeightMoved(IList<double> seen, bool opening)
+    {
+        if (seen == null || seen.Count < 2) return false;
+        double first = seen[0];
+        for (int i = 1; i < seen.Count; i++)
+        {
+            if (opening && seen[i] > first + 4) return true;
+            if (!opening && seen[i] < first - 4) return true;
+        }
+        return false;
+    }
+
+    static void KeepPageScroll(ManagerWindow w, FrameworkElement click, Action<string, bool> chk, string name)
+    {
+        if (click == null) { chk(name, false); return; }
+        w.UpdateLayout(); Pump(40);
+        var sv = FindTag(w.Content as DependencyObject, "page-scroll") as ScrollViewer;
+        double target = sv == null ? 0 : Math.Min(180, sv.ScrollableHeight);
+        if (sv != null) sv.ScrollToVerticalOffset(target);
+        w.UpdateLayout(); Pump(30);
+        double before = sv == null ? 0 : sv.VerticalOffset;
+        if (click is Button) click.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        else Click(click);
+        w.UpdateLayout(); Pump(180);
+        var sv2 = FindTag(w.Content as DependencyObject, "page-scroll") as ScrollViewer;
+        double after = sv2 == null ? -1 : sv2.VerticalOffset;
+        chk(name, sv2 != null && before > 20 && Math.Abs(after - before) < 8);
+    }
+
+    static Button FindButton(DependencyObject d, string text)
+    {
+        var b = d as Button;
+        if (b != null && (b.Content as string) == text) return b;
+        if (d == null) return null;
+        foreach (object c in LogicalTreeHelper.GetChildren(d))
+        {
+            var dep = c as DependencyObject;
+            if (dep == null) continue;
+            var r = FindButton(dep, text);
+            if (r != null) return r;
+        }
+        return null;
     }
 
     static void Click(FrameworkElement el)
