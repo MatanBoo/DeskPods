@@ -735,8 +735,8 @@ static class WidgetHost
         foreach (var k in WidgetStore.Kinds) { var w = c.Get(k); if (w != null && w.on) want[k] = w; }
         foreach (var p in c.pins) want["pin:" + p.id] = p;
         if (c.note.added) foreach (var n in c.notes) if (n.on) want["note:" + n.id] = n;   // v0.13.1 more notes
-        if (Pkg.CommunityAllowed) foreach (var p in c.community) if (p.on && CommunityStore.Installed(p.id)) want["cw:" + p.id] = p;
-        else if (Pkg.IsPackaged) foreach (var p in c.community) if (p.on && OwnerWidgets.IsAllowed(p.id)) want["cw:" + p.id] = p;
+        if (Pkg.CommunityAllowed) { foreach (var cw in c.community) if (cw.on && CommunityStore.Installed(cw.id)) want["cw:" + cw.id] = cw; }
+        else if (Pkg.IsPackaged) { foreach (var cw in c.community) if (cw.on && OwnerWidgets.IsAllowed(cw.id)) want["cw:" + cw.id] = cw; }
         foreach (var k in live.Keys.ToList()) if (!want.ContainsKey(k) || (k.StartsWith("cw:") && cwStamp.ContainsKey(k) && cwStamp[k] != CommunityStore.Stamp(k.Substring(3)))) { var w = live[k]; live.Remove(k); try { w.Stop(); w.Close(); } catch { } }
         bool added = false;
         foreach (var kv in want)
