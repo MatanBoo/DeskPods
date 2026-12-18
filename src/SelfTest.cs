@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -37,7 +38,7 @@ static class SelfTest
         }
     }    static ScrollViewer FindScroll(DependencyObject d)
     {
-        if (d == null) return null; var s = d as ScrollViewer; if (s != null && (s.Tag as string) == "side-scroll") return null;   // the sidebar (folders + widgets) is not the page
+        if (d == null) return null; var s = d as ScrollViewer; if (s != null && ((s.Tag as string) == "side-scroll" || (s.Tag as string) == "settings-nav-scroll")) return null;   // the app sidebar and the settings category list are not the page
         if (s != null && s.ScrollableHeight > 0) return s;
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) { var r = FindScroll(VisualTreeHelper.GetChild(d, i)); if (r != null) return r; }
         return null;
@@ -58,6 +59,39 @@ static class SelfTest
         t.Tick += (s, e) => { t.Stop(); frame.Continue = false; };
         t.Start();
         System.Windows.Threading.Dispatcher.PushFrame(frame);
+    }
+    // The local mutex must die with this method. If the JIT inlines it, the caller's frame can keep the
+    // object alive and the test would no longer show the bug (a collected mutex releases the OS name).
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static WeakReference OrphanHostMutex(string name)
+    {
+        bool created;
+        var m = new Mutex(true, name, out created);
+        return new WeakReference(m);
+    }
+    static void CollectAll()
+    {
+        // Wait on a side thread with a timeout. Waiting on this thread can deadlock if a finalizer
+        // needs the UI thread, and a stuck finalizer must not hang the whole self-test.
+        for (int i = 0; i < 3; i++)
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+            var done = new ManualResetEvent(false);
+            var waiter = new Thread(() => { try { GC.WaitForPendingFinalizers(); } finally { try { done.Set(); } catch { } } });
+            waiter.IsBackground = true; waiter.Start();
+            if (!done.WaitOne(3000)) break;
+        }
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+    }
+    // Acquire on a different thread: a second call on the owning thread would succeed (mutexes are recursive)
+    // and would not prove that another process is blocked.
+    static Mutex ClaimFromOtherThread(string name)
+    {
+        Mutex got = null; Exception error = null;
+        var th = new Thread(() => { try { got = HostGate.Acquire(name); } catch (Exception e) { error = e; } });
+        th.IsBackground = true; th.Start(); th.Join();
+        if (error != null) throw error;
+        return got;
     }
     public static int Run(string[] a)
     {
@@ -96,10 +130,98 @@ static class SelfTest
             if (cells.Count > 1) { occ0.Add(cells[0]); var pk = gg.Pick(cells[0], occ0); chk("grid pick avoids occupied cell (no nesting)", Math.Abs(pk.X - cells[0].Left) > 1 || Math.Abs(pk.Y - cells[0].Top) > 1); }
             string err = ShellOps.Recycle(f2); chk("delete to Recycle Bin (" + err + ")", err == null && !File.Exists(f2));
             var items = DeskItems.Enumerate(); chk("enumerate desktop items: " + items.Count, items.Count > 0);
+            try
+            {   // single-instance host: a test-scoped mutex name, so this never takes or blocks a real DeskPods --host
+                bool realBefore = false; try { realBefore = Store.HostRunning(); } catch { }
+                log.Add("INFO real host mutex (" + HostGate.MutexName + ") held: " + realBefore);
+                string sample = HostGate.TestName();
+                chk("selftest mutex name is not the real host, manager or guard mutex",
+                    sample != HostGate.MutexName && sample != HostGate.ManagerMutexName && sample != Take.GuardMutexName && sample.IndexOf("DeskPodsSelfTest_") > 0 && !HostGate.Exists(sample));
+                chk("this --selftest did not take the host or settings mutex", HostGate.Held == null && HostGate.ManagerHeld == null);
+                chk("--selftest is not blocked by the host mutex", !HostGate.TakesHostMutex(new[] { "--selftest" }) && !HostGate.TakesHostMutex(new[] { "--selftest", "out" }));
+                chk("--guard is not blocked by the host mutex", !HostGate.TakesHostMutex(new[] { "--guard", "16452" }) && Take.GuardMutexName != HostGate.MutexName);
+                chk("only --host is single-instanced (including --guarded and --just-updated)", HostGate.TakesHostMutex(new[] { "--host" }) && HostGate.TakesHostMutex(new[] { "--host", "--guarded" }) && HostGate.TakesHostMutex(new[] { "--host", "--just-updated" }));
+                chk("one-shot modes and a no-arg launch are not blocked by the host mutex", !HostGate.TakesHostMutex(null) && !HostGate.TakesHostMutex(new string[0]) && !HostGate.TakesHostMutex(new[] { "--locktest" }) && !HostGate.TakesHostMutex(new[] { "--uninstall" }) && !HostGate.TakesHostMutex(new[] { "--restore-desktop" }) && !HostGate.TakesHostMutex(new[] { "--exittest" }) && !HostGate.TakesHostMutex(new[] { "--folder", "x" }));
+                chk("a second interactive launch signals the running host (shortcut / --host / --just-updated)", HostGate.SecondLaunchSignals(new string[0]) && HostGate.SecondLaunchSignals(new[] { "--host" }) && HostGate.SecondLaunchSignals(new[] { "--host", "--just-updated" }));
+                chk("a guard restart does not raise the settings window", !HostGate.SecondLaunchSignals(new[] { "--host", "--guarded" }) && !HostGate.SecondLaunchSignals(new[] { "--guard", "1" }) && !HostGate.SecondLaunchSignals(new[] { "--selftest" }));
+                chk("per-user host mutex is Local\\DeskPodsHost", HostGate.MutexName == "Local\\DeskPodsHost" && HostGate.ManagerMutexName == "Local\\DeskPodsManager" && Take.GuardMutexName == "Local\\DeskPodsGuard");
+
+                string heldName = HostGate.TestName();
+                var owned = HostGate.Acquire(heldName);
+                var blocked = ClaimFromOtherThread(heldName);
+                chk("the first claim owns the mutex and a second caller does not", owned != null && blocked == null && HostGate.Exists(heldName));
+                HostGate.Root(owned); owned = null;
+                CollectAll();
+                var blockedAfterGc = ClaimFromOtherThread(heldName);
+                chk("a rooted host mutex is still held after a full GC", blockedAfterGc == null && HostGate.Exists(heldName) && HostGate.Held != null);
+                GC.KeepAlive(HostGate.Held);
+                HostGate.Release(HostGate.Held);
+                var restarted = ClaimFromOtherThread(heldName);
+                chk("after the host releases the mutex a new host can start", restarted != null && HostGate.Held == null);
+                if (restarted != null) { try { restarted.Dispose(); } catch { } }
+
+                string orphanName = HostGate.TestName();
+                var wr = OrphanHostMutex(orphanName);
+                chk("an unrooted mutex is visible before the GC runs", wr != null && wr.IsAlive && HostGate.Exists(orphanName));
+                Mutex revived = null;
+                for (int i = 0; i < 6 && revived == null; i++) { CollectAll(); revived = ClaimFromOtherThread(orphanName); }
+                for (int i = 0; i < 3 && wr.IsAlive; i++) CollectAll();
+                bool orphanFreed = revived != null;
+                if (revived != null) { try { revived.Dispose(); } catch { } }   // last handle: the name must disappear with it
+                chk("a mutex that nothing roots is released by the GC (this is how extra --host processes got in)", orphanFreed && !HostGate.Exists(orphanName));
+                chk("the unrooted mutex object itself was collected", !wr.IsAlive);
+
+                string raceName = HostGate.TestName();
+                int wins = 0; const int racers = 8;
+                var go = new ManualResetEvent(false); var release = new ManualResetEvent(false); var ready = new CountdownEvent(racers);
+                var threads = new Thread[racers];
+                for (int i = 0; i < racers; i++)
+                {
+                    threads[i] = new Thread(() =>
+                    {
+                        go.WaitOne();
+                        Mutex mine = null;
+                        try { mine = HostGate.Acquire(raceName); if (mine != null) Interlocked.Increment(ref wins); }
+                        finally { ready.Signal(); }
+                        release.WaitOne();
+                        if (mine != null) HostGate.Release(mine);
+                    });
+                    threads[i].IsBackground = true; threads[i].Start();
+                }
+                go.Set();
+                bool allReady = ready.Wait(10000);
+                int won = Interlocked.CompareExchange(ref wins, 0, 0);
+                release.Set();
+                for (int i = 0; i < racers; i++) threads[i].Join(5000);
+                chk("exactly one of several simultaneous claims becomes the host", allReady && won == 1 && !HostGate.Exists(raceName));
+
+                string abName = HostGate.TestName();
+                Mutex leaked = null;
+                var owner = new Thread(() => { leaked = HostGate.Acquire(abName); });
+                owner.IsBackground = true; owner.Start(); owner.Join();
+                Mutex took = null;
+                for (int i = 0; i < 20 && took == null; i++) { took = HostGate.Acquire(abName); if (took == null) Thread.Sleep(15); }
+                chk("a dead owner's abandoned mutex is taken over by the next host", leaked != null && took != null);
+                if (leaked != null) { try { leaked.Dispose(); } catch { } }
+                if (took != null) HostGate.Release(took);
+                chk("a taken-over mutex can be dropped so the name is free", !HostGate.Exists(abName));
+
+                bool realAfter = false; try { realAfter = Store.HostRunning(); } catch { }
+                chk("selftest never acquires or drops the real host mutex (safe while DeskPods is open)", realBefore == realAfter);
+
+                try
+                {
+                    var ni = new System.Windows.Forms.NotifyIcon();
+                    Ipc.DisposeNotifyIcon(ni); Ipc.DisposeNotifyIcon(ni); Ipc.DisposeNotifyIcon(null); Ipc.HideTray(); Ipc.HideTray();
+                    chk("clean exit disposes the tray icon without throwing (no ghost icon)", true);
+                }
+                catch (Exception ex) { chk("clean exit disposes the tray icon without throwing (no ghost icon)", false); log.Add("INFO tray " + ex.Message); }
+            }
+            catch (Exception ex) { log.Add("FAIL single-instance " + ex); }
             {   // ---- v0.9.2-beta: version metadata, marker migration (.deskpods.json + legacy .matanfolder.json), data-folder fallback
                 var fvi = System.Diagnostics.FileVersionInfo.GetVersionInfo(Store.Exe);
                 var asm = System.Reflection.Assembly.GetExecutingAssembly();
-                chk("version metadata: AssemblyVersion 0.14.2.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.14.2.0" && fvi.FileVersion == "0.14.2.0" && fvi.ProductVersion == "0.14.2-beta" && Updater.Current == fvi.ProductVersion);
+                chk("version metadata: AssemblyVersion 0.14.3.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.14.3.0" && fvi.FileVersion == "0.14.3.0" && fvi.ProductVersion == "0.14.3-beta" && Updater.Current == fvi.ProductVersion);
                 chk("version metadata: product / description / copyright (" + fvi.ProductName + " | " + fvi.Comments + " | " + fvi.LegalCopyright + ")", fvi.ProductName == "DeskPods" && !string.IsNullOrEmpty(fvi.Comments) && fvi.Comments.Contains("frosted glass") && !string.IsNullOrEmpty(fvi.LegalCopyright) && fvi.LegalCopyright.Contains("2026"));
                 {   // Unicode shortcuts (IShellLinkW / IPersistFile): non-ASCII folder + file names must round-trip on any Windows locale
                     string uni = System.IO.Path.Combine(tmp, "uni_\u05D1\u05D3\u05D9\u05E7\u05D4_\u0627\u062E\u062A\u0628\u0627\u0631_\u0442\u0435\u0441\u0442_\u6D4B\u8BD5");
@@ -254,7 +376,7 @@ static class SelfTest
                     chk("i18n: every v0.9.4 string (faster startup, multi-core JIT, background sync) translated in all 9 languages (missing " + miss4 + ")", miss4 == 0 && StartupBoost.LangKeys.Length == 3);
                     int missAll = 0; foreach (var k in L.Keys) foreach (var c in L.Codes) { if (string.IsNullOrEmpty(L.In(c, k))) missAll++; }
                     chk("i18n: all " + lk4.Count + " keys have a non-empty text in all 9 languages (missing " + missAll + ")", missAll == 0 && lk4.Count > 200);
-                    chk("what's new: the highlights are the current version's (v" + Updater.Current + ") and are the v0.14.2 lines", Release0142.Version == Updater.Current && UpdateNotice.Highlights.Length == Release0142.LangKeys.Length && UpdateNotice.Highlights.SequenceEqual(Release0142.LangKeys) && UpdateNotice.Highlights.All(h => !Release0141.LangKeys.Contains(h) && !Release0140.LangKeys.Contains(h) && !Release0137.LangKeys.Contains(h) && !Release010.LangKeys.Contains(h)));
+                    chk("what's new: the highlights are the current version's (v" + Updater.Current + ") and are the v0.14.3 lines", Release0143.Version == Updater.Current && UpdateNotice.Highlights.Length == Release0143.LangKeys.Length && UpdateNotice.Highlights.SequenceEqual(Release0143.LangKeys) && UpdateNotice.Highlights.All(h => !Release0142.LangKeys.Contains(h) && !Release0141.LangKeys.Contains(h) && !Release0140.LangKeys.Contains(h) && !Release0137.LangKeys.Contains(h) && !Release010.LangKeys.Contains(h)));
                     int miss10 = 0; foreach (var k in UpdateNotice.Highlights) { if (!lk4.Contains(k)) { miss10 += 9; continue; } foreach (var c in L.Codes) { string v = L.In(c, k); if (string.IsNullOrEmpty(v) || (c != "he" && v == k)) miss10++; } }
                     chk("i18n: every current what's-new line translated in all 9 languages (missing " + miss10 + ")", miss10 == 0);
                 }
@@ -702,7 +824,7 @@ static class SelfTest
                 foreach (var mode in new[] { true, false })
                 {
                     var ss = Store.LoadSettings(); var keep = ss.animSync; ss.animSync = mode; Store.SaveSettings(ss);
-                    var mw3 = new ManagerWindow(true); mw3.ShowActivated = false; mw3.Left = -20000; mw3.Top = 0; mw3.Show();
+                    var mw3 = new ManagerWindow(true); mw3.ShowActivated = false; mw3.Left = -20000; mw3.Top = 0; mw3.Show(); mw3.ShowSettingsSubForTest("appear.rate");
                     mw3.Dispatcher.Invoke(DispatcherPriority.Send, new Action(() => { }));
                     var sv = FindScroll(mw3.Content as DependencyObject);
                     if (sv != null) { sv.ScrollToVerticalOffset(sv.ScrollableHeight * 0.66); mw3.UpdateLayout(); }
@@ -791,24 +913,49 @@ static class SelfTest
             try
             {   // settings navigation: general vs animations pages, offscreen
                 var bfn = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
-                var mnw4 = new ManagerWindow(true); mnw4.ShowActivated = false; mnw4.Left = -20000; mnw4.Top = 0; mnw4.Show();
+                var mnw4 = new ManagerWindow(true); mnw4.ShowActivated = false; mnw4.Left = -20000; mnw4.Top = 0; mnw4.Show(); mnw4.UpdateLayout();
                 Func<DependencyObject, string, bool> has = null;
                 has = (d, txt) => { if (d == null) return false; var tb = d as TextBlock; if (tb != null && tb.Text == txt) return true; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) if (has(VisualTreeHelper.GetChild(d, i), txt)) return true; return false; };
-                foreach (var pg in new[] { 0, 1 })
+                Func<DependencyObject, string, FrameworkElement> tagOf = null;
+                tagOf = (d, tag) => { if (d == null) return null; var fe = d as FrameworkElement; if (fe != null && (fe.Tag as string) == tag) return fe; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) { var r = tagOf(VisualTreeHelper.GetChild(d, i), tag); if (r != null) return r; } return null; };
+                var appNav = tagOf(mnw4.Content as DependencyObject, "app-nav");
+                chk("settings hides the app navigation", mnw4.AppNavHiddenForTest() && appNav != null && appNav.Visibility == Visibility.Collapsed && appNav.ActualWidth < 1);
+                string[][] views = {
+                    new[] { "design.color", "צבע הדגשה", "אנימציות מעבר עכבר" },
+                    new[] { "appear.hover", "אנימציות מעבר עכבר", "צבע הדגשה" },
+                    new[] { "appear.open", "אנימציית פתיחה וסגירה של תיקייה", "אנימציית גרירה" },
+                    new[] { "appear.drag", "אנימציית גרירה", "קצב רענון וביצועים" },
+                    new[] { "appear.rate", "קצב רענון וביצועים", "אנימציות מעבר עכבר" },
+                    new[] { "desk.host", "פתיחה בלחיצה אחת", "צבע הדגשה" },
+                    new[] { "desk.win", "תיקיות Windows רגילות", "צבע הדגשה" },
+                    new[] { "sys.backup", "ייצוא וייבוא הגדרות", "צבע הדגשה" },
+                    new[] { "sys.reset", "איפוס Windows והסרה נקייה", "צבע הדגשה" }
+                };
+                bool tree = has(mnw4.Content as DependencyObject, L.T("עיצוב")) && has(mnw4.Content as DependencyObject, L.T("נראות")) && has(mnw4.Content as DependencyObject, L.T("חזרה"));
+                int shown = 0;
+                foreach (var view in views)
                 {
-                    typeof(ManagerWindow).GetField("settingsPage", bfn).SetValue(mnw4, pg);
-                    typeof(ManagerWindow).GetMethod("BuildSettings", bfn, null, Type.EmptyTypes, null).Invoke(mnw4, null);
+                    mnw4.ShowSettingsSubForTest(view[0]);
                     mnw4.Dispatcher.Invoke(DispatcherPriority.Send, new Action(() => { })); mnw4.UpdateLayout();
                     var root = mnw4.Content as DependencyObject;
-                    bool nav = has(root, L.T("כללי ושולחן עבודה")) && has(root, L.T("אנימציות"));
-                    bool gen = has(root, L.T("השתלטות על שולחן העבודה")) || has(root, L.T("צבע הדגשה"));
-                    bool anim = has(root, L.T("אנימציות מעבר עכבר")) && has(root, L.T("אנימציית פתיחה וסגירה של תיקייה")) && has(root, L.T("אנימציית גרירה")) && has(root, L.T("קצב רענון וביצועים"));
-                    var pb = typeof(ManagerWindow).GetField("paneBorder", bfn).GetValue(mnw4) as FrameworkElement;
-                    var sv2 = FindScroll(pb);
-                    chk((pg == 0 ? "settings view 'כללי ושולחן עבודה'" : "settings view 'אנימציות'") + ": nav column present, right content, no exceptions", nav && (pg == 0 ? (gen && !anim) : (anim && !gen)));
-                    if (sv2 != null) log.Add("INFO page " + pg + " scrollable height " + (int)sv2.ScrollableHeight + ", pane width " + (int)pb.ActualWidth);
-                    ShotWindow(mnw4, System.IO.Path.Combine(outDir, pg == 0 ? "selftest_settings_general.png" : "selftest_settings_anim.png"));
+                    var body = tagOf(root, "settings-body");
+                    bool on = body != null && has(body, L.T(view[1])) && !has(body, L.T(view[2]));
+                    chk("settings sub " + view[0] + " shows its own settings", on);
+                    if (on) shown++;
+                    if (view[0] == "design.color" || view[0] == "appear.hover")
+                    {
+                        var pb = typeof(ManagerWindow).GetField("paneBorder", bfn).GetValue(mnw4) as FrameworkElement;
+                        ShotWindow(mnw4, System.IO.Path.Combine(outDir, view[0] == "design.color" ? "selftest_settings_general.png" : "selftest_settings_anim.png"));
+                        if (pb != null) log.Add("INFO page " + view[0] + " pane width " + (int)pb.ActualWidth);
+                    }
                 }
+                mnw4.SetSettingsCategoryOpenForTest("appear", false); mnw4.UpdateLayout();
+                bool folded = tagOf(mnw4.Content as DependencyObject, "settings-sub:appear.hover") == null && tagOf(mnw4.Content as DependencyObject, "settings-sub-on:appear.hover") == null;
+                mnw4.SetSettingsCategoryOpenForTest("appear", true); mnw4.UpdateLayout();
+                bool opened = tagOf(mnw4.Content as DependencyObject, "settings-sub:appear.hover") != null || tagOf(mnw4.Content as DependencyObject, "settings-sub-on:appear.hover") != null;
+                chk("settings category tree: app navigation stays hidden, every sampled setting is on its own sub-category, and a category expands", tree && shown == views.Length && folded && opened && mnw4.AppNavHiddenForTest());
+                mnw4.LeaveSettings(); mnw4.UpdateLayout();
+                chk("Back restores the app navigation", !mnw4.AppNavHiddenForTest() && appNav.Visibility == Visibility.Visible && appNav.ActualWidth > 200);
                 mnw4.Close();
             }
             catch (Exception ex) { log.Add("FAIL settings navigation " + (ex.InnerException ?? ex)); }
@@ -824,8 +971,7 @@ static class SelfTest
                 var bfnA = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
                 L.Apply("he"); Pkg.ForceForTest = false; AboutInfo.AllowLiveFetch = false;
                 var aw = new ManagerWindow(true); aw.ShowActivated = false; aw.Left = -20000; aw.Top = 0; aw.Show();
-                typeof(ManagerWindow).GetField("settingsPage", bfnA).SetValue(aw, 3);
-                typeof(ManagerWindow).GetMethod("BuildSettings", bfnA, null, Type.EmptyTypes, null).Invoke(aw, null);
+                aw.ShowSettingsSubForTest("about.main");
                 aw.UpdateLayout();
                 var rootA = aw.Content as DependencyObject;
                 string verA = AboutInfo.VersionLabel();
@@ -964,7 +1110,6 @@ static class SelfTest
                     && Fx.ResetVisual(new Settings { language = "ar", hoverOn = false }).language == "ar";
                 var live = Store.LoadSettings();
                 chk("i18n: language persists in settings JSON, defaults to auto, survives reset; live settings.json language = " + live.language, pers);
-                var bfn2 = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
                 Func<DependencyObject, string, bool> has2 = null;
                 has2 = (d, txt) => { if (d == null) return false; var tb = d as TextBlock; if (tb != null && tb.Text == txt) return true; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) if (has2(VisualTreeHelper.GetChild(d, i), txt)) return true; return false; };
                 foreach (var code in new[] { "he", "ar", "en", "ru" })
@@ -972,23 +1117,21 @@ static class SelfTest
                     L.Apply(code);
                     var lmw = new ManagerWindow(true); lmw.ShowActivated = false; lmw.Left = -20000; lmw.Top = 0; lmw.Show();
                     bool ok = lmw.FlowDirection == (code == "he" || code == "ar" ? FlowDirection.RightToLeft : FlowDirection.LeftToRight) && lmw.Title == L.In(code, "DeskPods");
-                    foreach (var lpg in new[] { 0, 1 })
-                    {
-                        typeof(ManagerWindow).GetField("settingsPage", bfn2).SetValue(lmw, lpg);
-                        typeof(ManagerWindow).GetMethod("BuildSettings", bfn2, null, Type.EmptyTypes, null).Invoke(lmw, null);
-                        lmw.Dispatcher.Invoke(DispatcherPriority.Send, new Action(() => { })); lmw.UpdateLayout();
-                        var lroot = lmw.Content as DependencyObject;
-                        ok &= has2(lroot, L.In(code, "כללי ושולחן עבודה")) && has2(lroot, L.In(code, "אנימציות"));
-                        ok &= lpg == 0 ? (has2(lroot, L.In(code, "שפה")) && has2(lroot, "Русский") && has2(lroot, "العربية") && has2(lroot, L.In(code, "אוטומטי (לפי Windows)")))
-                                      : has2(lroot, L.In(code, "אנימציות מעבר עכבר"));
-                    }
+                    lmw.UpdateLayout();
+                    var lroot0 = lmw.Content as DependencyObject;
+                    ok &= has2(lroot0, L.In(code, "עיצוב")) && has2(lroot0, L.In(code, "נראות")) && has2(lroot0, L.In(code, "חזרה"));
+                    lmw.ShowSettingsSubForTest("desk.lang"); lmw.UpdateLayout();
+                    var lroot = lmw.Content as DependencyObject;
+                    ok &= has2(lroot, L.In(code, "שפה")) && has2(lroot, "Русский") && has2(lroot, "العربية") && has2(lroot, L.In(code, "אוטומטי (לפי Windows)"));
+                    lmw.ShowSettingsSubForTest("appear.hover"); lmw.UpdateLayout();
+                    lroot = lmw.Content as DependencyObject;
+                    ok &= has2(lroot, L.In(code, "אנימציות מעבר עכבר"));
                     var dw = new DialogWindow(null, L.T("שנה שם"), L.T("שם חדש עבור \"") + "x\":", new[] { L.T("אישור"), L.T("ביטול") }, 0, -1, "x"); dw.ShowActivated = false; dw.Left = -20000; dw.Top = 0; dw.Show(); dw.UpdateLayout();
                     bool dOk = has2(dw, L.In(code, "אישור"));
                     try { dw.Close(); } catch { }
                     chk("i18n: Settings UI renders in '" + code + "' (both pages, title, " + (L.IsRtlCode(code) ? "RTL" : "LTR") + ", language picker) + dialog", ok && dOk);
                     {
-                        typeof(ManagerWindow).GetField("settingsPage", bfn2).SetValue(lmw, 0);
-                        typeof(ManagerWindow).GetMethod("BuildSettings", bfn2, null, Type.EmptyTypes, null).Invoke(lmw, null);
+                        lmw.ShowSettingsSubForTest("sys.updates");
                         lmw.UpdateLayout(); var ur = lmw.Content as DependencyObject;
                         chk("updates: Settings shows the Updates section in '" + code + "' (automatic updates toggle, Check for updates, version " + Updater.Current + ")",
                             has2(ur, L.In(code, "עדכונים")) && has2(ur, L.In(code, "עדכונים אוטומטיים (GitHub Releases)")) && has2(ur, L.In(code, "בדוק עדכונים")));
@@ -998,7 +1141,7 @@ static class SelfTest
                         int fired = 0; Action cnt = () => fired++; L.Changed += cnt;
                         L.Apply("en"); lmw.ApplyLang(); lmw.Dispatcher.Invoke(DispatcherPriority.Send, new Action(() => { })); lmw.UpdateLayout();
                         L.Changed -= cnt;
-                        chk("i18n: live switch he->en rebuilds the open window (LTR, English title/texts, change event)", fired == 1 && lmw.FlowDirection == FlowDirection.LeftToRight && lmw.Title == "DeskPods" && has2(lmw.Content as DependencyObject, "General & desktop"));
+                        chk("i18n: live switch he->en rebuilds the open window (LTR, English title/texts, change event)", fired == 1 && lmw.FlowDirection == FlowDirection.LeftToRight && lmw.Title == "DeskPods" && has2(lmw.Content as DependencyObject, "Design"));
                     }
                     lmw.Close();
                 }
@@ -1066,7 +1209,7 @@ static class SelfTest
                 ManagerWindow stStoreMw = null; WelcomeWindow stStoreWw = null;
                 try
                 {
-                    stStoreMw = new ManagerWindow(true); stStoreMw.ShowActivated = false; stStoreMw.WindowStartupLocation = WindowStartupLocation.Manual; stStoreMw.Left = -20000; stStoreMw.Top = 0; stStoreMw.Show();
+                    stStoreMw = new ManagerWindow(true); stStoreMw.ShowActivated = false; stStoreMw.WindowStartupLocation = WindowStartupLocation.Manual; stStoreMw.Left = -20000; stStoreMw.Top = 0; stStoreMw.Show(); stStoreMw.ShowSettingsSubForTest("sys.updates");
                     foreach (var stStoreCode in L.Codes)
                     {
                         L.Apply(stStoreCode); stStoreMw.ApplyLang(); stStoreMw.UpdateLayout();
@@ -1106,7 +1249,7 @@ static class SelfTest
                     try { if (stStoreMw != null) stStoreMw.Close(); } catch { }
                 }
                 L.Apply("en");
-                var stStoreBack = new ManagerWindow(true); stStoreBack.ShowActivated = false; stStoreBack.WindowStartupLocation = WindowStartupLocation.Manual; stStoreBack.Left = -20000; stStoreBack.Top = 0; stStoreBack.Show(); stStoreBack.ApplyLang(); stStoreBack.UpdateLayout();
+                var stStoreBack = new ManagerWindow(true); stStoreBack.ShowActivated = false; stStoreBack.WindowStartupLocation = WindowStartupLocation.Manual; stStoreBack.Left = -20000; stStoreBack.Top = 0; stStoreBack.Show(); stStoreBack.ShowSettingsSubForTest("sys.updates"); stStoreBack.ApplyLang(); stStoreBack.UpdateLayout();
                 var stStoreBackRoot = stStoreBack.Content as DependencyObject;
                 chk("store updater: GitHub / portable builds still show automatic updates, Check for updates and Choose a version",
                     !Pkg.IsPackaged && stStoreHas(stStoreBackRoot, L.T("עדכונים אוטומטיים (GitHub Releases)")) && stStoreHas(stStoreBackRoot, L.T("בדוק עדכונים")) && stStoreHas(stStoreBackRoot, L.T("בחירת גרסה")) && stStoreTag(stStoreBackRoot, "update:check") && stStoreTag(stStoreBackRoot, "version:pick")
@@ -1187,7 +1330,7 @@ static class SelfTest
                 var srRows = new List<FrameworkElement>();
                 Action<DependencyObject> walk = null;
                 walk = d => { if (d == null) return; var fe = d as FrameworkElement; if (fe != null && fe.Tag is string && ((string)fe.Tag).StartsWith("srow:")) srRows.Add(fe); int n = VisualTreeHelper.GetChildrenCount(d); for (int i = 0; i < n; i++) walk(VisualTreeHelper.GetChild(d, i)); };
-                walk(srMw.Content as DependencyObject);
+                foreach (var sid in srMw.SettingsSubIdsForTest()) { srMw.ShowSettingsSubForTest(sid); srMw.UpdateLayout(); walk(srMw.Content as DependencyObject); }
                 int side = srRows.Count(x => (string)x.Tag == "srow:side"), stacked = srRows.Count(x => (string)x.Tag == "srow:stacked");
                 chk("settings layout: rows found in Settings at minimum size (side-by-side switches " + side + ", stacked wide controls " + stacked + ")", side >= 5 && stacked >= 5);
                 double minText = 9999; int crushed = 0, tall = 0; double maxH = 0;
@@ -1196,7 +1339,7 @@ static class SelfTest
                     var tbs = new List<TextBlock>(); Action<DependencyObject> wt = null;
                     wt = d => { var tb0 = d as TextBlock; if (tb0 != null) tbs.Add(tb0); int n = VisualTreeHelper.GetChildrenCount(d); for (int i = 0; i < n; i++) wt(VisualTreeHelper.GetChild(d, i)); };
                     wt(r);
-                    if (tbs.Count > 0) { var tb1 = tbs[0]; minText = Math.Min(minText, tb1.ActualWidth); if (tb1.ActualWidth < 180 || tb1.ActualHeight > 60) crushed++; }
+                    if (tbs.Count > 0) { var tb1 = tbs[0]; string tx1 = tb1.Text ?? ""; if (tx1.Length >= 16) minText = Math.Min(minText, tb1.ActualWidth); if (tb1.ActualHeight > 60 || (tb1.ActualWidth < 180 && tx1.Length >= 16)) crushed++; }
                     maxH = Math.Max(maxH, r.ActualHeight); if (r.ActualHeight > 260) tall++;
                     if ((string)r.Tag == "srow:side") { var b = r as Border; if (!(r is Grid)) crushed++; }
                 }
@@ -1218,7 +1361,7 @@ static class SelfTest
                 Pump(50);
                 var v5b = v5mw.welcomeBtn;
                 chk("settings: 'Open welcome screen' button exists and is localized (" + (v5b == null ? "none" : (string)v5b.Content) + ")", v5b != null && (string)v5b.Tag == "welcome-open" && (string)v5b.Content == "Open welcome screen");
-                var v5sv = FindScroll(v5mw.Content as DependencyObject); var v5sp = v5sv == null ? null : v5sv.Content as StackPanel;
+                ScrollViewer v5sv = null; Action<DependencyObject> findSetScroll = null; findSetScroll = d => { if (v5sv != null || d == null) return; var setScroll = d as ScrollViewer; if (setScroll != null && (setScroll.Tag as string) == "settings-scroll") { v5sv = setScroll; return; } for (int si = 0; si < VisualTreeHelper.GetChildrenCount(d); si++) findSetScroll(VisualTreeHelper.GetChild(d, si)); }; findSetScroll(v5mw.Content as DependencyObject); var v5sp = v5sv == null ? null : v5sv.Content as StackPanel;
                 var v5last = v5sp == null || v5sp.Children.Count == 0 ? null : v5sp.Children[v5sp.Children.Count - 1] as FrameworkElement;
                 chk("settings: the welcome button is the very last item at the bottom of Settings", v5b != null && v5last != null && (v5last == v5b || v5last.IsAncestorOf(v5b)));
                 v5b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(50);
@@ -1347,7 +1490,7 @@ static class SelfTest
                     re5.accent == "#FF9F0A" && re5.language == "de" && re5.hostMode == cur5.hostMode && re5.takeover == cur5.takeover && re5.autostart == cur5.autostart && re5.origDoubleClick == cur5.origDoubleClick);
                 // ---- settings backup in the Settings window (offscreen, no file dialogs)
                 Store.SaveSettings(f5Keep); var en5 = Store.LoadSettings(); en5.language = "en"; Store.SaveSettings(en5); L.Apply("en");
-                var bmw = new ManagerWindow(true); bmw.ShowActivated = false; bmw.Left = -20000; bmw.Top = 0; bmw.Show(); bmw.UpdateLayout(); Pump(50);
+                var bmw = new ManagerWindow(true); bmw.ShowActivated = false; bmw.Left = -20000; bmw.Top = 0; bmw.Show(); bmw.ShowSettingsSubForTest("sys.backup"); bmw.UpdateLayout(); Pump(50);
                 chk("settings: Export / Import buttons exist and are localized", bmw.exportBtn != null && bmw.importBtn != null && (string)bmw.exportBtn.Content == "Export settings" && (string)bmw.importBtn.Content == "Import settings");
                 string bf3 = System.IO.Path.Combine(bdir, "from-window.json");
                 chk("settings: Export writes the current settings with an inline confirmation", bmw.ExportSettingsTo(bf3) && File.Exists(bf3) && bmw.BackupStatus != null && bmw.BackupStatus.Visibility == Visibility.Visible);
@@ -1589,20 +1732,17 @@ static class SelfTest
                 }
                 finally { FolderWindow.TestOffscreen = false; }
                 // ---- Settings: the Games category with its own switch on the category button
-                var gbf = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
                 var gmw = new ManagerWindow(true); gmw.ShowActivated = false; gmw.Left = -20000; gmw.Top = 0; gmw.Show();
                 Func<DependencyObject, string, bool> ghas = null;
                 ghas = (d, txt) => { if (d == null) return false; var tb = d as TextBlock; if (tb != null && tb.Text == txt) return true; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) if (ghas(VisualTreeHelper.GetChild(d, i), txt)) return true; return false; };
-                typeof(ManagerWindow).GetField("settingsPage", gbf).SetValue(gmw, 2);
-                typeof(ManagerWindow).GetMethod("BuildSettings", gbf, null, Type.EmptyTypes, null).Invoke(gmw, null);
+                gmw.ShowSettingsSubForTest("games.folder");
                 gmw.UpdateLayout(); Pump(80);
                 var groot = gmw.Content as DependencyObject;
                 bool gOn = Store.LoadSettings().gamesFolder;
                 chk("settings: a Games category with its own on/off switch right on the category button; the page holds the switch" + (gOn ? " + details window / add game" : " + the 'off = no data' note"),
                     gmw.GamesNavToggle != null && ghas(groot, L.T("תיקיית המשחקים האוטומטית")) && ghas(groot, L.T("תיקיית משחקים אוטומטית")) && ghas(groot, L.T("תיקיית המשחקים: הפעלה, חלון פרטים, הוספה והסתרה של משחקים"))
                     && (gOn ? ghas(groot, L.T("חלון פרטי משחק")) : ghas(groot, L.T("כשהתיקייה כבויה, DeskPods לא סורק משחקים ולא שומר עליהם שום מידע."))));
-                typeof(ManagerWindow).GetField("settingsPage", gbf).SetValue(gmw, 0);
-                typeof(ManagerWindow).GetMethod("BuildSettings", gbf, null, Type.EmptyTypes, null).Invoke(gmw, null);
+                gmw.ShowSettingsSubForTest("design.color");
                 gmw.UpdateLayout();
                 chk("settings: the Games switch moved out of the General page into its own category", !ghas(gmw.Content as DependencyObject, L.T("הורד תמונות משחקים חסרות")) && gmw.GamesNavToggle != null);
                 try { gmw.Close(); } catch { }

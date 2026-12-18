@@ -50,11 +50,11 @@ static class WidgetSelfTest
                 File.Exists(f) && WidgetStore.DefaultAdded.SequenceEqual(new[] { "stocks", "music", "clock", "weather", "perf", "timer", "calendar", "listen" }) && WidgetStore.DefaultOn.SequenceEqual(new[] { "clock", "calendar" })
                 && WidgetStore.DefaultAdded.All(k => d.Get(k).added) && d.clock.on && d.calendar.on
                 && new[] { "stocks", "music", "weather", "perf", "timer", "listen" }.All(k => d.Get(k).added && !d.Get(k).on)
-                && WidgetStore.Kinds.Except(WidgetStore.DefaultAdded).All(k => !d.Get(k).added && !d.Get(k).on) && d.pins.Count == 0);
+                && WidgetStore.Kinds.Except(WidgetStore.DefaultAdded).All(k => !d.Get(k).added && !d.Get(k).on) && !d.discord.on && !d.discord.added && WidgetStore.Kinds.Contains("discord") && d.pins.Count == 0);
             string keepF = Path.Combine(tmp, "wt_keep.json"); WidgetStore.PathOverride = keepF; WidgetStore.Save(new WidgetsCfg());
             var kept = WidgetStore.Load(); WidgetStore.PathOverride = f;
             chk("widgets: an existing setup is kept (fresh-install defaults are not applied again, and the other widgets stay off so nothing extra goes online)",
-                WidgetStore.DefaultAdded.All(k => !kept.Get(k).added && !kept.Get(k).on) && !d.stocks.on && !d.music.on && !d.weather.on);
+                WidgetStore.DefaultAdded.All(k => !kept.Get(k).added && !kept.Get(k).on) && !kept.discord.on && !kept.discord.added && !d.stocks.on && !d.music.on && !d.weather.on);
             chk("widgets: a broken settings file falls back to defaults", WidgetStore.Parse("{not json").watch.Count > 0 && WidgetStore.Parse("").clock != null);
             WidgetStore.Update(c => { c.clock.on = true; c.clock.design = "analog"; c.watch.Add("NVDA"); c.pins.Add(new WCfg { id = "p1", sym = "BTC-USD", on = true }); });
             var r = WidgetStore.Load();
@@ -292,8 +292,9 @@ static class WidgetSelfTest
                     new StoreItem { Key = "cw:b.two", Name = "Zulu", Repo = "", Updated = new DateTime(2026, 12, 10), Recommended = true, ByDeveloper = true, Verified = true },
                     new StoreItem { Key = "cw:c.three", Name = "Mike", Repo = "other/mike", Updated = new DateTime(2026, 11, 1) } };
                 var all = off.Concat(com).ToList();
-                chk("store app: official widgets are ours (made by the developer + verified), the recommended ones are marked", off.Count == WidgetStore.Kinds.Length && off.All(x => x.Official && x.ByDeveloper && x.Verified == !WidgetStore.CreatorOnly.Contains(x.Key) && x.Author == "MatanBoo")
-                    && off.Where(x => x.Recommended).Select(x => x.Key).SequenceEqual(WidgetStore.Recommended) && off.First(x => x.Key == "clock").Added && !off.First(x => x.Key == "timer").Added);
+                chk("store app: official widgets are ours (made by the developer + verified), the recommended ones are marked; Discord stays listed with no developer badge", off.Count == WidgetStore.Kinds.Length && off.All(x => x.Official && x.Author == "MatanBoo" && x.ByDeveloper == !WidgetStore.HidesDeveloperBadge(x.Key) && x.Verified == (!WidgetStore.HidesDeveloperBadge(x.Key) && !WidgetStore.CreatorOnly.Contains(x.Key)))
+                    && off.Where(x => x.Recommended).Select(x => x.Key).SequenceEqual(WidgetStore.Recommended) && off.First(x => x.Key == "clock").Added && !off.First(x => x.Key == "timer").Added
+                    && !off.First(x => x.Key == "discord").ByDeveloper && !off.First(x => x.Key == "discord").Recommended && !off.First(x => x.Key == "discord").Verified && off.Where(x => x.Key != "discord").All(x => x.ByDeveloper));
                 chk("store app: filter shows all / only official / only community", StoreQuery.Filter(all, "all", null).Count == all.Count && StoreQuery.Filter(all, "official", null).All(x => x.Official)
                     && StoreQuery.Filter(all, "community", null).Count == 3);
                 chk("store app: chips filter by recommended / created by the developer / verified (together = all of them)", StoreQuery.Filter(all, "community", new[] { "verified" }).Count == 2

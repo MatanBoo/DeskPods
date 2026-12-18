@@ -15,7 +15,7 @@ partial class ManagerWindow
     string pendingJumpTitle, pendingJumpDesc;
     public string LastRevealedSetting;
     public string SearchFocusTarget;
-    bool globalOpen, settingsIndexing;
+    bool globalOpen, settingsIndexing, settingsSearchOpen;
     List<AppSearchHit> settingsHits;
     string settingsHitsLang;
     readonly List<string> settingsTabTitles = new List<string>();
@@ -24,7 +24,8 @@ partial class ManagerWindow
     readonly Dictionary<string, FrameworkElement> searchBars = new Dictionary<string, FrameworkElement>();
     readonly Dictionary<string, FrameworkElement> searchClears = new Dictionary<string, FrameworkElement>();
     readonly Dictionary<string, TextBlock> allFolderApps = new Dictionary<string, TextBlock>();
-    StackPanel storeItemsHost, mineItemsHost, settingsResultsHost, settingsBodyHost, globalResults;
+    StackPanel storeItemsHost, mineItemsHost, settingsResultsHost, settingsBodyHost, globalResults, settingsSearchPanel;
+    Border settingsSearchButton;
     Grid globalHost;
     TextBlock allFolderEmpty;
 
@@ -62,16 +63,21 @@ partial class ManagerWindow
         }
         if (!AppSearch.IsFindChord(e.Key, Keyboard.Modifiers)) return;
         e.Handled = true;
-        if (OnStoreSearchPage()) FocusStoreSearch();
+        if (showSettings) FocusSettingsSearch();
+        else if (OnStoreSearchPage()) FocusStoreSearch();
         else OpenGlobal();
     }
 
     public void ApplyFindShortcut(Key key, ModifierKeys mods)
     {
         if (!AppSearch.IsFindChord(key, mods)) return;
-        if (OnStoreSearchPage()) FocusStoreSearch();
+        if (showSettings) FocusSettingsSearch();
+        else if (OnStoreSearchPage()) FocusStoreSearch();
         else OpenGlobal();
     }
+
+    public void CloseGlobalForTest() { CloseGlobal(); }
+    public bool SettingsSearchOpenForTest { get { return settingsSearchOpen; } }
 
     bool OnStoreSearchPage()
     {
@@ -103,10 +109,14 @@ partial class ManagerWindow
     }
     public void ShowSettingsTabForTest(int page)
     {
+        if (!showSettings) CaptureBack();
         showSettings = true; showAll = false; cur = null; widgetPage = null;
         settingsPage = page;
-        if (page >= 0 && page < settingsScroll.Length) settingsScroll[page] = 0;
+        SettingsScrollSet(page, 0);
+        builtSettingsPage = -1;
+        OpenCategoryForPage(page);
         settingsQuery = "";
+        settingsSearchOpen = false;
         BuildSide(); BuildMain();
     }
 
@@ -173,6 +183,7 @@ partial class ManagerWindow
             if (e.Key == Key.Escape)
             {
                 if (!string.IsNullOrEmpty(box.Text)) { box.Text = ""; e.Handled = true; }
+                else if (tag == "settings") { CloseSettingsSearch(); e.Handled = true; }
                 return;
             }
             if (e.Key == Key.Enter && tag == "global")
@@ -203,6 +214,45 @@ partial class ManagerWindow
             TextBox b;
             if (searchBoxes.TryGetValue("store", out b) && b != null) { try { b.Focus(); Keyboard.Focus(b); } catch { } }
         }));
+    }
+
+    void FocusSettingsSearch()
+    {
+        SearchFocusTarget = "settings";
+        if (!showSettings) return;
+        settingsSearchOpen = true;
+        if (settingsSearchPanel != null) settingsSearchPanel.Visibility = Visibility.Visible;
+        ApplySettingsFilter();
+        PaintSettingsSearchButton();
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(delegate
+        {
+            TextBox b;
+            if (searchBoxes.TryGetValue("settings", out b) && b != null) { try { b.Focus(); Keyboard.Focus(b); b.SelectAll(); } catch { } }
+        }));
+    }
+
+    void CloseSettingsSearch()
+    {
+        settingsSearchOpen = false;
+        settingsQuery = "";
+        TextBox b;
+        if (searchBoxes.TryGetValue("settings", out b) && b != null && b.Text.Length > 0) b.Text = "";
+        if (settingsSearchPanel != null) settingsSearchPanel.Visibility = Visibility.Collapsed;
+        ApplySettingsFilter();
+        PaintSettingsSearchButton();
+    }
+
+    void ToggleSettingsSearch()
+    {
+        if (settingsSearchOpen) CloseSettingsSearch();
+        else FocusSettingsSearch();
+        PaintSettingsSearchButton();
+    }
+
+    void PaintSettingsSearchButton()
+    {
+        if (settingsSearchButton == null) return;
+        settingsSearchButton.Background = new SolidColorBrush(settingsSearchOpen ? Color.FromArgb(0x46, Accent.R, Accent.G, Accent.B) : Color.FromArgb(0x18, 255, 255, 255));
     }
 
     void OpenGlobal()
@@ -259,7 +309,7 @@ partial class ManagerWindow
             var hd = UI.Lbl(labels[i], 12.5, true, 0.55);
             hd.Margin = new Thickness(4, 10, 4, 4);
             globalResults.Children.Add(hd);
-            for (int j = 0; j < group.Count; j++) globalResults.Children.Add(HitRow(group[j]));
+            AddBandedHits(globalResults, group);
             n += group.Count;
         }
         if (n == 0)
@@ -268,6 +318,43 @@ partial class ManagerWindow
             empty.Tag = "search-empty"; empty.Margin = new Thickness(4, 12, 4, 8);
             globalResults.Children.Add(empty);
         }
+    }
+
+    FrameworkElement SearchBandHead()
+    {
+        var hd = UI.Lbl(L.T("נמצא בתיאור או בטקסט"), 12.5, true, 0.55);
+        hd.Tag = "search-band";
+        hd.Margin = new Thickness(4, 12, 4, 4);
+        hd.FlowDirection = L.Flow;
+        return hd;
+    }
+
+    void AddBandedHits(Panel host, IList<AppSearchHit> hits)
+    {
+        if (host == null || hits == null) return;
+        bool sawName = false, headed = false;
+        for (int i = 0; i < hits.Count; i++)
+        {
+            var h = hits[i];
+            if (h == null) continue;
+            if (h.Band != 0)
+            {
+                if (sawName && !headed) { host.Children.Add(SearchBandHead()); headed = true; }
+            }
+            else sawName = true;
+            host.Children.Add(HitRow(h));
+        }
+    }
+
+    public void ShowSettingsHitsForTest(IList<AppSearchHit> hits)
+    {
+        settingsSearchOpen = true;
+        if (settingsSearchPanel != null) settingsSearchPanel.Visibility = Visibility.Visible;
+        if (settingsResultsHost == null) return;
+        settingsResultsHost.Visibility = Visibility.Visible;
+        settingsResultsHost.Children.Clear();
+        AddBandedHits(settingsResultsHost, hits);
+        PaintSettingsSearchButton();
     }
 
     FrameworkElement HitRow(AppSearchHit h)
@@ -326,9 +413,12 @@ partial class ManagerWindow
     {
         CloseGlobal();
         settingsQuery = "";
+        settingsSearchOpen = false;
+        if (!showSettings) CaptureBack();
         showSettings = true; showAll = false; cur = null; widgetPage = null;
         settingsPage = tab;
-        if (tab >= 0 && tab < settingsScroll.Length) settingsScroll[tab] = 0;
+        SettingsScrollSet(tab, 0);
+        OpenCategoryForPage(tab);
         pendingJumpTitle = title ?? "";
         pendingJumpDesc = desc ?? "";
         BuildSide(); BuildMain();
@@ -501,24 +591,19 @@ partial class ManagerWindow
 
     void ApplySettingsFilter()
     {
-        bool on = !AppSearch.IsBlank(settingsQuery);
-        if (settingsResultsHost != null)
+        if (settingsResultsHost == null) return;
+        settingsResultsHost.Children.Clear();
+        bool on = settingsSearchOpen && !AppSearch.IsBlank(settingsQuery);
+        settingsResultsHost.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (!on) return;
+        var hits = AppSearch.Match(EnsureSettingsIndex(), settingsQuery);
+        if (hits.Count == 0)
         {
-            settingsResultsHost.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-            settingsResultsHost.Children.Clear();
-            if (on)
-            {
-                var hits = AppSearch.Match(EnsureSettingsIndex(), settingsQuery);
-                if (hits.Count == 0)
-                {
-                    var empty = UI.Lbl(L.T("אין תוצאות לחיפוש"), 14, false, 0.65);
-                    empty.Tag = "search-empty"; empty.Margin = new Thickness(6, 12, 6, 8);
-                    settingsResultsHost.Children.Add(empty);
-                }
-                else for (int i = 0; i < hits.Count; i++) settingsResultsHost.Children.Add(HitRow(hits[i]));
-            }
+            var empty = UI.Lbl(L.T("אין תוצאות לחיפוש"), 14, false, 0.65);
+            empty.Tag = "search-empty"; empty.Margin = new Thickness(6, 12, 6, 8);
+            settingsResultsHost.Children.Add(empty);
         }
-        if (settingsBodyHost != null) settingsBodyHost.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        else AddBandedHits(settingsResultsHost, hits);
     }
 
     FrameworkElement WidgetSearchBar(string tag)
@@ -542,18 +627,17 @@ partial class ManagerWindow
         var sorted = StoreQuery.Sort(StoreQuery.Filter(all, wcfg.storeFilter, chips), wcfg.storeSort, StarCache.Get, storeSeed);
         if (stars) RefreshStars(sorted);
         var shown = AppSearch.FilterStore(sorted, storeQuery);
-        if (wcfg.storeView == "list")
+        var nameItems = new List<StoreItem>();
+        var otherItems = new List<StoreItem>();
+        if (AppSearch.IsBlank(storeQuery)) nameItems.AddRange(shown);
+        else foreach (var it in shown)
         {
-            var list = new StackPanel { Tag = "store-list", Margin = new Thickness(0, 6, 0, 0) };
-            foreach (var it in shown) list.Children.Add(StoreRow(it));
-            storeItemsHost.Children.Add(list);
+            if (AppSearch.StoreBand(it, storeQuery) == 0) nameItems.Add(it);
+            else otherItems.Add(it);
         }
-        else
-        {
-            var grid = new AutoGrid { Tag = "store-grid", Margin = new Thickness(0, 6, 0, 0), MinItemWidth = 260, Gap = 14, Uniform = true };
-            foreach (var it in shown) grid.Children.Add(StoreCardBig(it));
-            storeItemsHost.Children.Add(grid);
-        }
+        AddStoreGroup(nameItems);
+        if (nameItems.Count > 0 && otherItems.Count > 0) storeItemsHost.Children.Add(SearchBandHead());
+        AddStoreGroup(otherItems);
         if (shown.Count == 0)
         {
             string msg = AppSearch.IsBlank(storeQuery) ? L.T("אין ווידג'טים שמתאימים לסינון הזה.") : L.T("אין תוצאות לחיפוש");
@@ -563,14 +647,38 @@ partial class ManagerWindow
         }
     }
 
+    void AddStoreGroup(List<StoreItem> items)
+    {
+        if (storeItemsHost == null || items == null || items.Count == 0 || wcfg == null) return;
+        if (wcfg.storeView == "list")
+        {
+            var list = new StackPanel { Tag = "store-list", Margin = new Thickness(0, 6, 0, 0) };
+            foreach (var it in items) list.Children.Add(StoreRow(it));
+            storeItemsHost.Children.Add(list);
+        }
+        else
+        {
+            var grid = new AutoGrid { Tag = "store-grid", Margin = new Thickness(0, 6, 0, 0), MinItemWidth = 260, Gap = 14, Uniform = true };
+            foreach (var it in items) grid.Children.Add(StoreCardBig(it));
+            storeItemsHost.Children.Add(grid);
+        }
+    }
+
     void FillMineItems()
     {
         if (mineItemsHost == null) return;
         mineItemsHost.Children.Clear();
         if (wcfg == null) wcfg = WidgetStore.Load();
         var mine = StoreQuery.Mine(wcfg);
-        var shown = new List<string>();
-        foreach (var k in mine) if (AppSearch.IsBlank(mineQuery) || AppSearch.Hits(mineQuery, AppSearch.WidgetFields(k))) shown.Add(k);
+        var nameKeys = new List<string>();
+        var otherKeys = new List<string>();
+        foreach (var k in mine)
+        {
+            if (AppSearch.IsBlank(mineQuery)) { nameKeys.Add(k); continue; }
+            int b = AppSearch.WidgetBand(k, mineQuery);
+            if (b == 0) nameKeys.Add(k);
+            else if (b == 1) otherKeys.Add(k);
+        }
         if (mine.Count == 0 && AppSearch.IsBlank(mineQuery))
         {
             var e = UI.Lbl(L.T("עוד לא הוספת ווידג'טים. אפשר להוסיף אותם מהחנות."), 14, false, 0.65);
@@ -579,12 +687,20 @@ partial class ManagerWindow
             go.HorizontalAlignment = HorizontalAlignment.Left; go.Tag = "mine-open-store"; mineItemsHost.Children.Add(go);
             return;
         }
-        if (shown.Count == 0)
+        if (nameKeys.Count == 0 && otherKeys.Count == 0)
         {
             var e = UI.Lbl(L.T("אין תוצאות לחיפוש"), 14, false, 0.65);
             e.Tag = "search-empty"; e.Margin = new Thickness(0, 12, 0, 10); mineItemsHost.Children.Add(e);
             return;
         }
+        AddMineGrid(nameKeys);
+        if (nameKeys.Count > 0 && otherKeys.Count > 0) mineItemsHost.Children.Add(SearchBandHead());
+        AddMineGrid(otherKeys);
+    }
+
+    void AddMineGrid(List<string> shown)
+    {
+        if (mineItemsHost == null || shown == null || shown.Count == 0) return;
         var grid = new AutoGrid { Margin = new Thickness(0, 8, 0, 0), Tag = "mine-grid", MinItemWidth = 340, Gap = 12, Uniform = true };
         foreach (var k in shown)
         {

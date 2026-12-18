@@ -159,6 +159,7 @@ static class WidgetStore
     // v0.13 "Recommended by the developer" in the official store (the widgets Matan himself uses)
     public static readonly string[] Recommended = { "stocks", "music", "clock", "weather", "perf", "timer", "calendar", "listen" };   // from his widgets.json, 15.12.2026
     // fresh install only (no widgets.json yet): these eight are already in My widgets. Only the clock and the calendar are on.
+    // Discord is in the store (Kinds) and is intentionally absent here, so a fresh install, first launch and a defaults reset never turn it on.
     public static readonly string[] DefaultAdded = { "stocks", "music", "clock", "weather", "perf", "timer", "calendar", "listen" };
     public static readonly string[] DefaultOn = { "clock", "calendar" };
     public static void ApplyFreshDefaults(WidgetsCfg c)
@@ -199,6 +200,15 @@ static class WidgetStore
     public static readonly string[] Kinds = { "stocks", "music", "clock", "weather", "perf", "note", "timer", "calendar", "listen", "worldclock", "cammic", "steam", "ping", "downloads", "battery", "capture", "alerts", "water", "daily", "habits", "radio", "news", "cooking", "discord" };
     // v0.14.0 new widgets Matan hasn't tested or used yet: the store marks them only "created by the developer" (not recommended, not verified)
     public static readonly string[] CreatorOnly = { "cammic", "steam", "ping", "downloads", "battery", "capture", "alerts", "water", "daily", "habits", "radio", "news", "cooking", "discord" };
+    // Discord stays in the catalog, but its listing shows no developer sticker: not "created by the developer", not recommended, not verified.
+    // Every other built-in widget keeps the badges it already has.
+    public static readonly string[] NoDeveloperBadge = { "discord" };
+    public static bool HidesDeveloperBadge(string k) { return Array.IndexOf(NoDeveloperBadge, k) >= 0; }
+    public static void ListingBadges(string k, out bool rec, out bool dev, out bool ver)
+    {
+        bool plain = HidesDeveloperBadge(k), fresh = Array.IndexOf(CreatorOnly, k) >= 0;
+        rec = !plain && Array.IndexOf(Recommended, k) >= 0 && !fresh; dev = !plain; ver = !plain && !fresh;
+    }
     public static string FilePath { get { return Path.Combine(Store.Dir, "widgets.json"); } }
     static readonly JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
     static readonly object gate = new object();

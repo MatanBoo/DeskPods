@@ -109,7 +109,8 @@ partial class ManagerWindow
         else if (k.StartsWith("cw:")) root.Children.Add(CommunityOptions(k.Substring(3)));
         else root.Children.Add(Card(SRow(L.T("איך זה עובד"), L.T("הווידג'ט מציג את מה שמתנגן בכל אפליקציה שמופיעה בפקדי המדיה של Windows. הסרגל משנה את עוצמת השמע של Windows, וגלגלת העכבר עליו משנה אותה בעדינות."), new Border(), true)));
         var note = UI.Lbl(L.T("טיפ: לחיצה ימנית על ווידג'ט בשולחן העבודה פותחת תפריט עם הגדרות, נעילה והסתרה."), 12.5, false, 0.5); note.Margin = new Thickness(6, 16, 0, 0); root.Children.Add(note);
-        mainHost.Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = root, Focusable = false };
+        var page = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = root };
+        SetMainScroll(page, "widget:" + (widgetPage ?? ""));
     }
 
     FrameworkElement StocksOptions(WCfg w)
