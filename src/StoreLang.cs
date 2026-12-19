@@ -21,6 +21,8 @@ static class StoreLang
         "אין ווידג'טים להוספה.",
         "מסיר את הווידג'ט מהווידג'טים שלך. אפשר להוסיף אותו שוב.",
         OwnerWidgets.SearchNote,
+        OwnerWidgets.PageNote,
+        "חיפוש ווידג'טים…",
     };
     public static void Add(Dictionary<string, string[]> tr)
     {
@@ -78,5 +80,14 @@ static class StoreLang
             "Suche in der App nach Einstellungen, Widgets und Ordnern. Treffer im Namen stehen zuerst, darunter Treffer in der Beschreibung.",
             "Pesquisa dentro do aplicativo por configurações, widgets e pastas. As correspondências pelo nome aparecem primeiro, e abaixo delas as correspondências pela descrição.",
             "在应用内按设置、小组件和文件夹搜索。名称匹配排在前面，描述匹配排在下面。" };
+        if (!tr.ContainsKey(OwnerWidgets.PageNote)) tr[OwnerWidgets.PageNote] = new[] {
+            "Turn each widget on or off, and change its settings.",
+            "Включайте и выключайте каждый виджет и меняйте его настройки.",
+            "يمكنك تشغيل كل ودجة أو إيقافها وتغيير إعداداتها.",
+            "Activa o desactiva cada widget y cambia su configuración.",
+            "Activez ou désactivez chaque widget et modifiez ses réglages.",
+            "Schalte jedes Widget ein oder aus und ändere seine Einstellungen.",
+            "Ligue ou desligue cada widget e altere as configurações dele.",
+            "可以打开或关闭每个小组件，并更改它的设置。" };
     }
 }

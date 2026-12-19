@@ -8,15 +8,21 @@ using System.Web.Script.Serialization;
 
 // Microsoft Store (MSIX) only. The widget store is not shown there, and nothing is downloaded.
 // The widgets Matan prepared (Crypto + trending, World clocks, GitHub repo stats) are built into
-// DeskPods.exe. Seeding copies those bytes onto this PC so the user can add one or remove it.
-// They are not placed on the desktop. A community submission stays out: only these packages, and
-// only when the file still matches the copy in the exe. The GitHub build never calls Seed.
+// DeskPods.exe. Seeding copies those bytes onto this PC. For now every widget is already listed
+// on one Widgets page, and Add / Remove stay in the code but are hidden. A community submission
+// stays out: only these packages, and only when the file still matches the copy in the exe.
+// The GitHub build never calls Seed or EnsureAdded.
 static class OwnerWidgets
 {
     public const string Author = "MatanBoo";
     // the three packages published in the official catalog, embedded by build.ps1
     public static readonly string[] Ids = { "matanboo.crypto-trending", "matanboo.github-repo", "matanboo.world-clocks" };
     public static bool Active { get { return Pkg.IsPackaged; } }
+    // false: the Store build lists every widget and hides Add and Remove. Set true to show those buttons again.
+    // The GitHub build ignores this and keeps its store, Add, and Remove.
+    public const bool StoreAddRemove = false;
+    public static bool AddRemove { get { return !Active || StoreAddRemove; } }
+    public static bool HoldForTest;   // --selftest: do not write the real widgets.json when a Store flag is forced
     public static event Action Changed;
     static readonly object gate = new object();
     static Dictionary<string, string> allow = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -43,6 +49,7 @@ static class OwnerWidgets
     }
 
     public const string AddNote = "הווידג'טים של DeskPods. הם מותקנים עם האפליקציה, ואפשר להוסיף כל אחד לשולחן העבודה או למחוק אותו.";
+    public const string PageNote = "אפשר להדליק ולכבות כל ווידג'ט ולשנות את ההגדרות שלו.";
     public static void ResetForTest()
     {
         lock (gate) { allow = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); loaded = false; }
@@ -181,5 +188,53 @@ static class OwnerWidgets
     {
         if (string.IsNullOrEmpty(id)) return;
         WidgetStore.Update(delegate(WidgetsCfg c) { c.community.RemoveAll(x => x.id == id); });
+    }
+
+    // Store build, while Add and Remove are hidden. Every built-in widget and the three bundled
+    // widgets are listed. Clock and calendar stay the only ones on unless the user already chose
+    // otherwise. Does not change a widget that is already on. The GitHub build does nothing.
+    public static void EnsureAdded()
+    {
+        if (!Active || AddRemove) return;
+        if (HoldForTest && (string.IsNullOrEmpty(WidgetStore.PathOverride) || string.IsNullOrEmpty(CommunityStore.DirOverride))) return;
+        bool missing = false;
+        foreach (var id in Ids) if (!IsAllowed(id)) { missing = true; break; }
+        if (missing) Seed();
+        var cur = WidgetStore.Load();
+        bool need = false;
+        foreach (var k in WidgetStore.Kinds)
+        {
+            var w = cur.Get(k);
+            if (w != null && !w.added) { need = true; break; }
+        }
+        if (!need)
+        {
+            foreach (var id in Ids)
+            {
+                if (!IsAllowed(id)) continue;
+                var w = cur.Get("cw:" + id);
+                if (w == null || !w.added) { need = true; break; }
+            }
+        }
+        if (!need) return;
+        WidgetStore.Update(delegate(WidgetsCfg c)
+        {
+            foreach (var k in WidgetStore.Kinds)
+            {
+                var w = c.Get(k);
+                if (w != null) w.added = true;
+            }
+            foreach (var id in Ids)
+            {
+                if (!IsAllowed(id)) continue;
+                var w = c.community.FirstOrDefault(x => x != null && string.Equals(x.id, id, StringComparison.OrdinalIgnoreCase));
+                if (w == null)
+                {
+                    w = new WCfg { id = id, anchor = "tr", on = false, added = true };
+                    c.community.Add(w);
+                }
+                else w.added = true;
+            }
+        });
     }
 }

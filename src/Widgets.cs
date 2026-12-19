@@ -687,7 +687,7 @@ static class WidgetHost
         try
         {   // v0.13.5 a community widget that was updated (here or from the store window) is rebuilt with its new package
             Directory.CreateDirectory(CommunityStore.Dir);
-            if (Pkg.IsPackaged) { try { OwnerWidgets.Seed(); } catch (Exception ex) { Crash.Log("owner-widgets", ex); } }   // Store build: his widgets are already in the exe
+            if (Pkg.IsPackaged) { try { OwnerWidgets.Seed(); OwnerWidgets.EnsureAdded(); } catch (Exception ex) { Crash.Log("owner-widgets", ex); } }   // Store build: his widgets are already in the exe, and every widget is listed
             cfw = new FileSystemWatcher(CommunityStore.Dir, "*.json") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName, EnableRaisingEvents = true };
             FileSystemEventHandler ch = (s, e) => { try { d.BeginInvoke(new Action(() => { if (!running || deb == null) return; lastRaw = null; deb.Stop(); deb.Start(); })); } catch { } };
             cfw.Changed += ch; cfw.Created += ch; cfw.Renamed += (s, e) => ch(s, null);

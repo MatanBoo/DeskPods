@@ -18,7 +18,7 @@ partial class ManagerWindow
     public void OpenWidget(string kind)
     {
         if (!ConfirmLeave()) return;
-        if (Pkg.IsPackaged && (kind == "store" || (kind != null && kind.StartsWith("store:")))) kind = "add";   // Store build: there is no widget store
+        if (Pkg.IsPackaged && (kind == "store" || kind == "add" || (kind != null && kind.StartsWith("store:")))) kind = OwnerWidgets.AddRemove ? "add" : "mine";   // Store build: there is no widget store
         else if (kind == "store" && !(OnWidgetPage && (widgetPage ?? "").StartsWith("store"))) { try { wcfg = WidgetStore.Update(c => { c.storeFilter = "official"; c.storeSort = "stars"; }); } catch { } }   // entering the store: official only, by GitHub stars
         widgetPage = kind; showSettings = false; showAll = false; cur = null; BuildSide(); BuildMain();
     }
@@ -63,8 +63,9 @@ partial class ManagerWindow
 
     void BuildWidgetPage()
     {
-        if (Pkg.IsPackaged && widgetPage != null && (widgetPage == "store" || widgetPage.StartsWith("store:"))) widgetPage = "add";
-        if (widgetPage == "add") { if (Pkg.IsPackaged) { BuildAddWidgets(); return; } widgetPage = "store"; }
+        if (Pkg.IsPackaged && widgetPage != null && (widgetPage == "store" || widgetPage == "add" || widgetPage.StartsWith("store:")))
+            widgetPage = OwnerWidgets.AddRemove ? "add" : "mine";
+        if (widgetPage == "add") { if (Pkg.IsPackaged && OwnerWidgets.AddRemove) { BuildAddWidgets(); return; } widgetPage = Pkg.IsPackaged ? "mine" : "store"; }
         if (widgetPage == "store") { BuildStoreApp(); return; }
         if (widgetPage == "mine") { BuildMyWidgets(); return; }
         if (widgetPage != null && widgetPage.StartsWith("store:")) { BuildStoreDetails(widgetPage.Substring(6)); return; }

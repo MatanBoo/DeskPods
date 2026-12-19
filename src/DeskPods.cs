@@ -3168,6 +3168,7 @@ partial class ManagerWindow : Window
         Closing += (s, e) => { if (!ConfirmLeave()) { e.Cancel = true; return; } if (HideOnClose) { e.Cancel = true; Hide(); } };
         if (folders.Count > 0) cur = folders[0];
         if (openSettings) { CaptureBack(); showSettings = true; cur = null; widgetPage = null; }
+        if (Pkg.IsPackaged) { try { OwnerWidgets.EnsureAdded(); } catch { } }
         BuildSide(); BuildMain(); RefreshUpdateBanner(); RefreshStarPrompt();
         IsVisibleChanged += (s, e) => { if (IsVisible) { RefreshUpdateBanner(); RefreshStarPrompt(); } };
         Action onLang = () => Dispatcher.BeginInvoke(new Action(ApplyLang));

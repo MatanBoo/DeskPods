@@ -125,7 +125,7 @@ partial class ManagerWindow
     {
         if (tag == "store") return L.T("חיפוש בחנות הווידג'טים…");
         if (tag == "add") return L.T("חיפוש ווידג'טים…");
-        if (tag == "mine") return L.T("חיפוש בווידג'טים שלי…");
+        if (tag == "mine") return L.T(Pkg.IsPackaged && !OwnerWidgets.AddRemove ? "חיפוש ווידג'טים…" : "חיפוש בווידג'טים שלי…");
         if (tag == "folders") return L.T("חיפוש תיקיות ואפליקציות…");
         if (tag == "settings") return L.T("חיפוש בהגדרות…");
         return L.T("חיפוש מהיר…");
@@ -686,8 +686,11 @@ partial class ManagerWindow
         {
             var e = UI.Lbl(Pkg.IsPackaged ? L.T("עוד לא הוספת ווידג'טים.") : L.T("עוד לא הוספת ווידג'טים. אפשר להוסיף אותם מהחנות."), 14, false, 0.65);
             e.Margin = new Thickness(0, 12, 0, 10); mineItemsHost.Children.Add(e);
-            var go = Pkg.IsPackaged ? SmallBtn(L.T("הוסף ווידג'ט"), true, delegate { OpenWidget("add"); }) : SmallBtn(L.T("פתח את החנות"), true, delegate { OpenWidget("store"); });
-            go.HorizontalAlignment = HorizontalAlignment.Left; go.Tag = Pkg.IsPackaged ? "mine-open-add" : "mine-open-store"; mineItemsHost.Children.Add(go);
+            if (!(Pkg.IsPackaged && !OwnerWidgets.AddRemove))
+            {
+                var go = Pkg.IsPackaged ? SmallBtn(L.T("הוסף ווידג'ט"), true, delegate { OpenWidget("add"); }) : SmallBtn(L.T("פתח את החנות"), true, delegate { OpenWidget("store"); });
+                go.HorizontalAlignment = HorizontalAlignment.Left; go.Tag = Pkg.IsPackaged ? "mine-open-add" : "mine-open-store"; mineItemsHost.Children.Add(go);
+            }
             return;
         }
         if (nameKeys.Count == 0 && otherKeys.Count == 0)
@@ -730,7 +733,7 @@ partial class ManagerWindow
                 var nb = SmallBtn("\uFF0B", true, delegate { wcfg = WidgetStore.Update(c => { c.note.added = true; NoteWidget.Add(c, c.note, false, 0, 0); }); BuildSide(); BuildMain(); });
                 nb.Tag = "mine-new-note"; nb.ToolTip = L.T("פתק חדש"); bt.Children.Add(nb);
             }
-            bt.Children.Add(SmallBtn(L.T("הסר"), false, delegate { DeleteWidget(kk); }));
+            if (OwnerWidgets.AddRemove) { var rm = SmallBtn(L.T("הסר"), false, delegate { DeleteWidget(kk); }); rm.Tag = "mine-remove:" + k; bt.Children.Add(rm); }
             foreach (FrameworkElement x in bt.Children) x.Margin = new Thickness(0, 0, 6, 0);
             Grid.SetRow(bt, 2); Grid.SetColumn(bt, 1); Grid.SetColumnSpan(bt, 2); g.Children.Add(bt);
             Grid.SetColumn(sp, 1); g.Children.Add(sp);
