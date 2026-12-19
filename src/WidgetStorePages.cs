@@ -12,7 +12,7 @@ partial class ManagerWindow
     int storeSeed = Environment.TickCount; bool starsBusy;
     public static Func<string, string, bool> TestConfirmDelete;   // selftest: (title, message) -> user confirmed. Null shows the real dialog.
     bool CommunityVisible { get { return Pkg.CommunityAllowed && (communityOpen || (wcfg != null && wcfg.communityWarnSkip)); } }
-    bool OnMinePage { get { return OnWidgetPage && (widgetPage == "mine" || WidgetStore.Kinds.Contains(widgetPage) || (widgetPage ?? "").StartsWith("cw:")); } }
+    bool OnMinePage { get { return OnWidgetPage && (widgetPage == "mine" || widgetPage == "add" || WidgetStore.Kinds.Contains(widgetPage) || (widgetPage ?? "").StartsWith("cw:")); } }
     bool OnStorePage { get { return OnWidgetPage && (widgetPage == "store" || (widgetPage ?? "").StartsWith("store:")); } }
 
     // ---- sidebar: "Widgets" with two buttons that open pages in the main window
@@ -32,8 +32,15 @@ partial class ManagerWindow
     void AddWidgetNav()
     {
         var mine = StoreQuery.Mine(wcfg); int on = mine.Count(k => { var w = wcfg.Get(k); return w != null && w.on; });
-        sideList.Children.Add(NavRow("mine", "\uECA5", L.T("הווידג'טים שלי"), mine.Count == 0 ? L.T("עוד לא הוספת ווידג'טים") : string.Format(L.T("{0} ווידג'טים · {1} מוצגים"), mine.Count, on), OnMinePage));
-        sideList.Children.Add(NavRow("store", "\uE719", L.T("חנות ווידג'טים"), Pkg.CommunityAllowed ? L.T("רשמיים וקהילה") : L.T("רשמי ומאומת"), OnStorePage));
+        string sub = mine.Count == 0 ? L.T("עוד לא הוספת ווידג'טים") : string.Format(L.T("{0} ווידג'טים · {1} מוצגים"), mine.Count, on);
+        if (Pkg.IsPackaged && !OwnerWidgets.AddRemove)
+        {
+            sideList.Children.Add(NavRow("mine", "\uECA5", L.T("ווידג'טים"), sub, OnMinePage));
+            return;
+        }
+        sideList.Children.Add(NavRow("mine", "\uECA5", L.T("הווידג'טים שלי"), sub, OnMinePage));
+        if (Pkg.IsPackaged) sideList.Children.Add(NavRow("add", "\uE710", L.T("הוסף ווידג'ט"), L.T("ווידג'טים מוכנים"), widgetPage == "add"));
+        else sideList.Children.Add(NavRow("store", "\uE719", L.T("חנות ווידג'טים"), Pkg.CommunityAllowed ? L.T("רשמיים וקהילה") : L.T("רשמי ומאומת"), OnStorePage));
     }
 
 
@@ -181,15 +188,20 @@ partial class ManagerWindow
     public void DeleteWidget(string key)
     {
         if (string.IsNullOrEmpty(key)) return;
+        if (Pkg.IsPackaged && !OwnerWidgets.AddRemove) return;
         bool community = key.StartsWith("cw:");
         string name = WidgetStore.NameOf(key); if (string.IsNullOrEmpty(name)) name = key;
         string title = L.T("מחיקת ווידג'ט");
-        string msg = string.Format(community
-            ? L.T("למחוק את \"{0}\"? הוא יימחק מהמחשב, כולל הקבצים שהורדו וההגדרות שלו. אפשר להוריד אותו שוב מהחנות.")
-            : L.T("למחוק את \"{0}\"? הוא יוסר מהווידג'טים שלך וההגדרות שלו יתאפסו. אפשר להוסיף אותו שוב מהחנות."), name);
+        string msg = Pkg.IsPackaged
+            ? string.Format(L.T("למחוק את \"{0}\"? הוא יוסר מהווידג'טים שלך וההגדרות שלו יתאפסו. אפשר להוסיף אותו שוב."), name)
+            : string.Format(community
+                ? L.T("למחוק את \"{0}\"? הוא יימחק מהמחשב, כולל הקבצים שהורדו וההגדרות שלו. אפשר להוריד אותו שוב מהחנות.")
+                : L.T("למחוק את \"{0}\"? הוא יוסר מהווידג'טים שלך וההגדרות שלו יתאפסו. אפשר להוסיף אותו שוב מהחנות."), name);
         bool yes = TestConfirmDelete != null ? TestConfirmDelete(title, msg) : Dlg.Confirm(this, title, msg, L.T("מחק"), L.T("ביטול"), true);
         if (!yes) return;
-        if (community) CommunityStore.Remove(key.Substring(3)); else WidgetStore.DeleteBuiltin(key);
+        if (community && Pkg.IsPackaged) OwnerWidgets.Unadd(key.Substring(3));
+        else if (community) CommunityStore.Remove(key.Substring(3));
+        else WidgetStore.DeleteBuiltin(key);
         if (widgetPage == key) widgetPage = "mine";
         wcfg = WidgetStore.Load(); BuildSide(); BuildMain();
     }
@@ -239,9 +251,10 @@ partial class ManagerWindow
         WNet.Async(Dispatcher, () => StarCache.Refresh(repos), ch => { starsBusy = false; if (ch && OnWidgetPage && widgetPage == "store") BuildMain(); }, ex => { starsBusy = false; });
     }
 
-    // ---- the store page
+    // ---- the store page (GitHub build). The Store build never builds it.
     void BuildStoreApp()
     {
+        if (Pkg.IsPackaged) { widgetPage = OwnerWidgets.AddRemove ? "add" : "mine"; if (OwnerWidgets.AddRemove) BuildAddWidgets(); else BuildMyWidgets(); return; }
         wcfg = WidgetStore.Load();
         if (!Pkg.CommunityAllowed && wcfg.storeFilter != "official") wcfg.storeFilter = "official";
         if (CommunityVisible && communityList == null && !communityBusy && string.IsNullOrEmpty(communityErr)) LoadCommunity();
@@ -310,12 +323,17 @@ partial class ManagerWindow
     // ---- "My widgets"
     void BuildMyWidgets()
     {
+        if (Pkg.IsPackaged) { try { OwnerWidgets.EnsureAdded(); } catch { } }
         wcfg = WidgetStore.Load();
+        bool listed = Pkg.IsPackaged && !OwnerWidgets.AddRemove;
         var root = new StackPanel { Margin = new Thickness(36, 28, 36, 30), Tag = "widget-page:mine" };
         var head = new Grid(); head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var ht = new StackPanel(); ht.Children.Add(UI.Lbl(L.T("הווידג'טים שלי"), 26, true, 1));
-        var s1 = UI.Lbl(L.T("הווידג'טים שהוספת. אפשר להדליק ולכבות, לשנות הגדרות או להסיר."), 13, false, 0.6); s1.TextWrapping = TextWrapping.Wrap; ht.Children.Add(s1); head.Children.Add(ht);
-        var add = SmallBtn("\uFF0B " + L.T("הוסף ווידג'טים"), true, () => OpenWidget("store")); add.VerticalAlignment = VerticalAlignment.Top; Grid.SetColumn(add, 1); head.Children.Add(add);
+        var ht = new StackPanel(); ht.Children.Add(UI.Lbl(listed ? L.T("ווידג'טים") : L.T("הווידג'טים שלי"), 26, true, 1));
+        var s1 = UI.Lbl(listed ? L.T(OwnerWidgets.PageNote) : L.T("הווידג'טים שהוספת. אפשר להדליק ולכבות, לשנות הגדרות או להסיר."), 13, false, 0.6); s1.TextWrapping = TextWrapping.Wrap; ht.Children.Add(s1); head.Children.Add(ht);
+        if (!listed)
+        {
+            var add = SmallBtn("\uFF0B " + L.T("הוסף ווידג'טים"), true, () => OpenWidget(Pkg.IsPackaged ? "add" : "store")); add.VerticalAlignment = VerticalAlignment.Top; Grid.SetColumn(add, 1); head.Children.Add(add);
+        }
         root.Children.Add(head);
         var mineBar = WidgetSearchBar("mine"); mineBar.Margin = new Thickness(0, 14, 0, 0); root.Children.Add(mineBar);
         mineItemsHost = new StackPanel { Tag = "mine-items" };
@@ -323,5 +341,69 @@ partial class ManagerWindow
         FillMineItems();
         var page = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = root };
         SetMainScroll(page, "widget:" + (widgetPage ?? ""));
+    }
+
+    // Store build only: add or remove a widget. Not a store — no catalog address, no GitHub, no community column.
+    void RefreshOwnerWidgets()
+    {
+        if (!Pkg.IsPackaged || !OnWidgetPage) return;
+        if (widgetPage != "add" && widgetPage != "mine" && (widgetPage == null || (!widgetPage.StartsWith("cw:") && !WidgetStore.Kinds.Contains(widgetPage)))) return;
+        try { wcfg = WidgetStore.Load(); BuildSide(); BuildMain(); } catch { }
+    }
+    public void AddFromList(string key)
+    {
+        if (!Pkg.IsPackaged || !OwnerWidgets.AddRemove || string.IsNullOrEmpty(key)) return;
+        if (key.StartsWith("cw:")) { if (!OwnerWidgets.Add(key.Substring(3))) return; }
+        else Wupd(key, x => { x.added = true; x.on = true; }, false);
+        wcfg = WidgetStore.Load(); BuildSide(); BuildMain();
+    }
+    void BuildAddWidgets()
+    {
+        wcfg = WidgetStore.Load();
+        var root = new StackPanel { Margin = new Thickness(36, 28, 36, 30), Tag = "widget-page:add" };
+        var head = new Grid(); head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var ht = new StackPanel(); ht.Children.Add(UI.Lbl(L.T("הוסף ווידג'ט"), 26, true, 1));
+        var sub = UI.Lbl(L.T(OwnerWidgets.AddNote), 13, false, 0.6);
+        sub.TextWrapping = TextWrapping.Wrap; ht.Children.Add(sub); head.Children.Add(ht);
+        var mineB = SmallBtn(L.T("הווידג'טים שלי"), false, () => OpenWidget("mine")); mineB.VerticalAlignment = VerticalAlignment.Top; Grid.SetColumn(mineB, 1); head.Children.Add(mineB);
+        root.Children.Add(head);
+        var bar = WidgetSearchBar("add"); bar.Margin = new Thickness(0, 14, 0, 2); root.Children.Add(bar);
+        addItemsHost = new StackPanel { Tag = "add-items" };
+        root.Children.Add(addItemsHost);
+        FillAddItems();
+        var page = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = root };
+        SetMainScroll(page, "widget:" + (widgetPage ?? ""));
+    }
+    void FillAddItems()
+    {
+        if (addItemsHost == null) return;
+        addItemsHost.Children.Clear();
+        if (wcfg == null) wcfg = WidgetStore.Load();
+        var keys = new List<string>();
+        foreach (var k in WidgetStore.Kinds) { var w = wcfg.Get(k); if (w != null && !w.added) keys.Add(k); }
+        foreach (var id in OwnerWidgets.Ready(wcfg)) keys.Add("cw:" + id);
+        string q = addQuery ?? "";
+        var shown = new List<string>();
+        foreach (var k in keys) if (AppSearch.IsBlank(q) || AppSearch.Contains(WidgetStore.NameOf(k), q) || AppSearch.Contains(DescOf(k), q)) shown.Add(k);
+        if (shown.Count == 0)
+        {
+            var e = UI.Lbl(AppSearch.IsBlank(q) ? L.T("אין ווידג'טים להוספה.") : L.T("אין תוצאות לחיפוש"), 14, false, 0.65);
+            e.Margin = new Thickness(0, 12, 0, 10); if (!AppSearch.IsBlank(q)) e.Tag = "search-empty"; addItemsHost.Children.Add(e);
+            return;
+        }
+        foreach (var k in shown) addItemsHost.Children.Add(AddRow(k));
+    }
+    FrameworkElement AddRow(string key)
+    {
+        string kk = key;
+        var b = new Border { CornerRadius = new CornerRadius(14), Background = new SolidColorBrush(W(0x14)), Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 8, 0, 0), Tag = "add-item:" + key };
+        var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.Children.Add(Tile(WidgetStore.GlyphOf(key), false, 40));
+        var sp = new StackPanel { Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+        sp.Children.Add(UI.Lbl(WidgetStore.NameOf(key), 14.5, true, 1));
+        var d = UI.Lbl(DescOf(key), 12, false, 0.6); d.TextTrimming = TextTrimming.CharacterEllipsis; d.TextWrapping = TextWrapping.NoWrap; sp.Children.Add(d);
+        Grid.SetColumn(sp, 1); g.Children.Add(sp);
+        var ab = SmallBtn(L.T("הוסף"), true, () => AddFromList(kk)); ab.Tag = "add-do:" + key; ab.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(ab, 2); g.Children.Add(ab);
+        b.Child = g; return b;
     }
 }

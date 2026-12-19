@@ -687,6 +687,7 @@ static class WidgetHost
         try
         {   // v0.13.5 a community widget that was updated (here or from the store window) is rebuilt with its new package
             Directory.CreateDirectory(CommunityStore.Dir);
+            if (Pkg.IsPackaged) { try { OwnerWidgets.Seed(); OwnerWidgets.EnsureAdded(); } catch (Exception ex) { Crash.Log("owner-widgets", ex); } }   // Store build: his widgets are already in the exe, and every widget is listed
             cfw = new FileSystemWatcher(CommunityStore.Dir, "*.json") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName, EnableRaisingEvents = true };
             FileSystemEventHandler ch = (s, e) => { try { d.BeginInvoke(new Action(() => { if (!running || deb == null) return; lastRaw = null; deb.Stop(); deb.Start(); })); } catch { } };
             cfw.Changed += ch; cfw.Created += ch; cfw.Renamed += (s, e) => ch(s, null);
@@ -734,7 +735,8 @@ static class WidgetHost
         foreach (var k in WidgetStore.Kinds) { var w = c.Get(k); if (w != null && w.on) want[k] = w; }
         foreach (var p in c.pins) want["pin:" + p.id] = p;
         if (c.note.added) foreach (var n in c.notes) if (n.on) want["note:" + n.id] = n;   // v0.13.1 more notes
-        if (Pkg.CommunityAllowed) foreach (var p in c.community) if (p.on && CommunityStore.Installed(p.id)) want["cw:" + p.id] = p;
+        if (Pkg.CommunityAllowed) { foreach (var cw in c.community) if (cw.on && CommunityStore.Installed(cw.id)) want["cw:" + cw.id] = cw; }
+        else if (Pkg.IsPackaged) { foreach (var cw in c.community) if (cw.on && OwnerWidgets.IsAllowed(cw.id)) want["cw:" + cw.id] = cw; }
         foreach (var k in live.Keys.ToList()) if (!want.ContainsKey(k) || (k.StartsWith("cw:") && cwStamp.ContainsKey(k) && cwStamp[k] != CommunityStore.Stamp(k.Substring(3)))) { var w = live[k]; live.Remove(k); try { w.Stop(); w.Close(); } catch { } }
         bool added = false;
         foreach (var kv in want)
@@ -781,7 +783,7 @@ static class WidgetHost
         }
         if (kind.StartsWith("pin:")) return new PinWidget(kind, c);
         if (kind.StartsWith("note:")) return new NoteWidget(kind, c);
-        if (kind.StartsWith("cw:") && Pkg.CommunityAllowed) { var p = CommunityStore.Load(kind.Substring(3)); return p == null ? null : new CommunityWidget(kind.Substring(3), p, c); }
+        if (kind.StartsWith("cw:") && (Pkg.CommunityAllowed || (Pkg.IsPackaged && OwnerWidgets.IsAllowed(kind.Substring(3))))) { var p = CommunityStore.Load(kind.Substring(3)); return p == null ? null : new CommunityWidget(kind.Substring(3), p, c); }
         return null;
     }
     public static void PlaceZ()
