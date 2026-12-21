@@ -400,7 +400,7 @@ static class Modules
             else if (id == Locked) ApplyLocked();
             else if (id == Community) ApplyCommunity();
             else if (id == Recycle) ApplyRecycle();
-            else if (id == GameMode) { try { GameMode.SettingChanged(); } catch { } }
+            else if (id == GameMode) { try { global::GameMode.SettingChanged(); } catch { } }
         }
         catch (Exception ex) { try { Crash.Log("module " + id, ex); } catch { } }
     }
