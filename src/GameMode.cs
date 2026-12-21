@@ -22,7 +22,7 @@ static class GameMode
     public static int Entered, Left;   // counters (selftest / log)
     public static bool Enabled
     {
-        get { try { var h = host; return h != null && h.Settings.gamesFolder && !h.Settings.gameModeOff && GamesHost.HasEngine && GamesHost.Engine.Enabled; } catch { return false; } }
+        get { try { var h = host; return h != null && Modules.Active(Modules.GameMode) && h.Settings.gamesFolder && !h.Settings.gameModeOff && GamesHost.HasEngine && GamesHost.Engine.Enabled; } catch { return false; } }
     }
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);

@@ -98,6 +98,8 @@ static class SelfTest
         string outDir = a.Length > 1 ? a[1] : Store.Dir; Directory.CreateDirectory(outDir);
         var log = new List<string>(); Action<string, bool> chk = (n, ok) => log.Add((ok ? "PASS " : "FAIL ") + n);
         AboutInfo.AllowLiveFetch = false;
+        Verify.AllowLiveFetch = false;
+        try { Modules.Boot(); } catch { }
         string tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "deskpods_selftest_" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(tmp);
         try
         {
@@ -1793,7 +1795,8 @@ static class SelfTest
             }
             catch (Exception ex) { log.Add("FAIL folder scroll range / typing " + (ex.InnerException ?? ex)); }
 
-
+            try { ModulesSelfTest.Run(chk, tmp); }
+            catch (Exception ex) { log.Add("FAIL modules / verify / network labels " + (ex.InnerException ?? ex)); }
 
             File.WriteAllText(System.IO.Path.Combine(outDir, "selftest.txt"), string.Join("\r\n", log));
                 Environment.Exit(0);

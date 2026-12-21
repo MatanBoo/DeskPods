@@ -36,6 +36,12 @@ try {
   foreach ($f in @('deskpods.ico', 'README.md', 'LICENSE', 'SECURITY.md', 'CODE_SIGNING_POLICY.md', 'DeskPods RESTORE desktop.bat')) {
     Copy-Item -LiteralPath (Join-Path $root $f) -Destination $stage
   }
+  $modSrc = Join-Path $root 'modules'
+  if (Test-Path $modSrc) {
+    $modDst = Join-Path $stage 'modules'
+    New-Item -ItemType Directory -Force -Path $modDst | Out-Null
+    Get-ChildItem $modSrc -Filter 'DeskPods.*.dll' | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $modDst }
+  }
   $zipName = "DeskPods-v$Version.zip"
   $zip = Join-Path $OutDir $zipName
   Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Force
@@ -47,8 +53,22 @@ try {
   Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-$names = @('DeskPods-Setup.exe', $zipName, 'DeskPods.exe')
-$lines = foreach ($n in $names) { '{0}  {1}' -f (Get-FileHash (Join-Path $OutDir $n) -Algorithm SHA256).Hash.ToLowerInvariant(), $n }
+$modOut = Join-Path $OutDir 'modules'
+New-Item -ItemType Directory -Force -Path $modOut | Out-Null
+$modNames = @()
+if (Test-Path (Join-Path $root 'modules')) {
+  Get-ChildItem (Join-Path $root 'modules') -Filter 'DeskPods.*.dll' | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination $modOut
+    Copy-Item -LiteralPath $_.FullName -Destination $OutDir
+    $modNames += $_.Name
+  }
+}
+$names = @('DeskPods-Setup.exe', $zipName, 'DeskPods.exe') + $modNames
+$lines = foreach ($n in $names) {
+  $p = Join-Path $OutDir $n
+  if (-not (Test-Path $p)) { $p = Join-Path $modOut $n }
+  '{0}  {1}' -f (Get-FileHash $p -Algorithm SHA256).Hash.ToLowerInvariant(), $n
+}
 [IO.File]::WriteAllText((Join-Path $OutDir 'SHA256SUMS.txt'), (($lines -join "`n") + "`n"), [Text.Encoding]::ASCII)
 
 Write-Host "Packaged DeskPods v$Version into $OutDir"

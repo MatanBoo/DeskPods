@@ -70,7 +70,8 @@ partial class ManagerWindow
         var root = new StackPanel { Margin = new Thickness(36, 30, 36, 30), Tag = "widget-page:" + k };
         root.Children.Add(UI.Lbl(WidgetStore.NameOf(k), 24, true, 1));
         string desc = DescOf(k) + (k.StartsWith("cw:") ? "\n" + L.T("ווידג'ט מהקהילה: לא רשמי ולא נבדק על ידי המפתח.") : "");
-        var sub = UI.Lbl(desc, 13, false, 0.6); sub.TextWrapping = TextWrapping.Wrap; sub.Margin = new Thickness(0, 4, 0, 16); root.Children.Add(sub);
+        var sub = UI.Lbl(desc, 13, false, 0.6); sub.TextWrapping = TextWrapping.Wrap; sub.Margin = new Thickness(0, 4, 0, 4); root.Children.Add(sub);
+        var net = NetLabel(k, wcfg); net.Margin = new Thickness(0, 0, 0, 16); root.Children.Add(net);
 
         var onT = Toggle(w.on, v => Wupd(k, x => { x.on = v; if (v) x.added = true; }, false)); onT.Tag = "toggle";
         string[] stl = { L.T("זכוכית"), L.T("בהיר"), L.T("כהה"), L.T("צבע הדגשה"), L.T("שקוף") };

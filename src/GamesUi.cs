@@ -53,7 +53,7 @@ static class GamesHost
             catch (Exception ex) { Crash.Log("games folder", ex); }
         }));
         L.Changed += () => h.App.Dispatcher.BeginInvoke(new Action(() => { try { if (e.Enabled && h.HasGamesWidget) h.SetGamesFolder(BuildCfg(e.Games)); } catch { } }));   // the folder name follows the language
-        if (!h.Settings.gamesFolder) return;
+        if (!h.Settings.gamesFolder || !Modules.Active(Modules.Games)) return;
         // after the desktop is up and idle: cached list first (instant), then a fresh scan in the background
         h.App.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
         {
@@ -69,6 +69,7 @@ static class GamesHost
         if (!on) { try { var s2 = Store.LoadSettings(); if (s2.gamesNoDetails || s2.gamesOnlineArt) { s2.gamesNoDetails = false; s2.gamesOnlineArt = false; Store.SaveSettings(s2); } if (host != null) { host.Settings.gamesNoDetails = false; host.Settings.gamesOnlineArt = false; } } catch { } }
         if (on)
         {
+            if (!Modules.Active(Modules.Games)) return;
             if (host != null) { var e = Engine; e.Enable(false); e.RescanAsync(); }
             return;
         }
