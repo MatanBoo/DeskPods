@@ -72,6 +72,13 @@ static class ModulesSelfTest
             Pkg.ForceForTest = storeWas;
 
             chk("modules: SHA256SUMS parser reads a hash and a file name", Modules.SumOf("aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899  DeskPods.exe\n", "DeskPods.exe") == "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899");
+            chk("modules: Install from GitHub and Verify use the release asset names",
+                Modules.SumsUrl(Updater.Current) == "https://github.com/MatanBoo/DeskPods/releases/download/v" + Updater.Current + "/SHA256SUMS.txt"
+                && Modules.FileUrl(Updater.Current, "DeskPods.Folders.dll") == "https://github.com/MatanBoo/DeskPods/releases/download/v" + Updater.Current + "/DeskPods.Folders.dll"
+                && Modules.FileName("folders") == "DeskPods.Folders.dll" && Modules.FileName("widgets") == "DeskPods.Widgets.dll"
+                && Modules.FileName("games") == "DeskPods.Games.dll" && Modules.FileName("search") == "DeskPods.Search.dll"
+                && Modules.FileName("locked") == "DeskPods.Locked.dll" && Modules.FileName("community") == "DeskPods.Community.dll"
+                && Modules.FileName("recycle") == "DeskPods.Recycle.dll" && Modules.FileName("gamemode") == "DeskPods.GameMode.dll");
         }
         finally
         {
@@ -156,17 +163,16 @@ static class ModulesSelfTest
         finally { CommunityStore.DirOverride = oldC; }
 
         // folder buttons
-        string themes = ManagerWindow.ThemesDir();
-        chk("folders: the themes folder is created so the button can open it", Directory.Exists(themes) && themes.EndsWith("themes"));
         chk("folders: widgets and app folders resolve", Directory.Exists(ManagerWindow.WidgetsDir()) && Directory.Exists(ManagerWindow.AppDir()));
+        chk("folders: the themes folder button is gone", typeof(ManagerWindow).GetMethod("ThemesDir") == null);
 
         try
         {
             var mw = new ManagerWindow(true); mw.ShowActivated = false; mw.Left = -20000; mw.Top = 0; mw.Show();
             mw.ShowSettingsSubForTest("about.main"); mw.UpdateLayout();
-            chk("about: Verify, Repair-ready tools, and the three folder buttons are on the About page",
+            chk("about: Verify, Repair-ready tools, and the widgets and app folder buttons are on the About page",
                 FindTag(mw.Content as System.Windows.DependencyObject, "about-verify") != null
-                && FindTag(mw.Content as System.Windows.DependencyObject, "about-folder-themes") != null
+                && FindTag(mw.Content as System.Windows.DependencyObject, "about-folder-themes") == null
                 && FindTag(mw.Content as System.Windows.DependencyObject, "about-folder-widgets") != null
                 && FindTag(mw.Content as System.Windows.DependencyObject, "about-folder-app") != null);
             mw.ShowSettingsSubForTest("modules.main"); mw.UpdateLayout();

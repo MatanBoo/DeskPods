@@ -25,7 +25,7 @@ static class ModulesLang
         "הקובץ {0} השתנה או שובש אחרי ההתקנה.",
         "הווידג'ט מהקהילה {0} השתנה או שובש אחרי ההתקנה.",
         "חסר סיכום SHA-256 רשמי לקובץ {0}.",
-        "תיקיית ערכות הנושא", "תיקיית הווידג'טים", "תיקיית התוכנה",
+        "תיקיית הווידג'טים", "תיקיית התוכנה",
         "פותח את התיקייה בסייר הקבצים.",
         "לא מתחבר לאינטרנט", "מתחבר אל: ",
         "מתחבר לאינטרנט רק לפי ההגדרות שלך",
@@ -190,7 +190,6 @@ static class ModulesLang
             "Für die Datei {0} gibt es keinen offiziellen SHA-256.",
             "Não há um SHA-256 oficial para o arquivo {0}.",
             "文件 {0} 没有官方 SHA-256。");
-        Put(tr, "תיקיית ערכות הנושא", "Themes folder", "Папка тем", "مجلد السمات", "Carpeta de temas", "Dossier des thèmes", "Design-Ordner", "Pasta de temas", "主题文件夹");
         Put(tr, "תיקיית הווידג'טים", "Widgets folder", "Папка виджетов", "مجلد الأدوات", "Carpeta de widgets", "Dossier des widgets", "Widget-Ordner", "Pasta de widgets", "小组件文件夹");
         Put(tr, "תיקיית התוכנה", "App folder", "Папка программы", "مجلد التطبيق", "Carpeta de la app", "Dossier de l'application", "App-Ordner", "Pasta do aplicativo", "应用文件夹");
         Put(tr, "פותח את התיקייה בסייר הקבצים.",

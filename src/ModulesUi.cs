@@ -143,7 +143,6 @@ partial class ManagerWindow
         box.Children.Add(repairHint);
 
         var folders = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-        folders.Children.Add(FolderBtn(L.T("תיקיית ערכות הנושא"), "about-folder-themes", ThemesDir));
         folders.Children.Add(FolderBtn(L.T("תיקיית הווידג'טים"), "about-folder-widgets", WidgetsDir));
         folders.Children.Add(FolderBtn(L.T("תיקיית התוכנה"), "about-folder-app", AppDir));
         box.Children.Add(folders);
@@ -158,12 +157,6 @@ partial class ManagerWindow
         b.Padding = new Thickness(14, 8, 14, 8); b.Margin = new Thickness(0, 0, 8, 8); b.Tag = tag; b.FontSize = 13.5;
         b.Click += delegate { OpenFolder(dir()); };
         return b;
-    }
-    public static string ThemesDir()
-    {
-        string d = Path.Combine(Store.Dir, "themes");
-        try { Directory.CreateDirectory(d); } catch { }
-        return d;
     }
     public static string WidgetsDir()
     {

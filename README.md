@@ -5,7 +5,7 @@
 <h1 align="center">DeskPods</h1>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-v0.14.3--beta-orange">
+  <img alt="version" src="https://img.shields.io/badge/version-v0.14.4--beta-orange">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2011-0A84FF">
   <img alt="license" src="https://img.shields.io/badge/license-GPL--3.0-blue">
   <a href="https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml"><img alt="build" src="https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml/badge.svg"></a>
@@ -21,7 +21,7 @@
 
 <p align="center"><b>Featherweight:</b> ~0% CPU while idle · ~47.7 MB of RAM (without widgets, folders only) · one small native <code>.exe</code> (no Electron, no hidden browser)</p>
 
-> **Beta:** DeskPods `v0.14.3-beta` is feature-complete but young. It never deletes your files, and one click restores your normal Windows desktop (see [Clean uninstall & emergency restore](#clean-uninstall--emergency-restore)).
+> **Beta:** DeskPods `v0.14.4-beta` is feature-complete but young. It never deletes your files, and one click restores your normal Windows desktop (see [Clean uninstall & emergency restore](#clean-uninstall--emergency-restore)).
 
 > ✅ **Microsoft reviewed DeskPods and confirmed it's not malware.** The builds aren't code-signed yet, so Windows SmartScreen may still show *"Windows protected your PC"* – click **More info → Run anyway**. Code signing through SignPath Foundation is in progress.
 
@@ -84,6 +84,7 @@ Faster at every start: DeskPods shows your folders first and loads everything el
 
 ## Changelog
 
+- **v0.14.4-beta** – modules you can turn off, delete, or reinstall, Verify and Repair, About buttons for the widgets and app folders, and automatic internet labels on widgets.
 - **v0.14.3-beta** – search inside the app, a full-window settings screen with sliding categories, and a fix for pages jumping back to the top.
 - **v0.14.2-beta** – much lower idle memory use, 9 stability and resource-leak fixes, and lighter background work, with the same look and behavior.
 - **v0.14.1-beta** – widget store inside the app, community widget downloads, add or delete any widget, and Steam friends online without an API key.
@@ -111,7 +112,7 @@ The installer is a single file with `DeskPods.exe` inside (checked against its S
 
 ### Option 2 – Portable ZIP
 
-1. Download `DeskPods-v0.14.3-beta.zip` from the [Releases](../../releases) page and extract it to **any writable folder** (for example `Documents\DeskPods`).
+1. Download `DeskPods-v0.14.4-beta.zip` from the [Releases](../../releases) page and extract it to **any writable folder** (for example `Documents\DeskPods`).
 2. Run `DeskPods.exe`. On the first start a short welcome screen explains DeskPods and lets you pick the language, your accent color, and whether DeskPods may check GitHub for updates (off by default).
 3. Create your first folder, then turn on **Desktop / Host Mode** in *Settings* so your folders appear on the desktop.
 
