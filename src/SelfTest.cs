@@ -235,26 +235,6 @@ static class SelfTest
                 string mk = System.IO.Path.Combine(tmp, "markers"); Directory.CreateDirectory(mk);
                 string dNew = System.IO.Path.Combine(mk, "new"), dOld = System.IO.Path.Combine(mk, "old"), dBoth = System.IO.Path.Combine(mk, "both"), dNone = System.IO.Path.Combine(mk, "none");
                 foreach (var dd in new[] { dNew, dOld, dBoth, dNone }) Directory.CreateDirectory(dd);
-                try
-                {
-                    Modules.Boot();
-                    var fa = Modules.Asm(Modules.Folders);
-                    var ft = fa == null ? null : (fa.GetType("RealFolders") ?? fa.ManifestModule.GetType("RealFolders"));
-                    log.Add("INFO folders asm " + (fa == null ? "null" : fa.FullName) + " type " + (ft == null ? "null" : ft.AssemblyQualifiedName));
-                    if (ft != null) foreach (var mm in ft.GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static))
-                        if (mm.Name == "IsAppDir" || mm.Name == "WriteMarker" || mm.Name == "Normalize")
-                            log.Add("INFO folders method " + mm.Name + " ret " + mm.ReturnType.FullName + " argc " + mm.GetParameters().Length);
-                    object raw = Mod.Call(Modules.Folders, "RealFolders", "IsAppDir", dNew);
-                    log.Add("INFO IsAppDir raw " + (raw == null ? "null" : raw.GetType().FullName) + " " + Mod.Last);
-                    var wa = Modules.Asm(Modules.Widgets);
-                    var wt = wa == null ? null : (wa.GetType("StoreQuery") ?? wa.ManifestModule.GetType("StoreQuery"));
-                    log.Add("INFO widgets asm " + (wa == null ? "null" : wa.FullName) + " type " + (wt == null ? "null" : wt.AssemblyQualifiedName));
-                    object mine = null;
-                    try { mine = Mod.Call(Modules.Widgets, "StoreQuery", "Mine", new WidgetsCfg()); }
-                    catch (Exception exm) { log.Add("INFO Mine threw " + exm.GetType().Name + " " + exm.Message + " " + Mod.Last); }
-                    log.Add("INFO Mine raw " + (mine == null ? "null" : mine.GetType().FullName) + " " + Mod.Last);
-                }
-                catch (Exception exd) { log.Add("INFO module diag " + exd); }
                 RealFolders.WriteMarker(dNew, "mk_new");
                 chk("marker: new folders get a hidden " + RealFolders.MarkerName, File.Exists(System.IO.Path.Combine(dNew, ".deskpods.json")) && !File.Exists(System.IO.Path.Combine(dNew, ".matanfolder.json")) && (File.GetAttributes(System.IO.Path.Combine(dNew, ".deskpods.json")) & FileAttributes.Hidden) != 0 && RealFolders.IsAppDir(dNew) && RealFolders.MarkerId(dNew) == "mk_new");
                 string legacyFile = System.IO.Path.Combine(dOld, RealFolders.LegacyMarkerName);

@@ -5,7 +5,6 @@ using System.Reflection;
 // DeskPods.exe never references the module assemblies at compile time.
 static class Mod
 {
-    public static string Last = "";
     const BindingFlags AllStatic = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.FlattenHierarchy;
     const BindingFlags AllInst = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
 
@@ -50,22 +49,13 @@ static class Mod
         try
         {
             Type t = TypeOf(id, type);
-            if (t == null) { Last = id + "." + type + "." + method + " type missing"; return null; }
+            if (t == null) return null;
             args = UnwrapArgs(args);
             MethodInfo m = Find(t, method, args, AllStatic);
-            if (m == null) { Last = id + "." + type + "." + method + " missing on " + t.Assembly.GetName().Name; return null; }
-            object r = m.Invoke(null, args);
-            Last = id + "." + type + "." + method + " -> " + m.DeclaringType.Assembly.GetName().Name + " ret=" + (r == null ? "null" : r.GetType().FullName) + " sig=" + m.ReturnType.FullName;
-            return r;
+            if (m == null) return null;
+            return m.Invoke(null, args);
         }
         catch (TargetInvocationException ex) { throw ex.InnerException ?? ex; }
-    }
-
-    public static T Call<T>(string id, string type, string method, T fallback, params object[] args)
-    {
-        object r = Call(id, type, method, args);
-        if (r == null) return fallback;
-        try { return (T)r; } catch { return fallback; }
     }
 
     public static object Get(string id, string type, string name)
