@@ -193,7 +193,7 @@ partial class ManagerWindow
         if (d.Updated != DateTime.MinValue) facts.Add(string.Format(L.T("עודכן לאחרונה: {0}"), d.Updated.ToString("d", System.Globalization.CultureInfo.CurrentCulture)));
         if (d.Version != "") facts.Add(string.Format(L.T("גרסה {0}"), d.Version));
         if (d.Repo != "") { int stc = StarCache.Get(d.Repo); facts.Add("GitHub: " + d.Repo + (stc >= 0 ? " · \u2605 " + stc : "")); }
-        if (!d.Official) facts.Add(d.Network.Count == 0 ? L.T("לא מתחבר לאינטרנט") : L.T("מתחבר אל: ") + string.Join(", ", d.Network));
+        facts.Add(WidgetNet.Label(d.Key, wcfg ?? WidgetStore.Load()));
         foreach (var f in facts) { var fl = UI.Lbl(f, 12.5, false, 0.6); fl.Margin = new Thickness(6, 2, 0, 0); root.Children.Add(fl); }
         // gallery
         if (d.Media.Count > 0)

@@ -18,7 +18,7 @@ static class V014Shots
     }
     public static string DemoReleases()
     {
-        var rel = new[] { new[] { "v0.14.3-beta", "2026-12-16T13:00:00Z", "false" }, new[] { "v0.13.7-beta", "2026-12-15T17:56:17Z", "false" }, new[] { "v0.10.0-beta", "2026-12-14T18:17:05Z", "false" }, new[] { "v0.9.5-beta", "2026-12-12T14:11:42Z", "false" },
+        var rel = new[] { new[] { "v0.14.4-beta", "2026-12-22T12:00:00Z", "false" }, new[] { "v0.14.3-beta", "2026-12-16T13:00:00Z", "false" }, new[] { "v0.13.7-beta", "2026-12-15T17:56:17Z", "false" }, new[] { "v0.10.0-beta", "2026-12-14T18:17:05Z", "false" }, new[] { "v0.9.5-beta", "2026-12-12T14:11:42Z", "false" },
             new[] { "v0.9.4-beta", "2026-12-12T11:12:22Z", "true" }, new[] { "v0.9.3-beta", "2026-12-12T10:53:14Z", "true" }, new[] { "v0.9.2-beta", "2026-12-12T09:35:46Z", "true" }, new[] { "v0.9.1-beta", "2026-12-12T09:12:35Z", "true" }, new[] { "v0.9.0-beta", "2026-12-11T21:08:05Z", "true" } };
         var parts = rel.Select(r => "{\"tag_name\":\"" + r[0] + "\",\"draft\":false,\"prerelease\":" + r[2] + ",\"published_at\":\"" + r[1] + "\",\"html_url\":\"https://github.com/MatanBoo/DeskPods/releases/tag/" + r[0] + "\",\"body\":\"\",\"assets\":[{\"name\":\"DeskPods-" + r[0] + ".zip\",\"size\":1000000,\"digest\":\"sha256:" + new string('a', 64) + "\",\"browser_download_url\":\"https://github.com/MatanBoo/DeskPods/releases/download/" + r[0] + "/DeskPods-" + r[0] + ".zip\"}]}");
         return "[" + string.Join(",", parts) + "]";

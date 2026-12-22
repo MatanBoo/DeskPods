@@ -98,6 +98,8 @@ static class SelfTest
         string outDir = a.Length > 1 ? a[1] : Store.Dir; Directory.CreateDirectory(outDir);
         var log = new List<string>(); Action<string, bool> chk = (n, ok) => log.Add((ok ? "PASS " : "FAIL ") + n);
         AboutInfo.AllowLiveFetch = false;
+        Verify.AllowLiveFetch = false;
+        try { Modules.Boot(); } catch { }
         string tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "deskpods_selftest_" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(tmp);
         try
         {
@@ -221,7 +223,7 @@ static class SelfTest
             {   // ---- v0.9.2-beta: version metadata, marker migration (.deskpods.json + legacy .matanfolder.json), data-folder fallback
                 var fvi = System.Diagnostics.FileVersionInfo.GetVersionInfo(Store.Exe);
                 var asm = System.Reflection.Assembly.GetExecutingAssembly();
-                chk("version metadata: AssemblyVersion 0.14.3.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.14.3.0" && fvi.FileVersion == "0.14.3.0" && fvi.ProductVersion == "0.14.3-beta" && Updater.Current == fvi.ProductVersion);
+                chk("version metadata: AssemblyVersion 0.14.4.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.14.4.0" && fvi.FileVersion == "0.14.4.0" && fvi.ProductVersion == "0.14.4-beta" && Updater.Current == fvi.ProductVersion);
                 chk("version metadata: product / description / copyright (" + fvi.ProductName + " | " + fvi.Comments + " | " + fvi.LegalCopyright + ")", fvi.ProductName == "DeskPods" && !string.IsNullOrEmpty(fvi.Comments) && fvi.Comments.Contains("frosted glass") && !string.IsNullOrEmpty(fvi.LegalCopyright) && fvi.LegalCopyright.Contains("2026"));
                 {   // Unicode shortcuts (IShellLinkW / IPersistFile): non-ASCII folder + file names must round-trip on any Windows locale
                     string uni = System.IO.Path.Combine(tmp, "uni_\u05D1\u05D3\u05D9\u05E7\u05D4_\u0627\u062E\u062A\u0628\u0627\u0631_\u0442\u0435\u0441\u0442_\u6D4B\u8BD5");
@@ -376,7 +378,7 @@ static class SelfTest
                     chk("i18n: every v0.9.4 string (faster startup, multi-core JIT, background sync) translated in all 9 languages (missing " + miss4 + ")", miss4 == 0 && StartupBoost.LangKeys.Length == 3);
                     int missAll = 0; foreach (var k in L.Keys) foreach (var c in L.Codes) { if (string.IsNullOrEmpty(L.In(c, k))) missAll++; }
                     chk("i18n: all " + lk4.Count + " keys have a non-empty text in all 9 languages (missing " + missAll + ")", missAll == 0 && lk4.Count > 200);
-                    chk("what's new: the highlights are the current version's (v" + Updater.Current + ") and are the v0.14.3 lines", Release0143.Version == Updater.Current && UpdateNotice.Highlights.Length == Release0143.LangKeys.Length && UpdateNotice.Highlights.SequenceEqual(Release0143.LangKeys) && UpdateNotice.Highlights.All(h => !Release0142.LangKeys.Contains(h) && !Release0141.LangKeys.Contains(h) && !Release0140.LangKeys.Contains(h) && !Release0137.LangKeys.Contains(h) && !Release010.LangKeys.Contains(h)));
+                    chk("what's new: the highlights are the current version's (v" + Updater.Current + ") and are the v0.14.4 lines", Release0144.Version == Updater.Current && UpdateNotice.Highlights.Length == Release0144.LangKeys.Length && UpdateNotice.Highlights.SequenceEqual(Release0144.LangKeys) && UpdateNotice.Highlights.All(h => !Release0143.LangKeys.Contains(h) && !Release0142.LangKeys.Contains(h) && !Release0141.LangKeys.Contains(h) && !Release0140.LangKeys.Contains(h) && !Release0137.LangKeys.Contains(h) && !Release010.LangKeys.Contains(h)));
                     int miss10 = 0; foreach (var k in UpdateNotice.Highlights) { if (!lk4.Contains(k)) { miss10 += 9; continue; } foreach (var c in L.Codes) { string v = L.In(c, k); if (string.IsNullOrEmpty(v) || (c != "he" && v == k)) miss10++; } }
                     chk("i18n: every current what's-new line translated in all 9 languages (missing " + miss10 + ")", miss10 == 0);
                 }
@@ -1793,7 +1795,8 @@ static class SelfTest
             }
             catch (Exception ex) { log.Add("FAIL folder scroll range / typing " + (ex.InnerException ?? ex)); }
 
-
+            try { ModulesSelfTest.Run(chk, tmp); }
+            catch (Exception ex) { log.Add("FAIL modules / verify / network labels " + (ex.InnerException ?? ex)); }
 
             File.WriteAllText(System.IO.Path.Combine(outDir, "selftest.txt"), string.Join("\r\n", log));
                 Environment.Exit(0);
