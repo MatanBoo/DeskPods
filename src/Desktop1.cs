@@ -332,7 +332,9 @@ static class Take
     static string ExitMarker { get { return System.IO.Path.Combine(Store.Dir, "host.exit"); } }
     public static void MarkCleanExit() { try { File.WriteAllText(ExitMarker, DateTime.Now.Ticks.ToString()); } catch { } }
     public static void ClearExitMarker() { try { File.Delete(ExitMarker); } catch { } }
-    public static bool GuardAlive() { try { Mutex m; if (!Mutex.TryOpenExisting("Local\\DeskPodsGuard", out m)) return false; m.Dispose(); return true; } catch { return false; } }
+    public const string GuardMutexName = "Local\\DeskPodsGuard";
+    static Mutex guardHeld;   // process-lifetime root; a local is collected and a second guard can start
+    public static bool GuardAlive() { try { return HostGate.Exists(GuardMutexName); } catch { return false; } }
     public static void StartGuard()
     {
         try
@@ -345,9 +347,12 @@ static class Take
     static int HostPid() { try { return int.Parse(File.ReadAllText(System.IO.Path.Combine(Store.Dir, "host.pid")).Trim()); } catch { return 0; } }
     public static void Guard(string pidS)
     {
+        Mutex gm = null;
         try
         {
-            bool created; var gm = new Mutex(true, "Local\\DeskPodsGuard", out created); if (!created) return;
+            gm = HostGate.Acquire(GuardMutexName);
+            if (gm == null) return;   // another guard is already watching; do not start a second one
+            guardHeld = gm;
             int pid = int.Parse(pidS); var restarts = new List<DateTime>();
             while (true)
             {
@@ -377,6 +382,7 @@ static class Take
             }
         }
         catch { }
+        finally { GC.KeepAlive(gm); GC.KeepAlive(guardHeld); }
     }    // runs at the start of every mode: icons hidden by us but no host alive => restore them
     public static void Watchdog()
     {
@@ -675,7 +681,7 @@ static class DeskItems
         }
         catch { }
         // v0.13.2: the bin is on the desktop unless the user dragged it into a folder (DeskPods' view only; Windows settings are untouched)
-        if (!RecycleBin.OnDesktop(RecycleBin.InAnyFolder())) res.RemoveAll(x => x.Special && string.Equals(x.Path, RecycleBin.Clsid, StringComparison.OrdinalIgnoreCase));
+        if (!Modules.Active(Modules.Recycle) || !RecycleBin.OnDesktop(RecycleBin.InAnyFolder())) res.RemoveAll(x => x.Special && string.Equals(x.Path, RecycleBin.Clsid, StringComparison.OrdinalIgnoreCase));
         else if (!res.Any(x => x.Special && string.Equals(x.Path, RecycleBin.Clsid, StringComparison.OrdinalIgnoreCase)))
         {
             string parse = RecycleBin.Parse;

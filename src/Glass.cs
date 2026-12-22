@@ -203,7 +203,7 @@ class DragGhost : Window
 }
 
 // ---------------------------------------------------------------- custom context menu (iOS dark glass)
-class MItem
+public class MItem
 {
     public string Text, Glyph; public Action Act; public bool Danger, Disabled, Sep; public List<MItem> Sub;
     public MItem() { }

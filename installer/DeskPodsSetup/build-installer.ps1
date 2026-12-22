@@ -28,6 +28,18 @@ $inS.CopyTo($z); $z.Dispose(); $outS.Dispose(); $inS.Dispose()
 $sha = (Get-FileHash $Exe -Algorithm SHA256).Hash.ToLower()
 [IO.File]::WriteAllText((Join-Path $obj 'payload.sha256'), $sha, [Text.Encoding]::ASCII)
 [IO.File]::WriteAllText((Join-Path $obj 'version.txt'), $Version, [Text.Encoding]::ASCII)
+$modDir = Join-Path (Split-Path $Exe) 'modules'
+$modNames = @('DeskPods.Folders.dll','DeskPods.Widgets.dll','DeskPods.Games.dll','DeskPods.Search.dll','DeskPods.Locked.dll','DeskPods.Community.dll','DeskPods.Recycle.dll','DeskPods.GameMode.dll')
+$modRes = @()
+foreach ($n in $modNames) {
+  $srcMod = Join-Path $modDir $n
+  if (-not (Test-Path $srcMod)) { throw "missing module $srcMod (run build.ps1 first)" }
+  $gzMod = Join-Path $obj ($n + '.gz')
+  $inM = [IO.File]::OpenRead($srcMod); $outM = [IO.File]::Create($gzMod)
+  $zm = New-Object IO.Compression.GZipStream($outM, [IO.Compression.CompressionLevel]::Optimal)
+  $inM.CopyTo($zm); $zm.Dispose(); $outM.Dispose(); $inM.Dispose()
+  $modRes += ('/resource:' + $gzMod + ',' + $n + '.gz')
+}
 $ai = Join-Path $obj 'AssemblyInfo.g.cs'
 [IO.File]::WriteAllText($ai, ("using System.Reflection;" + [Environment]::NewLine +
   "[assembly: AssemblyTitle(""DeskPods Setup"")]" + [Environment]::NewLine +
@@ -45,7 +57,7 @@ $csArgs = @('/nologo','/target:winexe','/optimize+',
   ('/r:' + $w + 'PresentationFramework.dll'), ('/r:' + $w + 'PresentationCore.dll'), ('/r:' + $w + 'WindowsBase.dll'),
   '/r:System.Xaml.dll','/r:System.Core.dll',
   ('/resource:' + $gz + ',DeskPods.exe.gz'), ('/resource:' + (Join-Path $obj 'payload.sha256') + ',payload.sha256'),
-  ('/resource:' + (Join-Path $obj 'version.txt') + ',version.txt'), ('/resource:' + $ico + ',deskpods.ico'),
+  ('/resource:' + (Join-Path $obj 'version.txt') + ',version.txt'), ('/resource:' + $ico + ',deskpods.ico')) + $modRes + @(
   (Join-Path $here 'Setup.cs'), $ai)
 & C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe @csArgs
 if ($LASTEXITCODE -ne 0) { Write-Host "INSTALLER BUILD FAILED ($LASTEXITCODE)"; exit $LASTEXITCODE }

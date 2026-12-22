@@ -31,7 +31,7 @@ public class UpdateInfo
 
 static class Updater
 {
-    public const string Current = "0.14.2-beta";
+    public const string Current = "0.14.5-beta";
     public const string ApiUrl = "https://api.github.com/repos/MatanBoo/DeskPods/releases";
     public const string ReleasesPage = "https://github.com/MatanBoo/DeskPods/releases";
     public const int CheckHours = 12;
@@ -264,7 +264,13 @@ static class Updater
     {
         using (var sha = SHA256.Create()) using (var fs = File.OpenRead(path)) return BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
     }
-    // extracts only DeskPods.exe and deskpods.ico (by file name, to fixed paths: no zip-slip)
+    static bool IsModuleZipName(string n)
+    {
+        if (string.IsNullOrEmpty(n)) return false;
+        foreach (var id in Modules.Ids) if (string.Equals(Modules.FileName(id), n, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+    // extracts DeskPods.exe, deskpods.ico and known module DLLs (by file name, to fixed paths: no zip-slip)
     public static string ExtractUpdate(string zip, string outDir)
     {
         Directory.CreateDirectory(outDir);
@@ -276,6 +282,10 @@ static class Updater
                 string n = e.Name; string dst = null;
                 if (string.Equals(n, "DeskPods.exe", StringComparison.OrdinalIgnoreCase)) dst = exe;
                 else if (string.Equals(n, "deskpods.ico", StringComparison.OrdinalIgnoreCase)) dst = ico;
+                else if (IsModuleZipName(n))
+                {
+                    string md = Path.Combine(outDir, "modules"); Directory.CreateDirectory(md); dst = Path.Combine(md, n);
+                }
                 if (dst == null || e.Length > 200L * 1024 * 1024) continue;
                 using (var src = e.Open()) using (var o = File.Create(dst)) src.CopyTo(o);
             }
@@ -341,6 +351,8 @@ static class Updater
         sb.AppendLine("try {");
         sb.AppendLine("  Copy-Item -LiteralPath $newExe -Destination $exe -Force");
         sb.AppendLine("  if (Test-Path -LiteralPath $newIco) { Copy-Item -LiteralPath $newIco -Destination (Join-Path $dir 'deskpods.ico') -Force }");
+        sb.AppendLine("  $newMods = Join-Path (Split-Path -Parent $newExe) 'modules'");
+        sb.AppendLine("  if (Test-Path -LiteralPath $newMods) { $dstMods = Join-Path $dir 'modules'; New-Item -ItemType Directory -Force -Path $dstMods | Out-Null; Copy-Item -Path (Join-Path $newMods '*') -Destination $dstMods -Force }");
         sb.AppendLine("  Log 'new DeskPods.exe copied'");
         sb.AppendLine("} catch {");
         sb.AppendLine("  Log ('copy failed, restoring the backup: ' + $_)");

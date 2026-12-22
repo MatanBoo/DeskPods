@@ -5,7 +5,7 @@
 <h1 align="center">DeskPods</h1>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-v0.10.0--beta-orange">
+  <img alt="version" src="https://img.shields.io/badge/version-v0.14.5--beta-orange">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2011-0A84FF">
   <img alt="license" src="https://img.shields.io/badge/license-GPL--3.0-blue">
   <a href="https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml"><img alt="build" src="https://github.com/MatanBoo/DeskPods/actions/workflows/build.yml/badge.svg"></a>
@@ -19,9 +19,9 @@
 
 <p align="center"><img src="docs/deskpods-demo.gif" alt="DeskPods in action" width="720"></p>
 
-<p align="center"><b>Featherweight:</b> ~0% CPU while idle · ~35 MB of RAM · one small native <code>.exe</code> (no Electron, no hidden browser)</p>
+<p align="center"><b>Featherweight:</b> ~0% CPU while idle · ~47.7 MB of RAM (without widgets, folders only) · one small native <code>.exe</code> (no Electron, no hidden browser)</p>
 
-> **Beta:** DeskPods `v0.10.0-beta` is feature-complete but young. It never deletes your files, and one click restores your normal Windows desktop (see [Clean uninstall & emergency restore](#clean-uninstall--emergency-restore)).
+> **Beta:** DeskPods `v0.14.5-beta` is feature-complete but young. It never deletes your files, and one click restores your normal Windows desktop (see [Clean uninstall & emergency restore](#clean-uninstall--emergency-restore)).
 
 > ✅ **Microsoft reviewed DeskPods and confirmed it's not malware.** The builds aren't code-signed yet, so Windows SmartScreen may still show *"Windows protected your PC"* – click **More info → Run anyway**. Code signing through SignPath Foundation is in progress.
 
@@ -51,7 +51,7 @@ If you run into any bugs or have ideas for new features, I'd love to hear them �
 - **Smoother everything (new)** – smooth scrolling, the refresh-rate setting now drives every animation, and the blue drop square follows the mouse on every frame (even at 144 Hz and above).
 - **Safer folder delete (new)** – deleting a folder gives your real files back on the desktop, right where the folder was, and sends only its shortcuts to the Recycle Bin. A new folder shows up instantly.
 - **Recycle Bin (new)** – open it from the desktop menu or pin it as a tile. DeskPods never empties it for you.
-- **Barely uses your PC** – measured on a real Windows 11 desktop (16 threads, two monitors, 8 folders): the idle desktop process sits at **~0% CPU (0.02%)** and **~35 MB of RAM** (working set), and the small watchdog next to it uses about **1.4 MB**. See [Resource usage](#resource-usage).
+- **Barely uses your PC** – measured on a real Windows 11 desktop (16 threads, two monitors, 8 folders): the idle desktop process sits at **~0% CPU (0.02%)** and **47.7 MB of RAM** in Task Manager, measured without widgets, with folders only. The small watchdog next to it uses about **3.7 MB**. See [Resource usage](#resource-usage).
 - **Fast cold start** – your folders appear on the desktop right away; their popup windows, the Desktop scan and the sync warm up quietly in the background, and .NET multi-core JIT (a tiny `deskpods-startup.profile` file next to `DeskPods.exe`) compiles the startup code in parallel from the second start on.
 - **Instant folder open & close** – the backdrop is captured in the background the moment you press a folder, so the animation starts ~10 ms after the click (open ~170 ms, close ~120 ms), with no live full-screen blur.
 - **Smooth on mixed-refresh-rate monitors** – animations stay smooth on every screen even when you mix, for example, a 144 Hz and a 75 Hz display.
@@ -71,12 +71,12 @@ If you run into any bugs or have ideas for new features, I'd love to hear them �
 
 ## Resource usage
 
-DeskPods is built to stay out of your way. These are real numbers read with `Get-Process` on the author's Windows 11 PC (16 threads, two 1080p monitors at 144 Hz and 75 Hz, 8 DeskPods folders, desktop takeover on), sampled while idle:
+DeskPods is built to stay out of your way. These are real numbers from the author's Windows 11 PC, sampled while idle, without widgets and with folders only. RAM is the amount Task Manager shows:
 
-| Process | CPU while idle | RAM (working set) |
+| Process | CPU while idle | RAM (Task Manager) |
 | --- | --- | --- |
-| `DeskPods.exe --host` (draws your folders and desktop) | **~0% (0.02%)** | **~35 MB** |
-| `DeskPods.exe --guard` (tiny safety watchdog) | **0%** | **~1.4 MB** |
+| `DeskPods.exe --host` (draws your folders and desktop) | **~0% (0.02%)** | **47.7 MB**, without widgets, folders only |
+| `DeskPods.exe --guard` (tiny safety watchdog) | **0%** | **~3.7 MB** |
 
 Why so light? DeskPods is a native .NET Framework 4.8 app (WPF + WinForms/GDI+) that already ships with Windows: no Electron, no Chromium, no bundled runtime and no background services. When nothing moves, nothing redraws – animations only run while you hover, drag or open a folder.
 
@@ -84,6 +84,13 @@ Faster at every start: DeskPods shows your folders first and loads everything el
 
 ## Changelog
 
+- **v0.14.5-beta** – the 8 feature modules now live in separate DLL files under `modules\`, `DeskPods.exe` is smaller, and turning off or deleting a module keeps its code from loading until Repair or Install from GitHub.
+- **v0.14.4-beta** – modules you can turn off, delete, or reinstall, Verify and Repair, About buttons for the widgets and app folders, and automatic internet labels on widgets.
+- **v0.14.3-beta** – search inside the app, a full-window settings screen with sliding categories, and a fix for pages jumping back to the top.
+- **v0.14.2-beta** – much lower idle memory use, 9 stability and resource-leak fixes, and lighter background work, with the same look and behavior.
+- **v0.14.1-beta** – widget store inside the app, community widget downloads, add or delete any widget, and Steam friends online without an API key.
+- **v0.14.0-beta** – calendar holidays and your own special days, camera and microphone widget, large Steam widget, 12 new widgets, and a version picker.
+- **v0.13.7-beta** – desktop widgets, widget store, locked folders, and world clocks.
 - **v0.10.0-beta** – Games folder with a details window and sorting, Game Mode (lite, no-effects icons while you play), optional *Hide icons while a game is full screen*, All folders view with bulk edit, rename numbering and arrange, collapsible *My folders* sections, smooth scrolling, refresh rate for all animations, a smoother drag square, instant new folders, safer folder delete (files back on the desktop, shortcuts to the Recycle Bin), Recycle Bin menu item and tile, lower idle RAM, and a fix for the settings page jumping back to the top.
 - **v0.9.5-beta** – type-to-search inside a folder, Smart Sort, custom folder colors and symbols, settings export/import, smooth mixed-refresh-rate animations, one-click installer with Repair and Complete Uninstall.
 - Older versions: see [Releases](https://github.com/MatanBoo/DeskPods/releases).
@@ -106,7 +113,7 @@ The installer is a single file with `DeskPods.exe` inside (checked against its S
 
 ### Option 2 – Portable ZIP
 
-1. Download `DeskPods-v0.10.0-beta.zip` from the [Releases](../../releases) page and extract it to **any writable folder** (for example `Documents\DeskPods`).
+1. Download `DeskPods-v0.14.5-beta.zip` from the [Releases](../../releases) page and extract it to **any writable folder** (for example `Documents\DeskPods`).
 2. Run `DeskPods.exe`. On the first start a short welcome screen explains DeskPods and lets you pick the language, your accent color, and whether DeskPods may check GitHub for updates (off by default).
 3. Create your first folder, then turn on **Desktop / Host Mode** in *Settings* so your folders appear on the desktop.
 

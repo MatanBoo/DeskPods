@@ -27,6 +27,16 @@ If a sentence in this page and the code disagree, the code is what the program d
 | Who receives a request | The third-party service named below, directly from your PC. DeskPods does not proxy, store, or forward it. |
 | Installer | `DeskPods-Setup.exe` does not connect to the internet. |
 
+## Modules, Verify, and Repair
+
+Each DeskPods feature is a module file next to the app (`modules\DeskPods.*.dll`). A module runs only when that file is present and you left it on. Turning a module off or deleting it never deletes your own files or folders on the desktop. Turning the folders module off restores the normal Windows desktop icons.
+
+On a GitHub / portable / Setup build, **Install from GitHub** downloads that module from this repository's GitHub Releases and checks its SHA-256 against `SHA256SUMS.txt` of the installed version. A Microsoft Store build does not download modules from GitHub.
+
+**Verify** in Settings → About checks `DeskPods.exe`, the module files, and every installed community widget. When GitHub can be reached, the app files are compared with the published `SHA256SUMS.txt` of that version. Community widgets are compared with the SHA-256 recorded when they were installed. If GitHub cannot be reached, or this is a Store build, Verify still checks what it can on this PC and says what it checked. **Repair** runs only when you press it. It backs up the current files, then restores the official ones. It does not change your personal files, folders, or settings.
+
+Those GitHub requests use the same hosts and headers as software updates.
+
 ## Software updates
 
 ### Direct download and GitHub builds

@@ -244,8 +244,9 @@ static class Ipc
             tray.Visible = true;
             tray.DoubleClick += (s, e) => h.App.Dispatcher.BeginInvoke(new Action(() => ShowSettings(false)));
             tray.MouseUp += (s, e) => { if (e.Button == MouseButtons.Right) h.App.Dispatcher.BeginInvoke(new Action(TrayMenu)); };
-            h.App.Exit += (s, e) => { Take.MarkCleanExit(); HideTray(); };
-            h.App.SessionEnding += (s, e) => Take.MarkCleanExit();
+            h.App.Exit += (s, e) => { try { Take.MarkCleanExit(); } catch { } HideTray(); };
+            h.App.SessionEnding += (s, e) => { try { Take.MarkCleanExit(); } catch { } HideTray(); };
+            HardExit.OnExit(HideTray);   // normal exit removes the tray icon before the process is torn down (no ghost icon)
         }
         catch { }
         // keep the Run entry pointing at --host only, never the settings window
@@ -379,7 +380,20 @@ static class Ipc
         }
         catch { }
     }
-    static void HideTray() { try { if (tray != null) { tray.Visible = false; tray.Dispose(); tray = null; } } catch { } }
+    // Visible = false + Dispose sends NIM_DELETE. Safe to call twice, and safe when no icon was created.
+    // The Icon object is not disposed here: the last-resort icon is SystemIcons.Application, which must stay shared.
+    public static void HideTray()
+    {
+        var t = tray; tray = null;
+        DisposeNotifyIcon(t);
+    }
+    public static void DisposeNotifyIcon(NotifyIcon icon)
+    {
+        if (icon == null) return;
+        try { icon.Visible = false; } catch { }
+        try { icon.Icon = null; } catch { }
+        try { icon.Dispose(); } catch { }
+    }
     public static void ExitAll()
     {
         HideTray();
