@@ -328,7 +328,7 @@ static class Holidays
         if (__r == null) return default(DateTime?);
         return (DateTime?)__r;
     }
-    public static Calendar uq { get { return Mod.Get<Calendar>(Modules.Widgets, "Holidays", "uq", default(Calendar)); } }
+    public static System.Globalization.Calendar uq { get { return Mod.Get<System.Globalization.Calendar>(Modules.Widgets, "Holidays", "uq", default(System.Globalization.Calendar)); } }
     public static IEnumerable<DateTime> Is(int gy, int m, int d)
     {
         object __r = Mod.Call(Modules.Widgets, "Holidays", "Is", gy, m, d);
