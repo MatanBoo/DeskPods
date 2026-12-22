@@ -242,7 +242,14 @@ static class ModulesSelfTest
             Modules.StateOverride = Path.Combine(missRoot, "modules.json");
             Modules.SkipLoadForTest = false;
             Modules.ResetForTest();
-            File.WriteAllText(Modules.StateOverride, "{\"seeded\":true,\"items\":{}}", Encoding.UTF8);
+            var installed = new StringBuilder("{\"seeded\":true,\"items\":{");
+            for (int i = 0; i < Modules.Ids.Length; i++)
+            {
+                if (i > 0) installed.Append(',');
+                installed.Append('"').Append(Modules.Ids[i]).Append("\":{\"enabled\":true,\"deleted\":false}");
+            }
+            installed.Append("}}");
+            File.WriteAllText(Modules.StateOverride, installed.ToString(), Encoding.UTF8);
             Modules.Boot();
             foreach (var id in Modules.Ids)
             {

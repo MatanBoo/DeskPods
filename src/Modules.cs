@@ -118,11 +118,17 @@ static class Modules
             }
             else
             {
+                // A missing file stays missing. Repair or Install from GitHub puts it back.
+                // Only a module this install has never seen is copied in from the packaged folder.
+                bool dirty = false;
                 foreach (var id in Ids)
                 {
+                    bool fresh = state.items == null || !state.items.ContainsKey(id);
                     Item it = ItemOf(state, id);
-                    if (!it.deleted) TrySeed(id);
+                    if (fresh) dirty = true;
+                    if (!it.deleted && fresh) TrySeed(id);
                 }
+                if (dirty) WriteState(state);
             }
             foreach (var id in Ids) TryLoad(id);
         }
