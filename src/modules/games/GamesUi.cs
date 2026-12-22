@@ -619,7 +619,7 @@ static class GamesHost
 }
 
 // ---------------------------------------------------------------- game details: frosted glass window with hero art, logo, launcher badge, stats and launcher actions
-class GameDetailsWindow : Window
+public class GameDetailsWindow : Window
 {
     public readonly GameInfo Game;
     public readonly Button PlayButton;

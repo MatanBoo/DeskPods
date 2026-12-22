@@ -98,6 +98,7 @@ static class ModulesSelfTest
         bool oldLive = Verify.AllowLiveFetch;
         var oldSums = Verify.SumsFetch; var oldFile = Verify.FileFetch;
         string oldModDir = Modules.DirOverride, oldModState = Modules.StateOverride;
+        bool oldModSkip = Modules.SkipLoadForTest;
         try
         {
             Verify.RootOverride = vroot;
@@ -137,8 +138,9 @@ static class ModulesSelfTest
         {
             Verify.RootOverride = oldRoot; Verify.BackupRootOverride = oldBak; Verify.AllowLiveFetch = oldLive;
             Verify.SumsFetch = oldSums; Verify.FileFetch = oldFile;
-            Modules.DirOverride = oldModDir; Modules.StateOverride = oldModState;
+            Modules.DirOverride = oldModDir; Modules.StateOverride = oldModState; Modules.SkipLoadForTest = oldModSkip;
             Modules.ResetForTest();
+            Modules.Boot();
             try { Pkg.ForceForTest = null; } catch { }
         }
 
