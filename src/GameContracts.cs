@@ -29,4 +29,14 @@ public static class GameSort
 {
     public const string ByName = "name", Recent = "recent";
     public static string Norm(string m) { return m == Recent ? Recent : ByName; }
+    public static long LastOf(GameInfo g, PlayRecord tracked)
+    {
+        object r = Mod.Call(Modules.Games, "GameSortCore", "LastOf", g, tracked);
+        return r == null ? 0 : (long)r;
+    }
+    public static List<GameInfo> Apply(IEnumerable<GameInfo> list, string mode, Func<string, PlayRecord> tracked)
+    {
+        object r = Mod.Call(Modules.Games, "GameSortCore", "Apply", list, mode, tracked);
+        return r as List<GameInfo> ?? new List<GameInfo>();
+    }
 }

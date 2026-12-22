@@ -221,6 +221,12 @@ static class RealFolders
         if (__r == null) return default(bool);
         return (bool)__r;
     }
+    public static Dictionary<string, string> Scan()
+    {
+        object __r = Mod.Call(Modules.Folders, "RealFolders", "Scan");
+        if (__r == null) return default(Dictionary<string, string>);
+        return (Dictionary<string, string>)__r;
+    }
     public static List<string> Release(FolderCfg f, bool keepAsWindowsFolder)
     {
         object __r = Mod.Call(Modules.Folders, "RealFolders", "Release", f, keepAsWindowsFolder);
