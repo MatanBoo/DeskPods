@@ -1169,7 +1169,9 @@ static class WidgetSelfTest
                 blobs.Add(string.Join("\n", Texts9(mw)));
                 string blob = string.Join("\n", blobs);
                 foreach (var key in banned) { string phrase = L.In(code, key); if (!string.IsNullOrEmpty(phrase) && blob.IndexOf(phrase, StringComparison.Ordinal) >= 0) dirty += " " + code + ":" + phrase; }
-                if (blob.IndexOf("GitHub: ", StringComparison.Ordinal) >= 0 || blob.IndexOf("github.com", StringComparison.OrdinalIgnoreCase) >= 0) dirty += " " + code + ":GitHub";
+                // GitHub repo stats is listed on the Widgets page, and its network label names api.github.com. That is the widget's own host, not the widget store.
+                string storeScan = blob.Replace("api.github.com", "");
+                if (storeScan.IndexOf("GitHub: ", StringComparison.Ordinal) >= 0 || storeScan.IndexOf("github.com", StringComparison.OrdinalIgnoreCase) >= 0) dirty += " " + code + ":GitHub";
                 if (blob.IndexOf("widget store", StringComparison.OrdinalIgnoreCase) >= 0 || blob.IndexOf("Widget-Store", StringComparison.Ordinal) >= 0) dirty += " " + code + ":widget store";
                 var notes = UpdateNotice.Notes(Updater.Current);
                 string oldNote = L.In(code, Release0143.LangKeys[0]), newNote = L.In(code, OwnerWidgets.ModulesNote);
