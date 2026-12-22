@@ -1664,6 +1664,7 @@ class PerfWidget
     }
     public FrameworkElement Bar(string label, out TextBlock val, out Border fill, out TextBlock temp)
     {
+        val = null; fill = null; temp = null;
         if (Inner == null) return default(FrameworkElement);
         object[] __a = new object[] { label, null, null, null };
         object __r = Mod.CallInstanceOut(Inner, "Bar", __a);
@@ -3605,6 +3606,8 @@ static class AlertDir
     public static string countryCache { get { return Mod.Get<string>(Modules.Widgets, "AlertDir", "countryCache", default(string)); } set { Mod.Set(Modules.Widgets, "AlertDir", "countryCache", value); } }
     public static DateTime countryAt { get { return Mod.Get<DateTime>(Modules.Widgets, "AlertDir", "countryAt", default(DateTime)); } set { Mod.Set(Modules.Widgets, "AlertDir", "countryAt", value); } }
     public static Func<string> TestCountry { get { return Mod.Get<Func<string>>(Modules.Widgets, "AlertDir", "TestCountry", default(Func<string>)); } set { Mod.Set(Modules.Widgets, "AlertDir", "TestCountry", value); } }
+    public static Func<AlertSource, string> TestGet { get { return Mod.Get<Func<AlertSource, string>>(Modules.Widgets, "AlertDir", "TestGet", default(Func<AlertSource, string>)); } set { Mod.Set(Modules.Widgets, "AlertDir", "TestGet", value); } }
+    public static Func<AlertSource, string> TestGet2 { get { return Mod.Get<Func<AlertSource, string>>(Modules.Widgets, "AlertDir", "TestGet2", default(Func<AlertSource, string>)); } set { Mod.Set(Modules.Widgets, "AlertDir", "TestGet2", value); } }
     public const string Ma = "https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-";
     public static string[] Europe { get { return Mod.Get<string[]>(Modules.Widgets, "AlertDir", "Europe", default(string[])); } }
     public static AlertSource S(string code, string kind, string url, string url2, string agency, string en, string he, int poll)
@@ -4539,6 +4542,10 @@ static class GamesHost
     public static void Rescan()
     {
         Mod.Call(Modules.Games, "GamesHost", "Rescan");
+    }
+    public static void OnFolderOpened()
+    {
+        Mod.Call(Modules.Games, "GamesHost", "OnFolderOpened");
     }
     public static FolderCfg BuildCfg(List<GameInfo> games)
     {
