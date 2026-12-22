@@ -50,6 +50,12 @@ jobs:
           $f = Get-Item .\DeskPods.exe
           Write-Host ("Size:   {0} bytes" -f $f.Length)
           Write-Host ("SHA256: {0}" -f (Get-FileHash .\DeskPods.exe -Algorithm SHA256).Hash)
+          $mods = @('DeskPods.Folders.dll','DeskPods.Widgets.dll','DeskPods.Games.dll','DeskPods.Search.dll','DeskPods.Locked.dll','DeskPods.Community.dll','DeskPods.Recycle.dll','DeskPods.GameMode.dll')
+          foreach ($name in $mods) {
+            $mp = Join-Path .\modules $name
+            if (-not (Test-Path $mp)) { Write-Error "$name was not produced"; exit 1 }
+            Write-Host ("Module {0}: {1} bytes" -f $name, (Get-Item $mp).Length)
+          }
 
       - name: Prepare runner environment for the self-test
         shell: powershell
@@ -121,6 +127,10 @@ jobs:
           $p = Start-Process $setup -ArgumentList @('--silent','--no-launch','--dir',$q) -Wait -PassThru
           Check ($p.ExitCode -eq 0) 'install exit code 0'
           Check (Test-Path "$dir\DeskPods.exe") 'DeskPods.exe installed'
+          $modNames = @('DeskPods.Folders.dll','DeskPods.Widgets.dll','DeskPods.Games.dll','DeskPods.Search.dll','DeskPods.Locked.dll','DeskPods.Community.dll','DeskPods.Recycle.dll','DeskPods.GameMode.dll')
+          $modsOk = $true
+          foreach ($name in $modNames) { if (-not (Test-Path "$dir\modules\$name")) { $modsOk = $false } }
+          Check $modsOk 'all 8 module DLLs installed'
           Check ((Get-FileHash "$dir\DeskPods.exe" -Algorithm SHA256).Hash -eq $want) 'installed DeskPods.exe is byte-identical to the built one (SHA-256)'
           Check ((Test-Path "$dir\deskpods.ico") -and (Test-Path "$dir\Uninstall.exe") -and (Test-Path "$dir\DeskPods RESTORE desktop.bat")) 'icon, Uninstall.exe and restore .bat installed'
           Check (Test-Path $lnk) 'Start Menu shortcut created'

@@ -29,7 +29,9 @@ static class ModulesLang
         "פותח את התיקייה בסייר הקבצים.",
         "לא מתחבר לאינטרנט", "מתחבר אל: ",
         "מתחבר לאינטרנט רק לפי ההגדרות שלך",
-        "גיבוי לפני תיקון"
+        "גיבוי לפני תיקון",
+        "בגרסת Microsoft Store אפשר לתקן מודול רק מהעותק המקומי של החבילה. הורדה מ-GitHub כבויה.",
+        "אין עותק מקומי של המודול. כשיש חיבור ל-GitHub, תיקון מוריד את קובץ המודול הרשמי ובודק SHA-256."
     };
 
     public static void Add(Dictionary<string, string[]> tr)
@@ -211,6 +213,24 @@ static class ModulesLang
             "Usa a internet só com as suas configurações atuais",
             "仅在你当前的设置下联网");
         Put(tr, "גיבוי לפני תיקון", "Backup before repair", "Резервная копия перед исправлением", "نسخة احتياطية قبل الإصلاح", "Copia antes de reparar", "Sauvegarde avant réparation", "Sicherung vor der Reparatur", "Backup antes do reparo", "修复前备份");
+        Put(tr, "בגרסת Microsoft Store אפשר לתקן מודול רק מהעותק המקומי של החבילה. הורדה מ-GitHub כבויה.",
+            "A Microsoft Store build can repair a module only from the local package copy. GitHub download is off.",
+            "Сборка Microsoft Store может восстановить модуль только из локальной копии пакета. Загрузка с GitHub отключена.",
+            "يمكن لإصدار Microsoft Store إصلاح الوحدة فقط من النسخة المحلية للحزمة. التنزيل من GitHub متوقف.",
+            "Una compilación de Microsoft Store solo puede reparar un módulo desde la copia local del paquete. La descarga de GitHub está desactivada.",
+            "Une version Microsoft Store ne peut réparer un module qu'à partir de la copie locale du package. Le téléchargement GitHub est désactivé.",
+            "Ein Microsoft-Store-Build kann ein Modul nur aus der lokalen Paketkopie reparieren. Der GitHub-Download ist aus.",
+            "Uma compilação da Microsoft Store só pode reparar um módulo a partir da cópia local do pacote. O download do GitHub está desligado.",
+            "Microsoft Store 版本只能从本地软件包副本修复模块。已关闭从 GitHub 下载。");
+        Put(tr, "אין עותק מקומי של המודול. כשיש חיבור ל-GitHub, תיקון מוריד את קובץ המודול הרשמי ובודק SHA-256.",
+            "There is no local copy of the module. When GitHub is reachable, Repair downloads the official module file and checks SHA-256.",
+            "Локальной копии модуля нет. Если GitHub доступен, восстановление скачивает официальный файл модуля и проверяет SHA-256.",
+            "لا توجد نسخة محلية من الوحدة. عند الوصول إلى GitHub، يقوم الإصلاح بتنزيل ملف الوحدة الرسمي ويتحقق من SHA-256.",
+            "No hay una copia local del módulo. Cuando GitHub está disponible, Reparar descarga el archivo oficial del módulo y comprueba SHA-256.",
+            "Il n'y a pas de copie locale du module. Lorsque GitHub est joignable, Réparer télécharge le fichier officiel du module et vérifie le SHA-256.",
+            "Es gibt keine lokale Kopie des Moduls. Wenn GitHub erreichbar ist, lädt Reparieren die offizielle Moduldatei herunter und prüft SHA-256.",
+            "Não há uma cópia local do módulo. Quando o GitHub está acessível, Reparar baixa o arquivo oficial do módulo e confere o SHA-256.",
+            "没有模块的本地副本。能访问 GitHub 时，修复会下载官方模块文件并校验 SHA-256。");
     }
 
     static void Put(Dictionary<string, string[]> tr, string he, string en, string ru, string ar, string es, string fr, string de, string pt, string zh)

@@ -92,6 +92,7 @@ static class WidgetNet
     static void SteamHosts(WCfg w, List<string> r)
     {
         var on = SteamWidget.On(w);
+        if (on == null) return;
         if (on.Contains("friends")) Add(r, "steamcommunity.com");
         if (on.Contains("sales")) { Add(r, "api.steampowered.com"); Add(r, "store.steampowered.com"); }
     }

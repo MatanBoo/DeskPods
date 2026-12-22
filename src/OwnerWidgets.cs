@@ -44,6 +44,8 @@ static class OwnerWidgets
     public const string ModulesNote = "מודולים בהגדרות: אפשר לכבות, למחוק או להתקין מחדש כל אחת מ-8 התכונות בנפרד (תיקיות שולחן העבודה, ווידג'טים, תיקיית משחקים, חיפוש בתוך התוכנה, תיקיות נעולות, ווידג'טים נוספים, סל המיחזור ומצב משחק).";
     public const string VerifyNote = "אימות ותיקון בהגדרות, בעמוד אודות: בודק את DeskPods.exe, את קובצי המודולים ואת הווידג'טים שמותקנים עם האפליקציה, מדווח על בעיה, ומציע תיקון בלחיצה אחת עם גיבוי קודם.";
     public const string NetNote = "תוויות אוטומטיות על הווידג'טים, שמראות אם הם מתחברים לאינטרנט ולאילו אתרים.";
+    public const string SplitNote = "פיצול מודולים אמיתי: כל 8 מודולי התכונות (תיקיות שולחן העבודה, ווידג'טים, תיקיית משחקים, חיפוש בתוך התוכנה, תיקיות נעולות, ווידג'טים נוספים, סל המיחזור ומצב משחק) נמצאים עכשיו בקובצי DLL נפרדים בתיקייה modules, במקום בתוך DeskPods.exe. DeskPods.exe קטן מכ־5.06 MB לכ־3.91 MB.";
+    public const string ModuleLoadNote = "כיבוי או מחיקה של מודול מונעים עכשיו באמת את טעינת הקוד שלו. מודול שנמחק נשאר מוסר עד שמשתמשים בתיקון.";
     public static string Highlight(string key)
     {
         if (!Active || key == null) return key;
@@ -51,6 +53,8 @@ static class OwnerWidgets
         if (key == Release0144.LangKeys[0]) return ModulesNote;
         if (key == Release0144.LangKeys[1]) return VerifyNote;
         if (key == Release0144.LangKeys[3]) return NetNote;
+        if (key == Release0145.LangKeys[0]) return SplitNote;
+        if (key == Release0145.LangKeys[1]) return ModuleLoadNote;
         return key;
     }
 
