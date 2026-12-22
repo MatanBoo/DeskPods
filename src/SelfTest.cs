@@ -1684,17 +1684,17 @@ static class SelfTest
                     var gd = new GameInfo { Key = "steam:730", Launcher = "Steam", Id = "730", Name = "Counter-Strike 2", InstallDir = tmp, SizeBytes = 35000000000L, InstalledUnix = GameScan.Unix(DateTime.UtcNow.AddDays(-40)),
                         LauncherMinutes = 6150, LauncherLastPlayed = GameScan.Unix(DateTime.UtcNow.AddDays(-3)), LaunchUri = "steam://rungameid/730", StoreUri = "steam://store/730", VerifyUri = "steam://validate/730", UninstallUri = "steam://uninstall/730" };
                     L.Apply("en");
-                    var gw = new GameDetailsWindow(gd); gw.WindowStartupLocation = WindowStartupLocation.Manual; gw.ShowActivated = false; gw.Left = -20000; gw.Top = 0; gw.Show(); gw.UpdateLayout(); Pump(120);
-                    var tags = gw.Actions.Select(b => b.Tag as string).ToList();
+                    dynamic gw = GameDetailsWindow.Make(gd); gw.WindowStartupLocation = WindowStartupLocation.Manual; gw.ShowActivated = false; gw.Left = -20000; gw.Top = 0; gw.Show(); gw.UpdateLayout(); Pump(120);
+                    var tags = ((System.Collections.IEnumerable)gw.Actions).Cast<Button>().Select(b => b.Tag as string).ToList();
                     chk("game details: Play + open folder / store / verify / uninstall buttons for a Steam game (" + string.Join(",", tags.ToArray()) + ")", gw.PlayButton != null && tags.SequenceEqual(new[] { "folder", "store", "verify", "uninstall" }));
                     chk("game details: playtime and last played from Steam, shown in English (" + gw.PlaytimeText.Text + " / " + gw.LastPlayedText.Text + " / " + gw.SizeText.Text + ")", gw.PlaytimeText.Text == "103 hours" && gw.LastPlayedText.Text == "3 days ago" && gw.SizeText.Text.EndsWith("GB"));
-                    try { ShotWindow(gw, System.IO.Path.Combine(outDir, "selftest-game-details.png")); } catch { }
+                    try { ShotWindow((Window)gw, System.IO.Path.Combine(outDir, "selftest-game-details.png")); } catch { }
                     gw.Close();
                     L.Apply("he");
-                    var gw2 = new GameDetailsWindow(new GameInfo { Key = "epic:Fortnite", Launcher = "Epic", Id = "Fortnite", Name = "Fortnite", LaunchUri = "com.epicgames.launcher://apps/x", LibraryUri = "com.epicgames.launcher://library" });
+                    dynamic gw2 = GameDetailsWindow.Make(new GameInfo { Key = "epic:Fortnite", Launcher = "Epic", Id = "Fortnite", Name = "Fortnite", LaunchUri = "com.epicgames.launcher://apps/x", LibraryUri = "com.epicgames.launcher://library" });
                     gw2.WindowStartupLocation = WindowStartupLocation.Manual; gw2.ShowActivated = false; gw2.Left = -20000; gw2.Top = 0; gw2.Show(); gw2.UpdateLayout(); Pump(80);
-                    chk("game details: Hebrew is right-to-left; an Epic game without data shows Unknown and the Epic library button", gw2.FlowDirection == FlowDirection.RightToLeft && gw2.PlaytimeText.Text == "לא ידוע" && gw2.Actions.Any(b => (b.Tag as string) == "library"));
-                    try { ShotWindow(gw2, System.IO.Path.Combine(outDir, "selftest-game-details-he.png")); } catch { }
+                    chk("game details: Hebrew is right-to-left; an Epic game without data shows Unknown and the Epic library button", gw2.FlowDirection == FlowDirection.RightToLeft && gw2.PlaytimeText.Text == "לא ידוע" && ((System.Collections.IEnumerable)gw2.Actions).Cast<Button>().Any(b => (b.Tag as string) == "library"));
+                    try { ShotWindow((Window)gw2, System.IO.Path.Combine(outDir, "selftest-game-details-he.png")); } catch { }
                     gw2.Close();
                 }
                 finally { L.Apply(gLangWas); }

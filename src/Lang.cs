@@ -44,7 +44,24 @@ public static class L
     }
     public static IEnumerable<string> All(string he) { foreach (var c in Codes) yield return In(c, he); }
     public static IEnumerable<string> Keys { get { return Tr.Keys; } }
-    static L() { LockedLang.Add(Tr); LockedDesk.AddLang(Tr); WidgetLang.Add(Tr); HolidayLang.Add(Tr); CamMicLang.Add(Tr); SteamLang.Add(Tr); V14Lang.Add(Tr); SteamFriendsLang.Add(Tr); StoreLang.Add(Tr); StarLang.Add(Tr); SearchLang.Add(Tr); SettingsTreeLang.Add(Tr); ModulesLang.Add(Tr); }   // v0.11 locked-folder texts
+    static L() { StarLang.Add(Tr); SettingsTreeLang.Add(Tr); ModulesLang.Add(Tr); }
+    static bool moduleLangs;
+    // Module language packs live in the module DLLs and are registered after those DLLs load.
+    public static void AddModuleLangs()
+    {
+        if (moduleLangs) return;
+        moduleLangs = true;
+        try { LockedLang.Add(Tr); } catch { }
+        try { LockedDesk.AddLang(Tr); } catch { }
+        try { WidgetLang.Add(Tr); } catch { }
+        try { HolidayLang.Add(Tr); } catch { }
+        try { CamMicLang.Add(Tr); } catch { }
+        try { SteamLang.Add(Tr); } catch { }
+        try { V14Lang.Add(Tr); } catch { }
+        try { SteamFriendsLang.Add(Tr); } catch { }
+        try { StoreLang.Add(Tr); } catch { }
+        try { SearchLang.Add(Tr); } catch { }
+    }
     // keys without a real translation in a language (selftest)
     public static List<string> Missing(string code)
     {

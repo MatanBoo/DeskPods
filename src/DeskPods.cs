@@ -21,6 +21,14 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("DeskPods.Folders")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("DeskPods.Widgets")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("DeskPods.Games")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("DeskPods.Search")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("DeskPods.Locked")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("DeskPods.Community")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("DeskPods.Recycle")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("DeskPods.GameMode")]
 [assembly: AssemblyTitle("DeskPods")]
 [assembly: AssemblyProduct("DeskPods")]
 [assembly: AssemblyVersion("0.14.4.0")]
@@ -4924,23 +4932,23 @@ static class Program
         if (!(a.Length >= 1 && (a[0] == "--selftest" || a[0] == "--locktest" || a[0] == "--uninstall" || a[0] == "--restore-desktop" || a[0] == "--guard" || a[0] == "--regen" || a[0] == "--migrate" || a[0] == "--make-manager-icon" || a[0] == "--sethost")))
             StartupBoost.EnableJit(Store.Dir, (a.Length >= 1 && a[0] == "--host") ? StartupBoost.HostProfile : StartupBoost.UiProfile);
         if (a.Length >= 2 && a[0] == "--regen") { var f = Store.Load(a[1]); if (f == null) return 1; Store.Regenerate(f); return 0; }
-        if (a.Length >= 1 && a[0] == "--migrate") { bool ch = RealFolders.SyncAll(); RealFolders.WriteLog(); return ch ? 0 : 2; }
+        try { Modules.Boot(); } catch { }
+        if (a.Length >= 1 && a[0] == "--migrate") { if (!Modules.Active(Modules.Folders)) return 1; bool ch = RealFolders.SyncAll(); RealFolders.WriteLog(); return ch ? 0 : 2; }
         if (a.Length >= 2 && a[0] == "--make-manager-icon") { Gfx.WriteIco(a[1], s => Gfx.RenderManagerIcon(s)); return 0; }
 
-        try { Modules.Boot(); } catch { }
         if (a.Length >= 1 && a[0] == "--selftest") return SelfTest.Run(a);
         try { if (File.Exists((Store.Exe ?? "") + ".new") && Verify.StartPendingRepair()) { try { Environment.Exit(0); } catch { } return 0; } } catch { }
-        if (a.Length >= 1 && a[0] == "--locktest") return LockedSelfTest.Cli(a);
+        if (a.Length >= 1 && a[0] == "--locktest") return Modules.Active(Modules.Locked) ? LockedSelfTest.Cli(a) : 1;
         if (a.Length >= 1 && a[0] == "--exittest") return HardExit.Cli(a);
         if (a.Length >= 1 && a[0] == "--bigtest") return BigTest.Cli(a);
-        if (a.Length >= 1 && a[0] == "--storetest") return StoreTest.Cli(a);
-        if (a.Length >= 1 && a[0] == "--officialshots") return OfficialShots.Cli(a);
-        if (a.Length >= 1 && a[0] == "--storeshots") return OfficialShots.StoreCli(a);
-        if (a.Length >= 1 && a[0] == "--v014shots") return V014Shots.Cli(a);
-        if (a.Length >= 1 && a[0] == "--steamfriendsshot") return SteamFriendsTest.ShotCli(a);
-        if (a.Length >= 1 && a[0] == "--steamfriendscheck") return SteamFriendsTest.CheckCli(a);
+        if (a.Length >= 1 && a[0] == "--storetest") return Modules.Active(Modules.Community) ? StoreTest.Cli(a) : 1;
+        if (a.Length >= 1 && a[0] == "--officialshots") return Modules.Active(Modules.Widgets) ? OfficialShots.Cli(a) : 1;
+        if (a.Length >= 1 && a[0] == "--storeshots") return Modules.Active(Modules.Widgets) ? OfficialShots.StoreCli(a) : 1;
+        if (a.Length >= 1 && a[0] == "--v014shots") return Modules.Active(Modules.Widgets) ? V014Shots.Cli(a) : 1;
+        if (a.Length >= 1 && a[0] == "--steamfriendsshot") return Modules.Active(Modules.Widgets) ? SteamFriendsTest.ShotCli(a) : 1;
+        if (a.Length >= 1 && a[0] == "--steamfriendscheck") return Modules.Active(Modules.Widgets) ? SteamFriendsTest.CheckCli(a) : 1;
         if (a.Length >= 1 && a[0] == "--layoutaudit") return LayoutAudit.Cli(a);
-        if (a.Length >= 2 && a[0] == "--netcheck") return WidgetSelfTest.NetCheck(a[1]);   // live check of the free data sources (read only)
+        if (a.Length >= 2 && a[0] == "--netcheck") return Modules.Active(Modules.Widgets) ? WidgetSelfTest.NetCheck(a[1]) : 1;   // live check of the free data sources (read only)
         if (a.Length >= 1 && a[0] == "--restore-desktop") { Take.Force(); return 0; }
         if (a.Length >= 1 && a[0] == "--uninstall") return Uninstall.Run(a.Contains("--quiet"));
         if (a.Length >= 2 && a[0] == "--guard") { Take.Guard(a[1]); return 0; }   // guard has its own mutex and must not be blocked by the host
