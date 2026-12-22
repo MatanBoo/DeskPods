@@ -133,6 +133,7 @@ partial class ManagerWindow
 
     FrameworkElement MakeSearchBar(string tag, string placeholder, string text, Action<string> onChange)
     {
+        if (!Modules.Active(Modules.Search)) return new Border { Visibility = Visibility.Collapsed, Tag = "search-bar:" + tag };
         var host = new Grid { Height = 44, Tag = "search-bar:" + tag, FlowDirection = L.Flow };
         searchBars[tag] = host;
         var chrome = new Border
@@ -726,6 +727,7 @@ partial class ManagerWindow
             if (k == "note") { int n = 1 + wcfg.notes.Count; stt += " · " + string.Format(L.T("{0} פתקים"), n); }
             if (k == "stocks" && wcfg.pins.Count > 0) stt += " · " + string.Format(L.T("{0} מוצמדות"), wcfg.pins.Count);
             var stl = UI.Lbl(stt, 12, false, 0.55); stl.TextWrapping = TextWrapping.NoWrap; stl.TextTrimming = TextTrimming.CharacterEllipsis; sp.Children.Add(stl);
+            sp.Children.Add(NetLabel(k, wcfg));
             var bt = new WrapPanel { Tag = "mine-buttons", VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(12, 10, 0, 0) };
             bt.Children.Add(SmallBtn(L.T("הגדרות"), false, delegate { OpenWidget(kk); }));
             if (k == "note")

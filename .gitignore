@@ -18,6 +18,11 @@ selftest.txt
 *.old_*.exe
 backup*/
 DeskPods.exe
+/modules/
+modules.json
+*.dll
+repair-backup/
+SHA256SUMS.cache.txt
 DeskPods.new.exe
 release/
 _stage/

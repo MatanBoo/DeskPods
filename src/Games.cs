@@ -985,6 +985,20 @@ public class GamesEngine
         try { if (File.Exists(CacheFile)) { var c = GameScan.FromJson(File.ReadAllText(CacheFile, Encoding.UTF8)); lock (gate) { all = c; games = VisibleOf(c); } } } catch { }
         if (scanNow) RescanAsync(); 
     }
+    // Module off / deleted: stop scanning and hide the folder, but keep DeskPods' games data so turning the module back on restores it.
+    public void HaltKeepData()
+    {
+        List<FileSystemWatcher> ws; System.Threading.Timer t1, t2;
+        lock (gate)
+        {
+            enabled = false; gen++;
+            ws = watchers.ToList(); watchers.Clear(); t1 = tracker; tracker = null; t2 = debounce; debounce = null;
+            games = new List<GameInfo>(); all = new List<GameInfo>(); lastSig = null;
+        }
+        foreach (var w in ws) { try { w.EnableRaisingEvents = false; w.Dispose(); } catch { } }
+        if (t1 != null) t1.Dispose(); if (t2 != null) t2.Dispose();
+        var h = Changed; if (h != null) { try { h(null); } catch { } }
+    }
     // off: stop everything at once, then remove DeskPods' own games data (never anything of the launchers or the games)
     public void Disable()
     {

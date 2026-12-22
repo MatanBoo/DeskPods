@@ -380,7 +380,7 @@ static class WidgetSelfTest
                 mw.OpenWidget("store"); mw.UpdateLayout(); PumpW(60);
                 var tips = Tagged(mw, t => t.StartsWith("badge:"));
                 bool storePg = Tagged(mw, t => t == "widget-page:store").Count == 1 && Tagged(mw, t => t == "store-sort").Count == 1 && Tagged(mw, t => t.StartsWith("store-chip:")).Count == 3
-                    && Tagged(mw, t => t == "store-filter").Count == (Pkg.CommunityAllowed ? 1 : 0) && Tagged(mw, t => t.StartsWith("store-item:")).Count >= WidgetStore.Kinds.Length;
+                    && Tagged(mw, t => t == "store-filter").Count == ((Pkg.CommunityAllowed && Modules.Active(Modules.Community)) ? 1 : 0) && Tagged(mw, t => t.StartsWith("store-item:")).Count >= WidgetStore.Kinds.Length;
                 bool tipOk = tips.Count > 0 && tips.All(b => b.ToolTip is ToolTip && ((ToolTip)b.ToolTip).Placement == System.Windows.Controls.Primitives.PlacementMode.Right && ManagerWindow.BadgeTips.Select(L.T).Contains(((ToolTip)b.ToolTip).Content as string))
                     && tips.Any(b => (string)b.Tag == "badge:recommended") && tips.Any(b => (string)b.Tag == "badge:developer") && tips.Any(b => (string)b.Tag == "badge:verified");
                 bool viewOk = Tagged(mw, t => t == "store-view:grid").Count == 1 && Tagged(mw, t => t == "store-view:list").Count == 1 && Tagged(mw, t => t == "store-featured").Count == 0 && Tagged(mw, t => t == "store-grid").Count == 1;
@@ -1156,7 +1156,8 @@ static class WidgetSelfTest
                 "למחוק את \"{0}\"? הוא יימחק מהמחשב, כולל הקבצים שהורדו וההגדרות שלו. אפשר להוריד אותו שוב מהחנות.",
                 "הווידג'טים שלי", "הוסף ווידג'ט", "הוסף ווידג'טים",
                 "הווידג'טים שהוספת. אפשר להדליק ולכבות, לשנות הגדרות או להסיר.",
-                Release0143.LangKeys[0]
+                Release0143.LangKeys[0],
+                Release0144.LangKeys[0], Release0144.LangKeys[1], Release0144.LangKeys[3]
             };
             string dirty = "";
             foreach (var code in L.Codes)
@@ -1171,9 +1172,9 @@ static class WidgetSelfTest
                 if (blob.IndexOf("GitHub: ", StringComparison.Ordinal) >= 0 || blob.IndexOf("github.com", StringComparison.OrdinalIgnoreCase) >= 0) dirty += " " + code + ":GitHub";
                 if (blob.IndexOf("widget store", StringComparison.OrdinalIgnoreCase) >= 0 || blob.IndexOf("Widget-Store", StringComparison.Ordinal) >= 0) dirty += " " + code + ":widget store";
                 var notes = UpdateNotice.Notes(Updater.Current);
-                string oldNote = L.In(code, Release0143.LangKeys[0]), newNote = L.In(code, OwnerWidgets.SearchNote);
+                string oldNote = L.In(code, Release0143.LangKeys[0]), newNote = L.In(code, OwnerWidgets.ModulesNote);
                 if (notes.Count == 0 || notes[0] != newNote) dirty += " " + code + ":notes";
-                foreach (var line in notes) if (line != null && (line.IndexOf("GitHub", StringComparison.Ordinal) >= 0 || (oldNote != newNote && line.IndexOf(oldNote, StringComparison.Ordinal) >= 0))) dirty += " " + code + ":old-note";
+                foreach (var line in notes) if (line != null && (line.IndexOf("GitHub", StringComparison.Ordinal) >= 0 || (oldNote != newNote && line.IndexOf(oldNote, StringComparison.Ordinal) >= 0) || line.IndexOf(L.In(code, "ווידג'טים מהקהילה"), StringComparison.Ordinal) >= 0)) dirty += " " + code + ":old-note";
             }
             chk("store build: the Widgets page, a widget's page and What's new have no widget-store, My widgets, Add, or GitHub-store wording in any language" + dirty, dirty == "");
 
@@ -1189,7 +1190,7 @@ static class WidgetSelfTest
             try { if (mw != null) mw.Close(); } catch { } mw = null;
 
             Pkg.ForceForTest = null;
-            chk("GitHub build: What's new keeps the original line", OwnerWidgets.Highlight(Release0143.LangKeys[0]) == Release0143.LangKeys[0] && !Pkg.IsPackaged && Pkg.CommunityAllowed && OwnerWidgets.AddRemove);
+            chk("GitHub build: What's new keeps the original line", OwnerWidgets.Highlight(Release0143.LangKeys[0]) == Release0143.LangKeys[0] && OwnerWidgets.Highlight(Release0144.LangKeys[0]) == Release0144.LangKeys[0] && OwnerWidgets.Highlight(Release0144.LangKeys[1]) == Release0144.LangKeys[1] && OwnerWidgets.Highlight(Release0144.LangKeys[3]) == Release0144.LangKeys[3] && !Pkg.IsPackaged && Pkg.CommunityAllowed && OwnerWidgets.AddRemove);
             try { if (File.Exists(WidgetStore.PathOverride)) File.Delete(WidgetStore.PathOverride); } catch { }
             var ghFresh = WidgetStore.Load();
             OwnerWidgets.EnsureAdded();

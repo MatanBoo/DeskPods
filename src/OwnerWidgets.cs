@@ -39,12 +39,18 @@ static class OwnerWidgets
         return name.Equals(Author, StringComparison.OrdinalIgnoreCase);
     }
 
-    // What's new, Store build: the current version's search line must not mention the widget store.
+    // What's new, Store build: lines that mention the widget store or community widgets use Store wording.
     public const string SearchNote = "חיפוש בתוך האפליקציה לפי הגדרות, ווידג'טים ותיקיות. התאמות לשם מופיעות קודם, ומתחתיהן התאמות בתיאור.";
+    public const string ModulesNote = "מודולים בהגדרות: אפשר לכבות, למחוק או להתקין מחדש כל אחת מ-8 התכונות בנפרד (תיקיות שולחן העבודה, ווידג'טים, תיקיית משחקים, חיפוש בתוך התוכנה, תיקיות נעולות, ווידג'טים נוספים, סל המיחזור ומצב משחק).";
+    public const string VerifyNote = "אימות ותיקון בהגדרות, בעמוד אודות: בודק את DeskPods.exe, את קובצי המודולים ואת הווידג'טים שמותקנים עם האפליקציה, מדווח על בעיה, ומציע תיקון בלחיצה אחת עם גיבוי קודם.";
+    public const string NetNote = "תוויות אוטומטיות על הווידג'טים, שמראות אם הם מתחברים לאינטרנט ולאילו אתרים.";
     public static string Highlight(string key)
     {
         if (!Active || key == null) return key;
         if (key == Release0143.LangKeys[0]) return SearchNote;
+        if (key == Release0144.LangKeys[0]) return ModulesNote;
+        if (key == Release0144.LangKeys[1]) return VerifyNote;
+        if (key == Release0144.LangKeys[3]) return NetNote;
         return key;
     }
 

@@ -431,6 +431,7 @@ static class CommunityStore
         if (p == null || p.Id != e.Id) { err = "invalid package"; return false; }
         Directory.CreateDirectory(Dir); WriteFile(FileOf(p.Id), e.Bytes);   /* v0.13.6 one-step write */
         try { File.WriteAllLines(System.IO.Path.Combine(Dir, p.Id + ".src"), new[] { e.Loc ?? "", e.Catalog ?? "" }); } catch { }   // where its logo / screenshots live
+        RememberSha(p.Id, string.IsNullOrEmpty(e.Sha) ? CwCatalog.Sha(e.Bytes) : e.Sha);
         string id = p.Id;
         WidgetStore.Update(c => { var w = c.community.FirstOrDefault(x => x.id == id); if (w == null) { w = new WCfg { id = id, anchor = "tr" }; c.community.Add(w); } w.on = true; });
         return true;
@@ -452,6 +453,7 @@ static class CommunityStore
                 List<string> pe; var p = CwPackage.Parse(Encoding.UTF8.GetString(e.Bytes), out pe); if (p == null || p.Id != e.Id) continue;
                 WriteFile(FileOf(e.Id), e.Bytes);
                 try { File.WriteAllLines(System.IO.Path.Combine(Dir, e.Id + ".src"), new[] { e.Loc ?? "", e.Catalog ?? "" }); } catch { }
+                RememberSha(e.Id, string.IsNullOrEmpty(e.Sha) ? CwCatalog.Sha(e.Bytes) : e.Sha);
                 done.Add(e.Id);
             }
             catch (Exception ex) { Crash.Log("community update " + (e == null ? "" : e.Id), ex); }
@@ -466,11 +468,43 @@ static class CommunityStore
     }
     public static DateTime Stamp(string id) { try { var f = FileOf(id); return f != null && File.Exists(f) ? File.GetLastWriteTimeUtc(f) : DateTime.MinValue; } catch { return DateTime.MinValue; } }
     public static string[] Source(string id) { try { var f = FileOf(id); var s = f == null ? null : System.IO.Path.ChangeExtension(f, ".src"); return s != null && File.Exists(s) ? File.ReadAllLines(s) : new[] { "", "" }; } catch { return new[] { "", "" }; } }
+    public static void RememberSha(string id, string sha)
+    {
+        try
+        {
+            var f = FileOf(id); if (f == null || string.IsNullOrEmpty(sha)) return;
+            File.WriteAllText(Path.ChangeExtension(f, ".sha"), sha.Trim().ToLowerInvariant(), new UTF8Encoding(false));
+        }
+        catch { }
+    }
+    public static void BaselineHashes()
+    {
+        try
+        {
+            if (!Directory.Exists(Dir)) return;
+            foreach (var f in Directory.GetFiles(Dir, "*.json"))
+            {
+                string id = Path.GetFileNameWithoutExtension(f);
+                if (string.IsNullOrEmpty(RecordedSha(id))) RememberSha(id, CwCatalog.Sha(File.ReadAllBytes(f)));
+            }
+        }
+        catch { }
+    }
+    public static string RecordedSha(string id)
+    {
+        try
+        {
+            var f = FileOf(id); if (f == null) return "";
+            string s = Path.ChangeExtension(f, ".sha");
+            return File.Exists(s) ? (File.ReadAllText(s, Encoding.UTF8) ?? "").Trim().ToLowerInvariant() : "";
+        }
+        catch { return ""; }
+    }
     public static void Remove(string id)
     {
         try { var p = Load(id); var src = Source(id); if (p != null) StoreMedia.ForgetPackage(src.Length > 0 ? src[0] : "", p); } catch { }   // cached logo / screenshots of this widget
         WidgetStore.Update(c => c.community.RemoveAll(x => x.id == id));
-        var f = FileOf(id); try { if (f != null && File.Exists(f)) File.Delete(f); if (f != null && File.Exists(System.IO.Path.ChangeExtension(f, ".src"))) File.Delete(System.IO.Path.ChangeExtension(f, ".src")); } catch { }
+        var f = FileOf(id); try { if (f != null && File.Exists(f)) File.Delete(f); if (f != null && File.Exists(System.IO.Path.ChangeExtension(f, ".src"))) File.Delete(System.IO.Path.ChangeExtension(f, ".src")); if (f != null && File.Exists(System.IO.Path.ChangeExtension(f, ".sha"))) File.Delete(System.IO.Path.ChangeExtension(f, ".sha")); } catch { }
     }
 }
 

@@ -38,7 +38,7 @@ static class UpdateNotice
     // v0.9.5-beta highlights (Welcome button in Settings, live refresh) + the faster startup from v0.9.4 + the always-true "featherweight" line
     // v0.9.5: type-to-search, smart sort, folder color + symbol, settings backup, smooth mixed-refresh-rate animations
     // v0.10.0: Games folder, Game Mode, All folders view, smoothness, safe folder delete, Recycle Bin
-    public static readonly string[] Highlights = Release0143.LangKeys;   // v0.14.3
+    public static readonly string[] Highlights = Release0144.LangKeys;   // v0.14.4
 
     // pure decision (self-tested):
     //  * same lastSeenVersion as this build            -> no notice
@@ -371,5 +371,18 @@ static class Release0143
         "תוקן הבאג שבו הדף קפץ חזרה לראש אחרי לחיצה, גם בהגדרות וגם בווידג'טים.",
         "הוסר התג \"מפתח\" מווידג'ט Discord.",
         "תוקנה הבעיה שבה שני עותקים של DeskPods יכלו לרוץ יחד.",
+    };
+}
+
+// ---------------------------------------------------------------- v0.14.4-beta: built-in "What's new" lines (all 9 languages, self-tested)
+static class Release0144
+{
+    // the version these lines describe: the self-test fails if the app version moves on without new lines
+    public const string Version = "0.14.4-beta";
+    public static readonly string[] LangKeys = {
+        "מודולים בהגדרות: אפשר לכבות, למחוק או להתקין מחדש כל אחת מ-8 התכונות בנפרד (תיקיות שולחן העבודה, ווידג'טים, תיקיית משחקים, חיפוש בתוך התוכנה, תיקיות נעולות, ווידג'טים מהקהילה, סל המיחזור ומצב משחק).",
+        "אימות ותיקון בהגדרות, בעמוד אודות: בודק את DeskPods.exe, את קובצי המודולים ואת הווידג'טים מהקהילה שמותקנים, מדווח על בעיה, ומציע תיקון בלחיצה אחת עם גיבוי קודם.",
+        "כפתורים מהירים בעמוד אודות לפתיחת תיקיית הווידג'טים ותיקיית התוכנה.",
+        "תוויות אוטומטיות על ווידג'טים רשמיים ומהקהילה, שמראות אם הם מתחברים לאינטרנט ולאילו אתרים.",
     };
 }

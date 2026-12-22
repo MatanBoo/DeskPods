@@ -22,6 +22,9 @@ static class StoreLang
         "מסיר את הווידג'ט מהווידג'טים שלך. אפשר להוסיף אותו שוב.",
         OwnerWidgets.SearchNote,
         OwnerWidgets.PageNote,
+        OwnerWidgets.ModulesNote,
+        OwnerWidgets.VerifyNote,
+        OwnerWidgets.NetNote,
         "חיפוש ווידג'טים…",
     };
     public static void Add(Dictionary<string, string[]> tr)
@@ -89,5 +92,32 @@ static class StoreLang
             "Schalte jedes Widget ein oder aus und ändere seine Einstellungen.",
             "Ligue ou desligue cada widget e altere as configurações dele.",
             "可以打开或关闭每个小组件，并更改它的设置。" };
+        if (!tr.ContainsKey(OwnerWidgets.ModulesNote)) tr[OwnerWidgets.ModulesNote] = new[] {
+            "Modules in Settings: turn off, delete, or reinstall each of the 8 features on its own (desktop folders, widgets, games folder, in-app search, locked folders, extra widgets, Recycle Bin, and Game Mode).",
+            "Модули в настройках: каждую из 8 функций можно отдельно выключить, удалить или установить снова (папки рабочего стола, виджеты, папка игр, поиск в приложении, заблокированные папки, дополнительные виджеты, корзина и игровой режим).",
+            "الوحدات في الإعدادات: يمكن إيقاف كل واحدة من الميزات الثماني أو حذفها أو إعادة تثبيتها على حدة (مجلدات سطح المكتب، والأدوات، ومجلد الألعاب، والبحث داخل التطبيق، والمجلدات المقفلة، وأدوات إضافية، وسلة المحذوفات، ووضع الألعاب).",
+            "Módulos en Ajustes: puedes apagar, eliminar o reinstalar cada una de las 8 funciones por separado (carpetas del escritorio, widgets, carpeta de juegos, búsqueda en la aplicación, carpetas bloqueadas, widgets adicionales, Papelera y Modo juego).",
+            "Modules dans les réglages : désactivez, supprimez ou réinstallez chacune des 8 fonctions séparément (dossiers du bureau, widgets, dossier de jeux, recherche dans l'application, dossiers verrouillés, widgets supplémentaires, Corbeille et Mode jeu).",
+            "Module in den Einstellungen: jede der 8 Funktionen einzeln ausschalten, löschen oder neu installieren (Desktop-Ordner, Widgets, Spieleordner, Suche in der App, gesperrte Ordner, weitere Widgets, Papierkorb und Spielmodus).",
+            "Módulos em Configurações: desligue, exclua ou reinstale cada um dos 8 recursos separadamente (pastas da área de trabalho, widgets, pasta de jogos, pesquisa no aplicativo, pastas bloqueadas, widgets extras, Lixeira e Modo de jogo).",
+            "设置中的模块：可以单独关闭、删除或重新安装这 8 项功能（桌面文件夹、小组件、游戏文件夹、应用内搜索、锁定文件夹、额外小组件、回收站和游戏模式）。" };
+        if (!tr.ContainsKey(OwnerWidgets.VerifyNote)) tr[OwnerWidgets.VerifyNote] = new[] {
+            "Verify and Repair in Settings, on the About page: checks DeskPods.exe, the module files, and the widgets installed with the app, reports any problem, and offers a one-click Repair with a backup first.",
+            "Проверка и исправление в настройках, на странице «О программе»: проверяет DeskPods.exe, файлы модулей и виджеты, установленные вместе с приложением, сообщает о проблеме и предлагает исправление одним нажатием, сначала сохраняя резервную копию.",
+            "التحقق والإصلاح في الإعدادات، في صفحة حول: يفحص DeskPods.exe وملفات الوحدات والأدوات المثبّتة مع التطبيق، ويبلّغ عن أي مشكلة، ويعرض إصلاحًا بنقرة واحدة مع نسخة احتياطية أولًا.",
+            "Verificar y reparar en Ajustes, en la página Acerca de: comprueba DeskPods.exe, los archivos de módulos y los widgets instalados con la aplicación, informa de cualquier problema y ofrece una reparación con un clic, con una copia de seguridad primero.",
+            "Vérifier et réparer dans les réglages, sur la page À propos : contrôle DeskPods.exe, les fichiers de modules et les widgets installés avec l'application, signale tout problème et propose une réparation en un clic, avec une sauvegarde au préalable.",
+            "Prüfen und Reparieren in den Einstellungen, auf der Seite Info: prüft DeskPods.exe, die Moduldateien und die mit der App installierten Widgets, meldet jedes Problem und bietet eine Reparatur mit einem Klick, zuerst mit einer Sicherung.",
+            "Verificar e reparar em Configurações, na página Sobre: confere o DeskPods.exe, os arquivos de módulos e os widgets instalados com o aplicativo, informa qualquer problema e oferece um reparo com um clique, com backup antes.",
+            "设置中“关于”页的验证和修复：检查 DeskPods.exe、模块文件以及随应用安装的小组件，报告问题，并在先备份后提供一键修复。" };
+        if (!tr.ContainsKey(OwnerWidgets.NetNote)) tr[OwnerWidgets.NetNote] = new[] {
+            "Automatic labels on widgets that show whether they connect to the internet and which sites they contact.",
+            "Автоматические метки на виджетах: подключаются ли они к интернету и к каким сайтам.",
+            "تسميات تلقائية على الأدوات تبيّن إن كانت تتصل بالإنترنت وإلى أي مواقع.",
+            "Etiquetas automáticas en los widgets que muestran si se conectan a internet y a qué sitios.",
+            "Des libellés automatiques sur les widgets, qui indiquent s'ils se connectent à Internet et quels sites ils contactent.",
+            "Automatische Hinweise auf den Widgets, die zeigen, ob sie sich mit dem Internet verbinden und welche Seiten sie kontaktieren.",
+            "Rótulos automáticos nos widgets que mostram se eles se conectam à internet e quais sites eles contatam.",
+            "小组件上的自动标签，显示它们是否联网以及会访问哪些网站。" };
     }
 }

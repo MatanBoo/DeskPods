@@ -27,6 +27,16 @@ If a sentence in this page and the code disagree, the code is what the program d
 | Who receives a request | The third-party service named below, directly from your PC. DeskPods does not proxy, store, or forward it. |
 | Installer | `DeskPods-Setup.exe` does not connect to the internet. |
 
+## Modules, Verify, and Repair
+
+Each DeskPods feature is a module file next to the app (`modules\DeskPods.*.dll`). A module runs only when that file is present and you left it on. Turning a module off or deleting it never deletes your own files or folders on the desktop. Turning the folders module off restores the normal Windows desktop icons.
+
+On a GitHub / portable / Setup build, **Install from GitHub** downloads that module from this repository's GitHub Releases and checks its SHA-256 against `SHA256SUMS.txt` of the installed version. A Microsoft Store build does not download modules from GitHub.
+
+**Verify** in Settings → About checks `DeskPods.exe`, the module files, and every installed community widget. When GitHub can be reached, the app files are compared with the published `SHA256SUMS.txt` of that version. Community widgets are compared with the SHA-256 recorded when they were installed. If GitHub cannot be reached, or this is a Store build, Verify still checks what it can on this PC and says what it checked. **Repair** runs only when you press it. It backs up the current files, then restores the official ones. It does not change your personal files, folders, or settings.
+
+Those GitHub requests use the same hosts and headers as software updates.
+
 ## Software updates
 
 ### Direct download and GitHub builds
@@ -53,8 +63,8 @@ A Store build is detected with Windows' package API (`GetCurrentPackageFullName`
 
 - **Choose a version is hidden.** Store updates are delivered by the Microsoft Store, not by installing a GitHub ZIP over the Store package.
 - **There is no widget store.** The app does not download a widget catalog, does not ask GitHub for a star count, and does not run a community submission.
-- **Three widgets are installed with the app.** Crypto + trending, World clocks, and GitHub repo stats are built into `DeskPods.exe` from the packages Matan published. They are not placed on the desktop until you add one. Removing one takes it off your widgets and leaves the copy that shipped with the app, so you can add it again without a download. Code: [`src/OwnerWidgets.cs`](src/OwnerWidgets.cs).
-- **Those three stay quiet until you add one and leave it on.** World clocks does not use the network. Crypto + trending then requests `https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd` and `https://api.coingecko.com/api/v3/search/trending`. GitHub repo stats then requests `https://api.github.com/repos/MatanBoo/DeskPods`. The user-agent is `DeskPods-CommunityWidget/1`. Turning the widget off stops that connection.
+- **Three widgets are installed with the app.** Crypto + trending, World clocks, and GitHub repo stats are built into `DeskPods.exe` from the packages Matan published. They are listed on the Widgets page with the built-in widgets, and they stay off the desktop until you turn one on. Code: [`src/OwnerWidgets.cs`](src/OwnerWidgets.cs).
+- **Those three stay quiet until you turn one on.** World clocks does not use the network. Crypto + trending then requests `https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd` and `https://api.coingecko.com/api/v3/search/trending`. GitHub repo stats then requests `https://api.github.com/repos/MatanBoo/DeskPods`. The user-agent is `DeskPods-CommunityWidget/1`. Turning the widget off stops that connection.
 - **GitHub update controls are hidden.** Settings shows the version and says the Microsoft Store delivers updates. The app does not check GitHub Releases.
 
 ## Optional online widgets

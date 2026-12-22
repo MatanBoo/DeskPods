@@ -672,6 +672,8 @@ static class WidgetHost
 
     public static void Start(Dispatcher d)
     {
+        if (!Modules.Active(Modules.Widgets)) return;
+        if (running) { Reload(true); return; }
         running = true; disp = d;
         try { Directory.CreateDirectory(Store.Dir); } catch { }
         try { WidgetStore.EnsureFreshDefaults(); } catch (Exception ex) { Crash.Log("widgets-defaults", ex); }   // fresh install: clock + calendar on, six more installed but off
@@ -684,25 +686,31 @@ static class WidgetHost
             fw.Changed += h; fw.Created += h; fw.Renamed += (s, e) => h(s, null);
         }
         catch (Exception ex) { Crash.Log("widgets-watch", ex); }
-        try
-        {   // v0.13.5 a community widget that was updated (here or from the store window) is rebuilt with its new package
-            Directory.CreateDirectory(CommunityStore.Dir);
-            if (Pkg.IsPackaged) { try { OwnerWidgets.Seed(); OwnerWidgets.EnsureAdded(); } catch (Exception ex) { Crash.Log("owner-widgets", ex); } }   // Store build: his widgets are already in the exe, and every widget is listed
-            cfw = new FileSystemWatcher(CommunityStore.Dir, "*.json") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName, EnableRaisingEvents = true };
-            FileSystemEventHandler ch = (s, e) => { try { d.BeginInvoke(new Action(() => { if (!running || deb == null) return; lastRaw = null; deb.Stop(); deb.Start(); })); } catch { } };
-            cfw.Changed += ch; cfw.Created += ch; cfw.Renamed += (s, e) => ch(s, null);
+        if (Pkg.IsPackaged) { try { OwnerWidgets.Seed(); OwnerWidgets.EnsureAdded(); } catch (Exception ex) { Crash.Log("owner-widgets", ex); } }   // Store build: his widgets are already in the exe, and every widget is listed
+        if (Modules.Active(Modules.Community) || Pkg.IsPackaged)
+        {
+            try
+            {   // v0.13.5 a community widget that was updated (here or from the store window) is rebuilt with its new package
+                Directory.CreateDirectory(CommunityStore.Dir);
+                cfw = new FileSystemWatcher(CommunityStore.Dir, "*.json") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName, EnableRaisingEvents = true };
+                FileSystemEventHandler ch = (s, e) => { try { d.BeginInvoke(new Action(() => { if (!running || deb == null) return; lastRaw = null; deb.Stop(); deb.Start(); })); } catch { } };
+                cfw.Changed += ch; cfw.Created += ch; cfw.Renamed += (s, e) => ch(s, null);
+            }
+            catch (Exception ex) { Crash.Log("community-watch", ex); }
+            if (Modules.Active(Modules.Community))
+            {
+                upd = new DispatcherTimer(DispatcherPriority.Background, d) { Interval = TimeSpan.FromMinutes(2) };
+                upd.Tick += (s, e) => { upd.Interval = TimeSpan.FromHours(6); CheckCommunityUpdates(); };
+                upd.Start();
+            }
         }
-        catch (Exception ex) { Crash.Log("community-watch", ex); }
-        upd = new DispatcherTimer(DispatcherPriority.Background, d) { Interval = TimeSpan.FromMinutes(2) };
-        upd.Tick += (s, e) => { upd.Interval = TimeSpan.FromHours(6); CheckCommunityUpdates(); };
-        upd.Start();
         Reload(true);
     }
     // looks for newer versions of the installed community widgets in the store catalog (only when some are installed; background thread)
     static bool checking;
     public static void CheckCommunityUpdates()
     {
-        if (checking || !Pkg.CommunityAllowed) return;
+        if (checking || !Pkg.CommunityAllowed || !Modules.Active(Modules.Community)) return;
         WidgetsCfg c; try { c = WidgetStore.Load(); } catch { return; }
         if (!c.community.Any(x => CommunityStore.Installed(x.id))) return;
         string url = string.IsNullOrEmpty(c.storeUrl) ? CwCatalog.DefaultUrl : c.storeUrl; checking = true;
@@ -732,11 +740,14 @@ static class WidgetHost
     public static void Apply(WidgetsCfg c)
     {
         var want = new Dictionary<string, WCfg>();
-        foreach (var k in WidgetStore.Kinds) { var w = c.Get(k); if (w != null && w.on) want[k] = w; }
-        foreach (var p in c.pins) want["pin:" + p.id] = p;
-        if (c.note.added) foreach (var n in c.notes) if (n.on) want["note:" + n.id] = n;   // v0.13.1 more notes
-        if (Pkg.CommunityAllowed) { foreach (var cw in c.community) if (cw.on && CommunityStore.Installed(cw.id)) want["cw:" + cw.id] = cw; }
-        else if (Pkg.IsPackaged) { foreach (var cw in c.community) if (cw.on && OwnerWidgets.IsAllowed(cw.id)) want["cw:" + cw.id] = cw; }
+        if (Modules.Active(Modules.Widgets))
+        {
+            foreach (var k in WidgetStore.Kinds) { var w = c.Get(k); if (w != null && w.on) want[k] = w; }
+            foreach (var p in c.pins) want["pin:" + p.id] = p;
+            if (c.note.added) foreach (var n in c.notes) if (n.on) want["note:" + n.id] = n;   // v0.13.1 more notes
+            if (Pkg.CommunityAllowed && Modules.Active(Modules.Community)) { foreach (var cw in c.community) if (cw.on && CommunityStore.Installed(cw.id)) want["cw:" + cw.id] = cw; }
+            else if (Pkg.IsPackaged) { foreach (var cw in c.community) if (cw.on && OwnerWidgets.IsAllowed(cw.id)) want["cw:" + cw.id] = cw; }
+        }
         foreach (var k in live.Keys.ToList()) if (!want.ContainsKey(k) || (k.StartsWith("cw:") && cwStamp.ContainsKey(k) && cwStamp[k] != CommunityStore.Stamp(k.Substring(3)))) { var w = live[k]; live.Remove(k); try { w.Stop(); w.Close(); } catch { } }
         bool added = false;
         foreach (var kv in want)

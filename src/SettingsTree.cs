@@ -16,7 +16,7 @@ static class SettingsTreeLang
     public static readonly string[] KeysForTest = {
         "חזרה", "נראות", "שולחן עבודה", "מערכת", "גודל ותצוגה", "ריחוף", "פתיחה וסגירה", "גרירה",
         "קצב וביצועים", "מארח ולחיצה", "תיקיות Windows", "איפוס", "רשימת משחקים", "סקירה",
-        "הגרסה המותקנת ואיך מגיעים עדכונים"
+        "הגרסה המותקנת ואיך מגיעים עדכונים", "מודולים", "אימות ותיקון"
     };
     public static void Add(Dictionary<string, string[]> tr)
     {
@@ -36,7 +36,9 @@ static class SettingsTreeLang
             new[] { "Reset", "Сброс", "إعادة الضبط", "Restablecer", "Réinitialiser", "Zurücksetzen", "Redefinir", "重置" },
             new[] { "Game list", "Список игр", "قائمة الألعاب", "Lista de juegos", "Liste des jeux", "Spieleliste", "Lista de jogos", "游戏列表" },
             new[] { "Overview", "Обзор", "نظرة عامة", "Resumen", "Aperçu", "Überblick", "Visão geral", "概览" },
-            new[] { "The installed version and how updates arrive", "Установленная версия и как приходят обновления", "الإصدار المثبّت وكيف تصل التحديثات", "La versión instalada y cómo llegan las actualizaciones", "La version installée et comment arrivent les mises à jour", "Die installierte Version und wie Updates ankommen", "A versão instalada e como as atualizações chegam", "已安装的版本以及更新如何到达" }
+            new[] { "The installed version and how updates arrive", "Установленная версия и как приходят обновления", "الإصدار المثبّت وكيف تصل التحديثات", "La versión instalada y cómo llegan las actualizaciones", "La version installée et comment arrivent les mises à jour", "Die installierte Version und wie Updates ankommen", "A versão instalada e como as atualizações chegam", "已安装的版本以及更新如何到达" },
+            new[] { "Modules", "Модули", "الوحدات", "Módulos", "Modules", "Module", "Módulos", "模块" },
+            new[] { "Verify and repair", "Проверка и исправление", "التحقق والإصلاح", "Verificar y reparar", "Vérifier et réparer", "Prüfen und reparieren", "Verificar e reparar", "验证和修复" }
         };
         for (int i = 0; i < keys.Length; i++) if (!tr.ContainsKey(keys[i])) tr.Add(keys[i], vals[i]);
     }
@@ -80,6 +82,9 @@ static class SettingsCatalog
             new SettingsSub { Id = "games.mode", Cat = "games", Title = "מצב משחק", Blurb = "כשמשחק פתוח, DeskPods עובר למצב קל בלי שום אפקטים: בלי אנימציות, בלי זכוכית מטושטשת ובלי עבודה ברקע. הסמלים והתיקיות נשארים על שולחן העבודה. אפשר להדליק ולכבות מתי שרוצים, וזה חל מיד." },
             new SettingsSub { Id = "games.folder", Cat = "games", Title = "תיקיית משחקים", Hint = "תיקיית המשחקים האוטומטית", Blurb = "תיקיית המשחקים: הפעלה, חלון פרטים, הוספה והסתרה של משחקים" },
             new SettingsSub { Id = "games.list", Cat = "games", Title = "רשימת משחקים", Blurb = "כבה משחק כדי להסתיר אותו מהתיקייה, או הוסף משחק ש-DeskPods לא מצא לבד. הבחירות נשמרות גם אחרי סריקה, ונמחקות כשמכבים את תיקיית המשחקים." }
+        }},
+        new SettingsCat { Id = "modules", Title = "מודולים", Glyph = "\uE74C", Tip = "כל תכונה של DeskPods היא מודול שאפשר לכבות, למחוק ולהתקין שוב", Subs = new[] {
+            new SettingsSub { Id = "modules.main", Cat = "modules", Title = "מודולים", Blurb = "כל תכונה של DeskPods היא מודול שאפשר לכבות, למחוק ולהתקין שוב" }
         }},
         new SettingsCat { Id = "about", Title = "אודות", Glyph = "\uE946", Tip = AboutInfo.KeyBlurb, Subs = new[] {
             new SettingsSub { Id = "about.main", Cat = "about", Title = "סקירה", Blurb = AboutInfo.KeyBlurb }
@@ -795,6 +800,11 @@ partial class ManagerWindow
             sp.Children.Add(Card(SRow(L.T("המשחקים בתיקייה"), L.T("כשהתיקייה כבויה, DeskPods לא סורק משחקים ולא שומר עליהם שום מידע."), new Border(), true)));
             return;
         }
+        if (!Modules.Active(Modules.Games))
+        {
+            sp.Children.Add(Card(SRow(L.T("המשחקים בתיקייה"), L.T("כשהתיקייה כבויה, DeskPods לא סורק משחקים ולא שומר עליהם שום מידע."), new Border(), true)));
+            return;
+        }
         var e2 = GamesHost.Engine;
         try { if (!e2.Enabled) e2.Enable(false); } catch { }
         sp.Children.Add(Sec(L.T("המשחקים בתיקייה")));
@@ -811,7 +821,8 @@ partial class ManagerWindow
         var cnt = UI.Lbl(string.Format(L.T("{0} משחקים · {1} מוסתרים"), list.Count, list.Count(x => e2.IsHidden(x.Key))), 12, false, 0.5); cnt.Margin = new Thickness(6, 0, 0, 8); sp.Children.Add(cnt);
         sp.Children.Add(Card(gl.ToArray()));
     }
-    void FillAbout(StackPanel sp) { BuildAboutPage(sp); }
+    void FillAbout(StackPanel sp) { BuildAboutPage(sp); AddAboutTools(sp); }
+    void FillModulesPage(StackPanel sp) { FillModules(sp); }
 
     public int SettingsPageForSub(string id) { return SettingsCatalog.IndexOf(id); }
     public void ShowSettingsSubForTest(string id)

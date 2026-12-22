@@ -11,7 +11,7 @@ partial class ManagerWindow
 {
     int storeSeed = Environment.TickCount; bool starsBusy;
     public static Func<string, string, bool> TestConfirmDelete;   // selftest: (title, message) -> user confirmed. Null shows the real dialog.
-    bool CommunityVisible { get { return Pkg.CommunityAllowed && (communityOpen || (wcfg != null && wcfg.communityWarnSkip)); } }
+    bool CommunityVisible { get { return Pkg.CommunityAllowed && Modules.Active(Modules.Community) && (communityOpen || (wcfg != null && wcfg.communityWarnSkip)); } }
     bool OnMinePage { get { return OnWidgetPage && (widgetPage == "mine" || widgetPage == "add" || WidgetStore.Kinds.Contains(widgetPage) || (widgetPage ?? "").StartsWith("cw:")); } }
     bool OnStorePage { get { return OnWidgetPage && (widgetPage == "store" || (widgetPage ?? "").StartsWith("store:")); } }
 
@@ -40,7 +40,7 @@ partial class ManagerWindow
         }
         sideList.Children.Add(NavRow("mine", "\uECA5", L.T("הווידג'טים שלי"), sub, OnMinePage));
         if (Pkg.IsPackaged) sideList.Children.Add(NavRow("add", "\uE710", L.T("הוסף ווידג'ט"), L.T("ווידג'טים מוכנים"), widgetPage == "add"));
-        else sideList.Children.Add(NavRow("store", "\uE719", L.T("חנות ווידג'טים"), Pkg.CommunityAllowed ? L.T("רשמיים וקהילה") : L.T("רשמי ומאומת"), OnStorePage));
+        else sideList.Children.Add(NavRow("store", "\uE719", L.T("חנות ווידג'טים"), (Pkg.CommunityAllowed && Modules.Active(Modules.Community)) ? L.T("רשמיים וקהילה") : L.T("רשמי ומאומת"), OnStorePage));
     }
 
 
@@ -121,7 +121,8 @@ partial class ManagerWindow
         body.Children.Add(NameRow(nm, BadgeIcons(it.Recommended, it.ByDeveloper, it.Verified, 14)));
         var sub = new List<string> { it.Author }; int st = it.Repo == "" ? -1 : StarCache.Get(it.Repo); if (st >= 0) sub.Add("\u2605 " + st); if (!it.Official) sub.Add(L.T("קהילה"));
         body.Children.Add(UI.Lbl(string.Join(" · ", sub), 11.5, false, 0.5));
-        var d = UI.Lbl(it.Desc, 12, false, 0.65); d.TextWrapping = TextWrapping.Wrap; d.TextTrimming = TextTrimming.CharacterEllipsis; d.Height = 34; d.Margin = new Thickness(0, 6, 0, 8); body.Children.Add(d);
+        var d = UI.Lbl(it.Desc, 12, false, 0.65); d.TextWrapping = TextWrapping.Wrap; d.TextTrimming = TextTrimming.CharacterEllipsis; d.Height = 34; d.Margin = new Thickness(0, 6, 0, 4); body.Children.Add(d);
+        body.Children.Add(NetLabel(it.Key, wcfg));
         if (it.Official || it.Entry == null || it.Entry.Pkg != null) { var ab = SmallBtn(StoreQuery.ActionText(it.Official, it.Added), !it.Added, () => AddRemove(it)); ab.Tag = it.Added ? "store-remove:" + it.Key : it.Official ? "store-add:" + it.Key : "store-download:" + it.Key; ab.HorizontalAlignment = HorizontalAlignment.Left; body.Children.Add(ab); }
         sp.Children.Add(body); b.Child = sp;
         b.MouseEnter += (s, e) => b.Background = new SolidColorBrush(W(0x1C)); b.MouseLeave += (s, e) => b.Background = new SolidColorBrush(W(0x14));
@@ -139,6 +140,7 @@ partial class ManagerWindow
         int st = it.Repo == "" ? -1 : StarCache.Get(it.Repo); if (st >= 0) { var sl = UI.Lbl("  \u2605 " + st, 11.5, false, 0.5); sl.VerticalAlignment = VerticalAlignment.Center; bdg.Children.Add(sl); }
         sp.Children.Add(NameRow(nm, bdg));
         var d = UI.Lbl(it.Desc, 12, false, 0.6); d.TextTrimming = TextTrimming.CharacterEllipsis; d.TextWrapping = TextWrapping.NoWrap; sp.Children.Add(d);
+        sp.Children.Add(NetLabel(it.Key, wcfg));
         Grid.SetColumn(sp, 1); g.Children.Add(sp);
         if (it.Official || it.Entry == null || it.Entry.Pkg != null) { var ab = SmallBtn(StoreQuery.ActionText(it.Official, it.Added), !it.Added, () => AddRemove(it)); ab.Tag = it.Added ? "store-remove:" + it.Key : it.Official ? "store-add:" + it.Key : "store-download:" + it.Key; ab.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(ab, 2); g.Children.Add(ab); }
         b.Child = g;
@@ -256,19 +258,19 @@ partial class ManagerWindow
     {
         if (Pkg.IsPackaged) { widgetPage = OwnerWidgets.AddRemove ? "add" : "mine"; if (OwnerWidgets.AddRemove) BuildAddWidgets(); else BuildMyWidgets(); return; }
         wcfg = WidgetStore.Load();
-        if (!Pkg.CommunityAllowed && wcfg.storeFilter != "official") wcfg.storeFilter = "official";
+        if ((!Pkg.CommunityAllowed || !Modules.Active(Modules.Community)) && wcfg.storeFilter != "official") wcfg.storeFilter = "official";
         if (CommunityVisible && communityList == null && !communityBusy && string.IsNullOrEmpty(communityErr)) LoadCommunity();
         var root = new StackPanel { Margin = new Thickness(36, 28, 36, 30), Tag = "widget-page:store" };
         var head = new Grid(); head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var ht = new StackPanel(); ht.Children.Add(UI.Lbl(L.T("חנות ווידג'טים"), 26, true, 1));
-        var sub = UI.Lbl(Pkg.CommunityAllowed ? L.T("הוסף ווידג'טים לשולחן העבודה. הרשמיים נבנו ונבדקו על ידי DeskPods; ווידג'טים מהקהילה נוצרו על ידי משתמשים.") : L.T("הוסף ווידג'טים לשולחן העבודה. כל הווידג'טים כאן רשמיים, נבנו ונבדקו על ידי DeskPods."), 13, false, 0.6);
+        var sub = UI.Lbl((Pkg.CommunityAllowed && Modules.Active(Modules.Community)) ? L.T("הוסף ווידג'טים לשולחן העבודה. הרשמיים נבנו ונבדקו על ידי DeskPods; ווידג'טים מהקהילה נוצרו על ידי משתמשים.") : L.T("הוסף ווידג'טים לשולחן העבודה. כל הווידג'טים כאן רשמיים, נבנו ונבדקו על ידי DeskPods."), 13, false, 0.6);
         sub.TextWrapping = TextWrapping.Wrap; ht.Children.Add(sub); head.Children.Add(ht);
         var mineB = SmallBtn(L.T("הווידג'טים שלי"), false, () => OpenWidget("mine")); mineB.VerticalAlignment = VerticalAlignment.Top; Grid.SetColumn(mineB, 1); head.Children.Add(mineB);
         root.Children.Add(head);
         var storeBar = WidgetSearchBar("store"); storeBar.Margin = new Thickness(0, 14, 0, 2); root.Children.Add(storeBar);
         // filter + sort
         var bar = new Grid { Margin = new Thickness(0, 16, 0, 8) }; bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        if (Pkg.CommunityAllowed)
+        if (Pkg.CommunityAllowed && Modules.Active(Modules.Community))
         {
             string[] fl = { L.T("כולם"), L.T("רשמיים"), L.T("קהילה") };
             var seg = Segmented(fl, Math.Max(0, Array.IndexOf(StoreQuery.Filters, wcfg.storeFilter)), i =>
@@ -294,7 +296,7 @@ partial class ManagerWindow
         root.Children.Add(storeItemsHost);
         FillStoreItems(true);
         // community: invitation / status / catalog address
-        if (Pkg.CommunityAllowed && wcfg.storeFilter != "official")
+        if (Pkg.CommunityAllowed && Modules.Active(Modules.Community) && wcfg.storeFilter != "official")
         {
             if (!CommunityVisible)
             {
