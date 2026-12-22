@@ -138,8 +138,8 @@ static class Verify
             string want = Modules.SumOf(sums, name);
             if (string.IsNullOrEmpty(want))
             {
-                byte[] emb = Modules.ReadEmbedded(id);
-                if (emb != null && emb.Length > 0) want = Modules.Sha256(emb);
+                byte[] local = Modules.ReadPackaged(id);
+                if (local != null && local.Length > 0) want = Modules.Sha256(local);
             }
             if (string.IsNullOrEmpty(want))
             {
@@ -258,16 +258,21 @@ static class Verify
         }
         if (data == null || data.Length == 0)
         {
-            data = Modules.ReadEmbedded(id);
+            data = Modules.ReadPackaged(id);
             if (data != null && data.Length > 0 && string.IsNullOrEmpty(want)) want = Modules.Sha256(data);
         }
-        if (data == null || data.Length == 0) throw new Exception("no official module file");
+        if (data == null || data.Length == 0)
+        {
+            if (Pkg.IsPackaged) throw new Exception(L.T("בגרסת Microsoft Store אפשר לתקן מודול רק מהעותק המקומי של החבילה. הורדה מ-GitHub כבויה."));
+            throw new Exception(L.T("אין עותק מקומי של המודול. כשיש חיבור ל-GitHub, תיקון מוריד את קובץ המודול הרשמי ובודק SHA-256."));
+        }
         if (string.IsNullOrEmpty(want))
         {
-            byte[] emb = Modules.ReadEmbedded(id);
-            if (emb != null) want = Modules.Sha256(emb);
+            byte[] local = Modules.ReadPackaged(id);
+            if (local != null) want = Modules.Sha256(local);
         }
         if (string.IsNullOrEmpty(want) || !string.Equals(Modules.Sha256(data), want, StringComparison.OrdinalIgnoreCase)) throw new Exception("SHA-256 mismatch");
+        if (!Modules.LooksLikeModulePublic(data, id)) throw new Exception("not a DeskPods module");
         File.WriteAllBytes(it.Path, data);
         try { Modules.SetEnabled(id, true); } catch { }
     }

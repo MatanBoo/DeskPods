@@ -32,6 +32,7 @@ static class Modules
     static readonly Dictionary<string, Assembly> Loaded = new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
     static State state;
     static bool booted;
+    static bool resolveHooked;
 
     public class Item
     {
@@ -101,6 +102,7 @@ static class Modules
         {
             if (booted) return;
             booted = true;
+            EnsureResolve();
             try { Directory.CreateDirectory(Dir); } catch { }
             state = ReadState();
             if (!state.seeded)
@@ -116,14 +118,73 @@ static class Modules
             }
             else
             {
+                // A missing file stays missing. Repair or Install from GitHub puts it back.
+                // Only a module this install has never seen is copied in from the packaged folder.
+                bool dirty = false;
                 foreach (var id in Ids)
                 {
+                    bool fresh = state.items == null || !state.items.ContainsKey(id);
                     Item it = ItemOf(state, id);
-                    if (!it.deleted) TrySeed(id);
+                    if (fresh) dirty = true;
+                    if (!it.deleted && fresh) TrySeed(id);
                 }
+                if (dirty) WriteState(state);
             }
             foreach (var id in Ids) TryLoad(id);
         }
+        try { L.AddModuleLangs(); } catch { }
+    }
+
+    public static Assembly Asm(string id)
+    {
+        Boot();
+        lock (Gate)
+        {
+            Assembly a;
+            return Loaded.TryGetValue(id, out a) ? a : null;
+        }
+    }
+
+    static void EnsureResolve()
+    {
+        if (resolveHooked) return;
+        resolveHooked = true;
+        AppDomain.CurrentDomain.AssemblyResolve += (s, e) =>
+        {
+            try
+            {
+                string n = e.Name ?? "";
+                if (n.StartsWith("DeskPods,", StringComparison.OrdinalIgnoreCase) || n.StartsWith("DeskPods ", StringComparison.OrdinalIgnoreCase))
+                    return Assembly.GetExecutingAssembly();
+            }
+            catch { }
+            return null;
+        };
+    }
+
+    public static string ImplOf(string id)
+    {
+        if (id == Folders) return "RealFolders";
+        if (id == Widgets) return "WidgetHost";
+        if (id == Games) return "GamesHost";
+        if (id == Search) return "AppSearch";
+        if (id == Locked) return "LockedVault";
+        if (id == Community) return "CommunityStore";
+        if (id == Recycle) return "RecycleBin";
+        if (id == GameMode) return "GameMode";
+        return "";
+    }
+
+    public static Type FindType(Assembly asm, string name)
+    {
+        if (asm == null || string.IsNullOrEmpty(name)) return null;
+        try
+        {
+            Type t = asm.GetType(name);
+            if (t != null) return t;
+            return asm.ManifestModule.GetType(name);
+        }
+        catch { return null; }
     }
 
     public static void ResetForTest()
@@ -280,6 +341,7 @@ static class Modules
         return Verify.DownloadBytes(url, 8 * 1024 * 1024);
     }
 
+    public static bool LooksLikeModulePublic(byte[] data, string id) { return LooksLikeModule(data, id); }
     static bool LooksLikeModule(byte[] data, string id)
     {
         if (data == null || data.Length < 64) return false;
@@ -287,10 +349,11 @@ static class Modules
         try
         {
             var asm = Assembly.Load(data);
-            Type t = asm.GetType("DeskPodsModule");
+            Type t = FindType(asm, "DeskPodsModule");
             if (t == null) return false;
             var f = t.GetField("Id");
-            return f != null && string.Equals(f.GetValue(null) as string, id, StringComparison.Ordinal);
+            if (f == null || !string.Equals(f.GetValue(null) as string, id, StringComparison.Ordinal)) return false;
+            return FindType(asm, ImplOf(id)) != null;
         }
         catch { return false; }
     }
@@ -301,32 +364,37 @@ static class Modules
         {
             string dest = PathOf(id);
             if (File.Exists(dest)) return;
-            byte[] data = ReadEmbedded(id);
-            if (data == null || data.Length == 0)
-            {
-                string beside = Path.Combine(Path.GetDirectoryName(Store.Exe) ?? "", "modules", FileName(id));
-                if (File.Exists(beside) && !string.Equals(Path.GetFullPath(beside), Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase))
-                    data = File.ReadAllBytes(beside);
-            }
+            byte[] data = ReadPackaged(id);
             if (data == null || data.Length == 0) return;
             Directory.CreateDirectory(Dir);
             File.WriteAllBytes(dest, data);
         }
         catch { }
     }
-    public static byte[] ReadEmbedded(string id)
+    // Official module bytes that shipped next to DeskPods.exe. Never embedded in the exe.
+    public static string PackagedPath(string id)
     {
         try
         {
-            var asm = Assembly.GetExecutingAssembly();
-            using (var s = asm.GetManifestResourceStream(ResourceName(id)))
-            {
-                if (s == null) return null;
-                using (var ms = new MemoryStream()) { s.CopyTo(ms); return ms.ToArray(); }
-            }
+            string dir = Path.GetDirectoryName(Store.Exe) ?? "";
+            return Path.Combine(dir, "modules", FileName(id));
+        }
+        catch { return ""; }
+    }
+    public static byte[] ReadPackaged(string id)
+    {
+        try
+        {
+            string beside = PackagedPath(id);
+            if (beside.Length == 0 || !File.Exists(beside)) return null;
+            string dest = PathOf(id);
+            if (dest.Length > 0 && string.Equals(Path.GetFullPath(beside), Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase))
+                return null;
+            return File.ReadAllBytes(beside);
         }
         catch { return null; }
     }
+    public static byte[] ReadEmbedded(string id) { return ReadPackaged(id); }
 
     static void TryLoad(string id)
     {
@@ -336,10 +404,11 @@ static class Modules
             if (!PresentUnlocked(id) || !EnabledUnlocked(id)) { Loaded.Remove(id); return; }
             if (Loaded.ContainsKey(id)) return;
             var asm = Assembly.Load(File.ReadAllBytes(PathOf(id)));
-            Type t = asm.GetType("DeskPodsModule");
+            Type t = FindType(asm, "DeskPodsModule");
             if (t == null) return;
             var f = t.GetField("Id");
             if (f == null || !string.Equals(f.GetValue(null) as string, id, StringComparison.Ordinal)) return;
+            if (FindType(asm, ImplOf(id)) == null) return;
             Loaded[id] = asm;
         }
         catch { Loaded.Remove(id); }

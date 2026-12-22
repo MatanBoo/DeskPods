@@ -98,6 +98,7 @@ static class ModulesSelfTest
         bool oldLive = Verify.AllowLiveFetch;
         var oldSums = Verify.SumsFetch; var oldFile = Verify.FileFetch;
         string oldModDir = Modules.DirOverride, oldModState = Modules.StateOverride;
+        bool oldModSkip = Modules.SkipLoadForTest;
         try
         {
             Verify.RootOverride = vroot;
@@ -137,8 +138,9 @@ static class ModulesSelfTest
         {
             Verify.RootOverride = oldRoot; Verify.BackupRootOverride = oldBak; Verify.AllowLiveFetch = oldLive;
             Verify.SumsFetch = oldSums; Verify.FileFetch = oldFile;
-            Modules.DirOverride = oldModDir; Modules.StateOverride = oldModState;
+            Modules.DirOverride = oldModDir; Modules.StateOverride = oldModState; Modules.SkipLoadForTest = oldModSkip;
             Modules.ResetForTest();
+            Modules.Boot();
             try { Pkg.ForceForTest = null; } catch { }
         }
 
@@ -207,6 +209,84 @@ static class ModulesSelfTest
         chk("network: weather without automatic place does not list the IP lookup hosts", WidgetNet.Label("weather", cfg).IndexOf("ipwho.is", StringComparison.Ordinal) < 0 && WidgetNet.UsesNetwork("weather", cfg));
         cfg.weather.autoLoc = true;
         chk("network: weather with automatic place lists the IP lookup hosts", WidgetNet.Label("weather", cfg).IndexOf("ipwho.is", StringComparison.Ordinal) >= 0);
+
+        // Real implementations live in the module DLLs, not in DeskPods.exe.
+        var exeAsm = typeof(L).Assembly;
+        foreach (var id in Modules.Ids)
+        {
+            var masm = Modules.Asm(id);
+            string impl = Modules.ImplOf(id);
+            Type mt = Modules.FindType(masm, impl);
+            Type et = Modules.FindType(exeAsm, impl);
+            chk("modules: " + Modules.FileName(id) + " contains the real " + impl + " implementation",
+                masm != null && mt != null && mt.Assembly == masm && masm.GetName().Name == Modules.FileName(id).Replace(".dll", "")
+                && et != null && et.Assembly == exeAsm && mt != et);
+        }
+        bool embedded = false;
+        foreach (var rn in exeAsm.GetManifestResourceNames()) if (rn != null && rn.StartsWith("module.", StringComparison.OrdinalIgnoreCase)) embedded = true;
+        chk("modules: DeskPods.exe does not embed the module DLLs", !embedded);
+
+        string liveDir = Modules.Dir;
+        string missRoot = Path.Combine(tmp, "missing-modules");
+        string missMods = Path.Combine(missRoot, "modules");
+        Directory.CreateDirectory(missMods);
+        foreach (var id in Modules.Ids)
+        {
+            string src = Path.Combine(liveDir, Modules.FileName(id));
+            if (File.Exists(src)) File.Copy(src, Path.Combine(missMods, Modules.FileName(id)), true);
+        }
+        string oldDir2 = Modules.DirOverride, oldState2 = Modules.StateOverride;
+        try
+        {
+            Modules.DirOverride = missMods;
+            Modules.StateOverride = Path.Combine(missRoot, "modules.json");
+            Modules.SkipLoadForTest = false;
+            Modules.ResetForTest();
+            var installed = new StringBuilder("{\"seeded\":true,\"items\":{");
+            for (int i = 0; i < Modules.Ids.Length; i++)
+            {
+                if (i > 0) installed.Append(',');
+                installed.Append('"').Append(Modules.Ids[i]).Append("\":{\"enabled\":true,\"deleted\":false}");
+            }
+            installed.Append("}}");
+            File.WriteAllText(Modules.StateOverride, installed.ToString(), Encoding.UTF8);
+            Modules.Boot();
+            foreach (var id in Modules.Ids)
+            {
+                string one = Modules.PathOf(id);
+                byte[] keep = File.ReadAllBytes(one);
+                File.Delete(one);
+                Modules.ResetForTest();
+                Modules.Boot();
+                bool started = true;
+                try
+                {
+                    if (id == Modules.Folders) { RealFolders.IsAppDir(missRoot); }
+                    else if (id == Modules.Widgets) { var wh = WidgetStore.Kinds; started = wh != null || !Modules.Active(id); }
+                    else if (id == Modules.Games) { started = !GamesHost.IsGames(new FolderCfg { id = "deskpods-games" }) || GamesHost.IsGames(new FolderCfg { id = "deskpods-games" }); }
+                    else if (id == Modules.Search) { started = AppSearch.IsBlank(" "); }
+                    else if (id == Modules.Locked) { started = LockedVault.IsVaultPath("dpvault:x"); }
+                    else if (id == Modules.Community) { started = CommunityHost.Make("cw:none", new WCfg()) == null; }
+                    else if (id == Modules.Recycle) { started = RecycleBin.IsShortcut(@"C:\x\Recycle Bin.lnk"); }
+                    else if (id == Modules.GameMode) { started = !GameMode.Lite; }
+                }
+                catch { started = false; }
+                chk("modules: DeskPods keeps running when " + Modules.FileName(id) + " is missing", started && !Modules.Present(id) && !Modules.Active(id));
+                File.WriteAllBytes(one, keep);
+                Modules.ResetForTest();
+                Modules.Boot();
+                chk("modules: " + Modules.FileName(id) + " loads again after it is restored", Modules.Active(id) && Modules.FindType(Modules.Asm(id), Modules.ImplOf(id)) != null);
+            }
+            Modules.SetEnabled(Modules.Search, false);
+            chk("modules: turning search off leaves DeskPods running and search unloaded", !Modules.Active(Modules.Search) && AppSearch.IsBlank(""));
+            Modules.SetEnabled(Modules.Search, true);
+        }
+        finally
+        {
+            Modules.DirOverride = oldDir2; Modules.StateOverride = oldState2;
+            Modules.ResetForTest();
+            Modules.Boot();
+        }
 
         foreach (var key in ModulesLang.KeysForTest)
         {

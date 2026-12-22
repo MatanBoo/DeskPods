@@ -223,7 +223,7 @@ static class SelfTest
             {   // ---- v0.9.2-beta: version metadata, marker migration (.deskpods.json + legacy .matanfolder.json), data-folder fallback
                 var fvi = System.Diagnostics.FileVersionInfo.GetVersionInfo(Store.Exe);
                 var asm = System.Reflection.Assembly.GetExecutingAssembly();
-                chk("version metadata: AssemblyVersion 0.14.4.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.14.4.0" && fvi.FileVersion == "0.14.4.0" && fvi.ProductVersion == "0.14.4-beta" && Updater.Current == fvi.ProductVersion);
+                chk("version metadata: AssemblyVersion 0.14.5.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.14.5.0" && fvi.FileVersion == "0.14.5.0" && fvi.ProductVersion == "0.14.5-beta" && Updater.Current == fvi.ProductVersion);
                 chk("version metadata: product / description / copyright (" + fvi.ProductName + " | " + fvi.Comments + " | " + fvi.LegalCopyright + ")", fvi.ProductName == "DeskPods" && !string.IsNullOrEmpty(fvi.Comments) && fvi.Comments.Contains("frosted glass") && !string.IsNullOrEmpty(fvi.LegalCopyright) && fvi.LegalCopyright.Contains("2026"));
                 {   // Unicode shortcuts (IShellLinkW / IPersistFile): non-ASCII folder + file names must round-trip on any Windows locale
                     string uni = System.IO.Path.Combine(tmp, "uni_\u05D1\u05D3\u05D9\u05E7\u05D4_\u0627\u062E\u062A\u0628\u0627\u0631_\u0442\u0435\u0441\u0442_\u6D4B\u8BD5");
@@ -341,7 +341,7 @@ static class SelfTest
                         && bn.InfoBtn.Parent == bn.WelcomeBtn.Parent && ((StackPanel)bn.InfoBtn.Parent).Orientation == Orientation.Horizontal && !bn.ShowActivated && bn.Topmost);
                     try { bn.Close(); } catch { }
                     var wn = new WhatsNewWindow(cv);
-                    chk("what's new window: highlights listed + Open on GitHub -> " + (string)wn.GitHubBtn.Tag, wn.Items.Count >= 3 && (string)wn.GitHubBtn.Tag == UpdateNotice.ReleaseUrl(cv) && (string)wn.GitHubBtn.Content == L.T("פתח ב-GitHub"));
+                    chk("what's new window: highlights listed + Open on GitHub -> " + (string)wn.GitHubBtn.Tag, wn.Items.Count == UpdateNotice.Highlights.Length && wn.Items.Count >= 2 && (string)wn.GitHubBtn.Tag == UpdateNotice.ReleaseUrl(cv) && (string)wn.GitHubBtn.Content == L.T("פתח ב-GitHub"));
                     try { wn.Close(); } catch { }
                     int missNew = 0; var lk = new HashSet<string>(L.Keys);
                     foreach (var k in UpdateNotice.LangKeys) { if (!lk.Contains(k)) missNew += 9; else foreach (var c in L.Codes) if (c != "he" && L.In(c, k) == k) missNew++; }
@@ -378,7 +378,7 @@ static class SelfTest
                     chk("i18n: every v0.9.4 string (faster startup, multi-core JIT, background sync) translated in all 9 languages (missing " + miss4 + ")", miss4 == 0 && StartupBoost.LangKeys.Length == 3);
                     int missAll = 0; foreach (var k in L.Keys) foreach (var c in L.Codes) { if (string.IsNullOrEmpty(L.In(c, k))) missAll++; }
                     chk("i18n: all " + lk4.Count + " keys have a non-empty text in all 9 languages (missing " + missAll + ")", missAll == 0 && lk4.Count > 200);
-                    chk("what's new: the highlights are the current version's (v" + Updater.Current + ") and are the v0.14.4 lines", Release0144.Version == Updater.Current && UpdateNotice.Highlights.Length == Release0144.LangKeys.Length && UpdateNotice.Highlights.SequenceEqual(Release0144.LangKeys) && UpdateNotice.Highlights.All(h => !Release0143.LangKeys.Contains(h) && !Release0142.LangKeys.Contains(h) && !Release0141.LangKeys.Contains(h) && !Release0140.LangKeys.Contains(h) && !Release0137.LangKeys.Contains(h) && !Release010.LangKeys.Contains(h)));
+                    chk("what's new: the highlights are the current version's (v" + Updater.Current + ") and are the v0.14.5 lines", Release0145.Version == Updater.Current && UpdateNotice.Highlights.Length == Release0145.LangKeys.Length && UpdateNotice.Highlights.SequenceEqual(Release0145.LangKeys) && UpdateNotice.Highlights.All(h => !Release0144.LangKeys.Contains(h) && !Release0143.LangKeys.Contains(h) && !Release0142.LangKeys.Contains(h) && !Release0141.LangKeys.Contains(h) && !Release0140.LangKeys.Contains(h) && !Release0137.LangKeys.Contains(h) && !Release010.LangKeys.Contains(h)));
                     int miss10 = 0; foreach (var k in UpdateNotice.Highlights) { if (!lk4.Contains(k)) { miss10 += 9; continue; } foreach (var c in L.Codes) { string v = L.In(c, k); if (string.IsNullOrEmpty(v) || (c != "he" && v == k)) miss10++; } }
                     chk("i18n: every current what's-new line translated in all 9 languages (missing " + miss10 + ")", miss10 == 0);
                 }
@@ -1684,17 +1684,17 @@ static class SelfTest
                     var gd = new GameInfo { Key = "steam:730", Launcher = "Steam", Id = "730", Name = "Counter-Strike 2", InstallDir = tmp, SizeBytes = 35000000000L, InstalledUnix = GameScan.Unix(DateTime.UtcNow.AddDays(-40)),
                         LauncherMinutes = 6150, LauncherLastPlayed = GameScan.Unix(DateTime.UtcNow.AddDays(-3)), LaunchUri = "steam://rungameid/730", StoreUri = "steam://store/730", VerifyUri = "steam://validate/730", UninstallUri = "steam://uninstall/730" };
                     L.Apply("en");
-                    var gw = new GameDetailsWindow(gd); gw.WindowStartupLocation = WindowStartupLocation.Manual; gw.ShowActivated = false; gw.Left = -20000; gw.Top = 0; gw.Show(); gw.UpdateLayout(); Pump(120);
-                    var tags = gw.Actions.Select(b => b.Tag as string).ToList();
+                    dynamic gw = GameDetailsWindow.Make(gd); gw.WindowStartupLocation = WindowStartupLocation.Manual; gw.ShowActivated = false; gw.Left = -20000; gw.Top = 0; gw.Show(); gw.UpdateLayout(); Pump(120);
+                    var tags = ((System.Collections.IEnumerable)gw.Actions).Cast<Button>().Select(b => b.Tag as string).ToList();
                     chk("game details: Play + open folder / store / verify / uninstall buttons for a Steam game (" + string.Join(",", tags.ToArray()) + ")", gw.PlayButton != null && tags.SequenceEqual(new[] { "folder", "store", "verify", "uninstall" }));
                     chk("game details: playtime and last played from Steam, shown in English (" + gw.PlaytimeText.Text + " / " + gw.LastPlayedText.Text + " / " + gw.SizeText.Text + ")", gw.PlaytimeText.Text == "103 hours" && gw.LastPlayedText.Text == "3 days ago" && gw.SizeText.Text.EndsWith("GB"));
-                    try { ShotWindow(gw, System.IO.Path.Combine(outDir, "selftest-game-details.png")); } catch { }
+                    try { ShotWindow((Window)gw, System.IO.Path.Combine(outDir, "selftest-game-details.png")); } catch { }
                     gw.Close();
                     L.Apply("he");
-                    var gw2 = new GameDetailsWindow(new GameInfo { Key = "epic:Fortnite", Launcher = "Epic", Id = "Fortnite", Name = "Fortnite", LaunchUri = "com.epicgames.launcher://apps/x", LibraryUri = "com.epicgames.launcher://library" });
+                    dynamic gw2 = GameDetailsWindow.Make(new GameInfo { Key = "epic:Fortnite", Launcher = "Epic", Id = "Fortnite", Name = "Fortnite", LaunchUri = "com.epicgames.launcher://apps/x", LibraryUri = "com.epicgames.launcher://library" });
                     gw2.WindowStartupLocation = WindowStartupLocation.Manual; gw2.ShowActivated = false; gw2.Left = -20000; gw2.Top = 0; gw2.Show(); gw2.UpdateLayout(); Pump(80);
-                    chk("game details: Hebrew is right-to-left; an Epic game without data shows Unknown and the Epic library button", gw2.FlowDirection == FlowDirection.RightToLeft && gw2.PlaytimeText.Text == "לא ידוע" && gw2.Actions.Any(b => (b.Tag as string) == "library"));
-                    try { ShotWindow(gw2, System.IO.Path.Combine(outDir, "selftest-game-details-he.png")); } catch { }
+                    chk("game details: Hebrew is right-to-left; an Epic game without data shows Unknown and the Epic library button", gw2.FlowDirection == FlowDirection.RightToLeft && gw2.PlaytimeText.Text == "לא ידוע" && ((System.Collections.IEnumerable)gw2.Actions).Cast<Button>().Any(b => (b.Tag as string) == "library"));
+                    try { ShotWindow((Window)gw2, System.IO.Path.Combine(outDir, "selftest-game-details-he.png")); } catch { }
                     gw2.Close();
                 }
                 finally { L.Apply(gLangWas); }
