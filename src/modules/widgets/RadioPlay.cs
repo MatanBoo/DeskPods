@@ -185,8 +185,6 @@ static class RadioLists
     }
     static int AttrInt(string line, string key) { int n; int.TryParse(AttrStr(line, key), NumberStyles.Integer, CultureInfo.InvariantCulture, out n); return n; }
 }
-public class RadioVar { public string Url = "", Codecs = ""; public int Bandwidth; }
-public class RadioSeg { public string Url = ""; public double Dur; public int Seq; }
 
 static class RadioType
 {

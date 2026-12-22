@@ -21,12 +21,36 @@ static class Mod
         catch { return null; }
     }
 
+    static object Unwrap(object a)
+    {
+        if (a == null) return null;
+        try
+        {
+            FieldInfo f = a.GetType().GetField("Inner", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (f != null && f.FieldType == typeof(object))
+            {
+                object inner = f.GetValue(a);
+                if (inner != null) return inner;
+            }
+        }
+        catch { }
+        return a;
+    }
+
+    static object[] UnwrapArgs(object[] args)
+    {
+        if (args == null) return args;
+        for (int i = 0; i < args.Length; i++) args[i] = Unwrap(args[i]);
+        return args;
+    }
+
     public static object Call(string id, string type, string method, params object[] args)
     {
         try
         {
             Type t = TypeOf(id, type);
             if (t == null) return null;
+            args = UnwrapArgs(args);
             MethodInfo m = Find(t, method, args, AllStatic);
             if (m == null) return null;
             return m.Invoke(null, args);
@@ -69,6 +93,7 @@ static class Mod
             Type t = TypeOf(id, type);
             if (t == null) return;
             FieldInfo f = t.GetField(name, AllStatic);
+            value = Unwrap(value);
             if (f != null) { f.SetValue(null, value); return; }
             PropertyInfo p = t.GetProperty(name, AllStatic);
             if (p != null) p.SetValue(null, value, null);
@@ -82,6 +107,7 @@ static class Mod
         {
             Type t = TypeOf(id, type);
             if (t == null) return null;
+            args = UnwrapArgs(args);
             MethodInfo m = Find(t, method, args, AllStatic);
             if (m == null) return null;
             return m.Invoke(null, args);
@@ -94,6 +120,8 @@ static class Mod
         try
         {
             if (inner == null) return null;
+            inner = Unwrap(inner);
+            args = UnwrapArgs(args);
             MethodInfo m = Find(inner.GetType(), method, args, AllInst);
             if (m == null) return null;
             return m.Invoke(inner, args);
@@ -111,6 +139,7 @@ static class Mod
         try
         {
             if (inner == null) return fallback;
+            inner = Unwrap(inner);
             Type t = inner.GetType();
             FieldInfo f = t.GetField(name, AllInst);
             object r = f != null ? f.GetValue(inner) : null;
@@ -130,6 +159,8 @@ static class Mod
         try
         {
             if (inner == null) return;
+            inner = Unwrap(inner);
+            value = Unwrap(value);
             Type t = inner.GetType();
             FieldInfo f = t.GetField(name, AllInst);
             if (f != null) { f.SetValue(inner, value); return; }

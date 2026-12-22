@@ -23,7 +23,6 @@ using System.Xml;
 // (Test*) lets the self-test run the widgets with made-up data: nothing is pinged, downloaded, captured or played by a test.
 
 // ---------------------------------------------------------------- ping + network
-public class NetInfo { public string Kind = ""; public string Name = ""; public long Speed; public long Rx, Tx; public bool Up; }
 static class NetProbe
 {
     public static Func<string, long> TestPing;      // host -> ms, -1 = lost
@@ -77,7 +76,6 @@ static class NetProbe
 }
 
 // ---------------------------------------------------------------- recent downloads
-public class FileItem { public string Name = "", Path = ""; public long Size; public DateTime When; }
 static class DlFolder
 {
     [DllImport("shell32.dll")] static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id, uint flags, IntPtr token, out IntPtr path);
@@ -159,7 +157,6 @@ static class Ago
 }
 
 // ---------------------------------------------------------------- accessory battery (what Windows itself knows)
-public class BattItem { public string Name = ""; public int Level; public string Kind = "bt"; }
 static class Batteries
 {
     public static Func<List<BattItem>> TestRead;
@@ -302,7 +299,6 @@ static class ScreenCap
 }
 
 // ---------------------------------------------------------------- Home Front Command (Pikud HaOref) alerts: its public alerts feed
-public class OrefAlert { public string Id = "", Title = "", Desc = "", Sev = "", Search = ""; public int Cat, Rank; public List<string> Areas = new List<string>(); public DateTime Seen; }
 static class Oref
 {
     public const string Url = "https://www.oref.org.il/WarningMessages/alert/alerts.json";
@@ -968,7 +964,6 @@ static class RadioDir
 }
 
 // ---------------------------------------------------------------- news (any RSS / Atom feed the user picks)
-public class NewsItem { public string Title = "", Link = ""; public DateTime When; }
 static class News
 {
     public static readonly string[][] Feeds = {
@@ -1073,8 +1068,6 @@ static class Cooking
 }
 
 // ---------------------------------------------------------------- Discord: is it open / in a call (local), and a server's public widget
-public class DcMember { public string Name = "", Status = "", Game = ""; }
-public class DcServer { public string Name = ""; public int Online; public List<DcMember> Members = new List<DcMember>(); }
 static class DiscordInfo
 {
     public static Func<bool> TestRunning; public static Func<string, string> TestGet;

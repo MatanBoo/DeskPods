@@ -10,7 +10,6 @@ using System.Windows.Threading;
 // v0.13.2 world clocks: the user picks which cities to show (add / remove / reorder from a searchable list); names in all 9 languages
 static class WorldCities
 {
-    public class City { public string Id, Tz; public string[] Names; public City(string id, string tz, string[] n) { Id = id; Tz = tz; Names = n; } }
     public static readonly string[] Default = { "tel-aviv", "new-york", "tokyo" };
     public const int Max = 8;
     // names: he, en, ru, ar, es, fr, de, pt, zh (the order of L.Codes)

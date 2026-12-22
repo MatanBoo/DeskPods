@@ -24,3 +24,5 @@ public class RadioStation { public string Name = "", Url = "", Country = "", Cod
 public class CookPreset { public string Name = ""; public int Min; public bool BuiltIn; }
 
 public class GeoHit { public string Name, Admin, Country, Code; public double Lat, Lon; public override string ToString() { return Name + (string.IsNullOrEmpty(Admin) ? "" : ", " + Admin) + (string.IsNullOrEmpty(Country) ? "" : ", " + Country); } }
+
+public class City { public string Id, Tz; public string[] Names; public City(string id, string tz, string[] n) { Id = id; Tz = tz; Names = n; } }

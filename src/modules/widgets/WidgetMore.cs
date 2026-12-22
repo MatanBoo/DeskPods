@@ -366,29 +366,6 @@ class NoteWidget : DeskCard
 }
 
 // pure timer logic (tested): running / paused, remaining time, Pomodoro phases
-class TimerState
-{
-    public int WorkMin = 25, BreakMin = 5; public bool Pomodoro;
-    public bool Running, OnBreak; public TimeSpan Left; DateTime endsAt;
-    public TimerState(int minutes, bool pomodoro, int breakMin) { WorkMin = Math.Max(1, minutes); Pomodoro = pomodoro; BreakMin = Math.Max(1, breakMin); Reset(); }
-    public TimeSpan Length { get { return TimeSpan.FromMinutes(OnBreak ? BreakMin : WorkMin); } }
-    public void Reset() { Running = false; OnBreak = false; Left = TimeSpan.FromMinutes(WorkMin); }
-    public void Start(DateTime now) { if (Running) return; endsAt = now + Left; Running = true; }
-    public void Pause(DateTime now) { if (!Running) return; Left = Max0(endsAt - now); Running = false; }
-    public void Add(TimeSpan d, DateTime now) { if (Running) endsAt += d; else Left += d; }
-    static TimeSpan Max0(TimeSpan t) { return t < TimeSpan.Zero ? TimeSpan.Zero : t; }
-    // advance to now; true when a phase just ended
-    public bool Tick(DateTime now)
-    {
-        if (!Running) return false;
-        Left = Max0(endsAt - now);
-        if (Left > TimeSpan.Zero) return false;
-        if (Pomodoro) { OnBreak = !OnBreak; Left = Length; endsAt = now + Left; }
-        else Running = false;
-        return true;
-    }
-    public static string Fmt(TimeSpan t) { int s = (int)Math.Ceiling(t.TotalSeconds); return (s >= 3600 ? (s / 3600) + ":" + ((s / 60) % 60).ToString("00") : (s / 60).ToString()) + ":" + (s % 60).ToString("00"); }
-}
 
 class TimerWidget : DeskCard
 {

@@ -18,17 +18,6 @@ using System.Windows.Threading;
 // (only when that part is on). Friends online: Steam keeps no "who is online" on the PC, so it is read from the user's
 // PUBLIC Steam friends page (SteamFriends, no key, no login, on a pool thread, every few minutes). Private list -> says so. Nothing is faked.
 
-public class SteamAchItem { public string AppId, Game, Name; public long Unlocked; }
-public class SteamSale { public string AppId, Name, Price, Was; public int Pct; }
-public class SteamFriend { public string Name, Game; public bool Online; }
-public class SteamSnap
-{
-    public List<GameInfo> Games = new List<GameInfo>();          // Steam games, hidden ones left out
-    public List<SteamAchItem> Ach = new List<SteamAchItem>();
-    public bool NoSteam;                                           // Steam isn't installed / no account on this PC
-    public string Account;                                         // 32-bit account id (userdata\<id>)
-    public DateTime At;
-}
 
 // Valve binary KeyValues (appcache\stats\*.bin): 0 = block, 1 = string, 2 = int32, 3 = float, 4 = pointer, 6 = color, 7 = uint64, 10 = int64, 8 = end
 public static class BinKv

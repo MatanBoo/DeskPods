@@ -11,16 +11,6 @@ using System.Text;
 
 
 // ---- Valve KeyValues text (".vdf" / ".acf"): quoted or bare tokens, { } blocks, // comments, \" \\ \n \t escapes. Keys are case-insensitive.
-public class VdfNode
-{
-    public readonly Dictionary<string, object> Items = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
-    public readonly List<string> Order = new List<string>();
-    public VdfNode Node(string k) { object o; return Items.TryGetValue(k, out o) ? o as VdfNode : null; }
-    public string Str(string k) { object o; return Items.TryGetValue(k, out o) ? o as string : null; }
-    public long Long(string k, long def) { long v; var s = Str(k); return s != null && long.TryParse(s.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v) ? v : def; }
-    public VdfNode Path(params string[] keys) { var n = this; foreach (var k in keys) { if (n == null) return null; n = n.Node(k); } return n; }
-    internal void Add(string k, object v) { if (Items.ContainsKey(k)) { var a = Items[k] as VdfNode; var b = v as VdfNode; if (a != null && b != null) foreach (var kk in b.Order) if (!a.Items.ContainsKey(kk)) a.Add(kk, b.Items[kk]); return; } Items[k] = v; Order.Add(k); }
-}
 public static class Vdf
 {
     public static VdfNode Parse(string text)
@@ -647,21 +637,6 @@ public class PlayTracker
 }
 
 // ---- what the details window shows: the launcher's value first, DeskPods' own tracker only when the launcher has none
-public class GameStats
-{
-    public long Minutes = -1; public long LastPlayed; public bool MinutesFromLauncher, LastFromLauncher;
-    public static GameStats Resolve(GameInfo g, PlayRecord tracked)
-    {
-        var s = new GameStats();
-        if (g != null && g.LauncherMinutes >= 0) { s.Minutes = g.LauncherMinutes; s.MinutesFromLauncher = true; }
-        else if (tracked != null) s.Minutes = tracked.Seconds / 60;
-        if (g != null && g.LauncherLastPlayed > 0) { s.LastPlayed = g.LauncherLastPlayed; s.LastFromLauncher = true; }
-        else if (tracked != null && tracked.LastPlayed > 0) s.LastPlayed = tracked.LastPlayed;
-        return s;
-    }
-    // a game needs the fallback tracker when the launcher gives neither playtime nor last played
-    public static bool NeedsTracker(GameInfo g) { return g != null && g.LauncherMinutes < 0 && g.LauncherLastPlayed <= 0; }
-}
 
 // ---- process matching for the tracker (pure): a process counts for a game when its file name is one of the game's exe names
 // and, when the full path is known, it lives under the game's install folder

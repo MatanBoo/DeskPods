@@ -7,7 +7,6 @@ using System.Linq;
 // Everything is computed on this PC (no network): Hebrew calendar for the Jewish dates (with Israel's moving rules for
 // Independence / Memorial / Holocaust Remembrance Day and Tisha B'Av), Umm al-Qura for the Islamic dates (the tabular Hijri
 // calendar outside its range; real dates can move by a day with the moon sighting), Western + Orthodox Easter by the computus.
-class CalEvent { public DateTime Date; public string Id, Group, Name; }
 
 
 static class Holidays

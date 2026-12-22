@@ -10,16 +10,6 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 
 // ======================================================================= stocks, ETFs, crypto and currencies (Yahoo Finance public chart / spark / search; Coinbase spot as a crypto fallback; no keys)
-class Quote
-{
-    public string Sym, Name, Cur, Type, Exch;
-    public double Price, Prev, Pct; public long Time;   // Time = unix seconds of the last trade
-    public double[] Spark = new double[0];
-    public string State = "live";                       // live | delayed | closed | stale
-    public int DelayMin;
-}
-class SearchHit { public string Sym, Name, Type, Exch; }
-class Series { public string Sym, Range; public long[] T = new long[0]; public double[] V = new double[0]; public Quote Q; public DateTime Got; }
 
 static class Market
 {

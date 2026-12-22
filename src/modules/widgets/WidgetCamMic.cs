@@ -88,7 +88,6 @@ static class MicMute
     }
 }
 
-public class UseEntry { public string Key; public bool Packaged; public long Start, Stop; }
 
 static class PrivacyUse
 {

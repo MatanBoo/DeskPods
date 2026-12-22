@@ -14,7 +14,6 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 
 // ======================================================================= Music (Windows media session: any player that shows in the Windows volume flyout) + master volume
-class MediaSnap { public bool Has, Playing; public string Title = "", Artist = "", Album = "", App = "", Key = ""; public byte[] Art; public bool ArtChanged; }
 
 static class MediaCtl
 {
@@ -321,8 +320,6 @@ class ClockWidget : DeskCard
 }
 
 // ======================================================================= Weather (Open-Meteo, no key; city from Settings or a rough location from the internet address, never the Windows location service)
-class WxDay { public DateTime Date; public int Code; public double Max, Min; }
-class WxData { public string City = ""; public double Temp, Feels, Hum, Wind; public int Code; public bool Day = true; public List<WxDay> Days = new List<WxDay>(); public DateTime Got; }
 
 static class Weather
 {

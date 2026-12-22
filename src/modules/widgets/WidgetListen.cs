@@ -12,8 +12,6 @@ using System.Windows.Threading;
 // v0.12.4 "Listening summary": a local, private Wrapped-style summary of what was played on this PC.
 // Fed by the Windows media session (the same data the music widget reads). A play counts after 30 s of real playing time.
 // Stored only in %LOCALAPPDATA%\DeskPods\listening.tsv (one line per play); nothing is ever sent anywhere.
-class ListenPlay { public DateTime At; public string Song = "", Artist = "", Album = "", App = ""; public int Sec; }
-class ListenTop { public string Name = "", Sub = ""; public int Plays, Sec; }
 
 static class ListenLog
 {

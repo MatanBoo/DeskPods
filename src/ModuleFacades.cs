@@ -14,6 +14,11 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using System.Text.RegularExpressions;
 using System.Diagnostics;
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Xml;
+using System.Security.Cryptography;
 using Microsoft.Win32;
 
 // Host-side facades. Real implementations live in DeskPods.<Module>.dll.
@@ -262,12 +267,6 @@ static class HolidayLang
     }
 }
 
-class CalEvent
-{
-    internal object Inner;
-    public CalEvent() { }
-    internal CalEvent(object inner) { Inner = inner; }
-}
 
 static class Holidays
 {
@@ -510,19 +509,7 @@ static class RadioLists
     }
 }
 
-class RadioVar
-{
-    internal object Inner;
-    public RadioVar() { }
-    internal RadioVar(object inner) { Inner = inner; }
-}
 
-class RadioSeg
-{
-    internal object Inner;
-    public RadioSeg() { }
-    internal RadioSeg(object inner) { Inner = inner; }
-}
 
 static class RadioType
 {
@@ -618,18 +605,6 @@ static class RadioHttp
         if (__r == null) return default(HttpWebRequest);
         return (HttpWebRequest)__r;
     }
-    public static string Text(string url, RadioSession owner)
-    {
-        object __r = Mod.Call(Modules.Widgets, "RadioHttp", "Text", url, owner);
-        if (__r == null) return default(string);
-        return (string)__r;
-    }
-    public static byte[] Bytes(string url, int max, RadioSession owner)
-    {
-        object __r = Mod.Call(Modules.Widgets, "RadioHttp", "Bytes", url, max, owner);
-        if (__r == null) return default(byte[]);
-        return (byte[])__r;
-    }
 }
 
 class RadioRelay
@@ -643,7 +618,7 @@ class RadioRelay
     {
         object __r = Mod.Call(Modules.Widgets, "RadioRelay", "Open", ext, mime);
         if (__r == null) return default(RadioRelay);
-        return (RadioRelay)__r;
+        return new RadioRelay(__r);
     }
     public void Write(byte[] b, int n)
     {
@@ -824,24 +799,6 @@ static class RadioMf
 class RadioSession
 {
     internal object Inner;
-    public RadioSession() { }
-    internal RadioSession(object inner) { Inner = inner; }
-    public static int Alive { get { return Mod.Get<int>(Modules.Widgets, "RadioSession", "Alive", default(int)); } set { Mod.Set(Modules.Widgets, "RadioSession", "Alive", value); } }
-    public static Func<byte[]> TestBytes { get { return Mod.Get<Func<byte[]>>(Modules.Widgets, "RadioSession", "TestBytes", default(Func<byte[]>)); } set { Mod.Set(Modules.Widgets, "RadioSession", "TestBytes", value); } }
-    public static bool TestNoAudio { get { return Mod.Get<bool>(Modules.Widgets, "RadioSession", "TestNoAudio", default(bool)); } set { Mod.Set(Modules.Widgets, "RadioSession", "TestNoAudio", value); } }
-    public static List<RadioSession> live { get { return Mod.Get<List<RadioSession>>(Modules.Widgets, "RadioSession", "live", default(List<RadioSession>)); } }
-    public static int Clamp(int v)
-    {
-        object __r = Mod.Call(Modules.Widgets, "RadioSession", "Clamp", v);
-        if (__r == null) return default(int);
-        return (int)__r;
-    }
-    public static RadioSession Start(string url, int volume, Dispatcher d, Action<string> onState)
-    {
-        object __r = Mod.Call(Modules.Widgets, "RadioSession", "Start", url, volume, d, onState);
-        if (__r == null) return default(RadioSession);
-        return (RadioSession)__r;
-    }
     public void SetVolume(int v)
     {
         if (Inner == null) return;
@@ -856,10 +813,6 @@ class RadioSession
     {
         if (Inner == null) return;
         Mod.CallInstance(Inner, "StopWait");
-    }
-    public static void StopAll()
-    {
-        Mod.Call(Modules.Widgets, "RadioSession", "StopAll");
     }
     public void Signal()
     {
@@ -902,12 +855,6 @@ class RadioSession
         if (__r == null) return default(int);
         return (int)__r;
     }
-    public static bool IsList(string ct, byte[] b, int n)
-    {
-        object __r = Mod.Call(Modules.Widgets, "RadioSession", "IsList", ct, b, n);
-        if (__r == null) return default(bool);
-        return (bool)__r;
-    }
     public bool PumpHls(string url)
     {
         if (Inner == null) return default(bool);
@@ -919,15 +866,6 @@ class RadioSession
     {
         if (Inner == null) return default(bool);
         object __r = Mod.CallInstance(Inner, "PumpHlsBody", url, body);
-        if (__r == null) return default(bool);
-        return (bool)__r;
-    }
-    public static bool Decode(byte[] b, RadioTs ts, out byte[] audio, out string ext)
-    {
-        object[] __a = new object[] { b, ts, null, null };
-        object __r = Mod.CallOut(Modules.Widgets, "RadioSession", "Decode", __a, null);
-        audio = __a[2] == null ? default(byte[]) : (byte[])__a[2];
-        ext = __a[3] == null ? default(string) : (string)__a[3];
         if (__r == null) return default(bool);
         return (bool)__r;
     }
@@ -1158,7 +1096,7 @@ static class V14SelfTest
     {
         object __r = Mod.Call(Modules.Widgets, "V14SelfTest", "Make", k, c);
         if (__r == null) return default(V14Card);
-        return (V14Card)__r;
+        return new V14Card(__r);
     }
     public static void Done(V14Card w)
     {
@@ -1178,17 +1116,6 @@ static class MicMute
 {
     public static Func<bool?> TestGet { get { return Mod.Get<Func<bool?>>(Modules.Widgets, "MicMute", "TestGet", default(Func<bool?>)); } set { Mod.Set(Modules.Widgets, "MicMute", "TestGet", value); } }
     public static Action<bool> TestSet { get { return Mod.Get<Action<bool>>(Modules.Widgets, "MicMute", "TestSet", default(Action<bool>)); } set { Mod.Set(Modules.Widgets, "MicMute", "TestSet", value); } }
-    public static IMMDeviceEnumerator en { get { return Mod.Get<IMMDeviceEnumerator>(Modules.Widgets, "MicMute", "en", default(IMMDeviceEnumerator)); } set { Mod.Set(Modules.Widgets, "MicMute", "en", value); } }
-    public static List<IAudioEndpointVolume> Eps()
-    {
-        object __r = Mod.Call(Modules.Widgets, "MicMute", "Eps");
-        if (__r == null) return default(List<IAudioEndpointVolume>);
-        return (List<IAudioEndpointVolume>)__r;
-    }
-    public static void Free(List<IAudioEndpointVolume> l)
-    {
-        Mod.Call(Modules.Widgets, "MicMute", "Free", l);
-    }
     public static bool? Muted()
     {
         object __r = Mod.Call(Modules.Widgets, "MicMute", "Muted");
@@ -1203,12 +1130,6 @@ static class MicMute
     }
 }
 
-class UseEntry
-{
-    internal object Inner;
-    public UseEntry() { }
-    internal UseEntry(object inner) { Inner = inner; }
-}
 
 static class PrivacyUse
 {
@@ -1318,19 +1239,7 @@ static class WidgetLang
     }
 }
 
-class ListenPlay
-{
-    internal object Inner;
-    public ListenPlay() { }
-    internal ListenPlay(object inner) { Inner = inner; }
-}
 
-class ListenTop
-{
-    internal object Inner;
-    public ListenTop() { }
-    internal ListenTop(object inner) { Inner = inner; }
-}
 
 static class ListenLog
 {
@@ -1446,12 +1355,6 @@ class ListenWidget
     }
 }
 
-class MediaSnap
-{
-    internal object Inner;
-    public MediaSnap() { }
-    internal MediaSnap(object inner) { Inner = inner; }
-}
 
 static class MediaCtl
 {
@@ -1462,12 +1365,6 @@ static class MediaCtl
         object __r = Mod.Call(Modules.Widgets, "MediaCtl", "W", op, ms);
         if (__r == null) return default(T);
         return (T)__r;
-    }
-    public static Windows.Media.Control.GlobalSystemMediaTransportControlsSession Session()
-    {
-        object __r = Mod.Call(Modules.Widgets, "MediaCtl", "Session");
-        if (__r == null) return default(Windows.Media.Control.GlobalSystemMediaTransportControlsSession);
-        return (Windows.Media.Control.GlobalSystemMediaTransportControlsSession)__r;
     }
     public static MediaSnap Poll(string lastKey)
     {
@@ -1491,14 +1388,7 @@ static class MediaCtl
 
 static class MasterVolume
 {
-    public static IAudioEndpointVolume ep { get { return Mod.Get<IAudioEndpointVolume>(Modules.Widgets, "MasterVolume", "ep", default(IAudioEndpointVolume)); } set { Mod.Set(Modules.Widgets, "MasterVolume", "ep", value); } }
     public static DateTime epAt { get { return Mod.Get<DateTime>(Modules.Widgets, "MasterVolume", "epAt", default(DateTime)); } set { Mod.Set(Modules.Widgets, "MasterVolume", "epAt", value); } }
-    public static IAudioEndpointVolume Ep()
-    {
-        object __r = Mod.Call(Modules.Widgets, "MasterVolume", "Ep");
-        if (__r == null) return default(IAudioEndpointVolume);
-        return (IAudioEndpointVolume)__r;
-    }
     public static double Get()
     {
         object __r = Mod.Call(Modules.Widgets, "MasterVolume", "Get");
@@ -1622,19 +1512,7 @@ class ClockWidget
     }
 }
 
-class WxDay
-{
-    internal object Inner;
-    public WxDay() { }
-    internal WxDay(object inner) { Inner = inner; }
-}
 
-class WxData
-{
-    internal object Inner;
-    public WxData() { }
-    internal WxData(object inner) { Inner = inner; }
-}
 
 static class Weather
 {
@@ -1949,52 +1827,6 @@ class NoteWidget
     }
 }
 
-class TimerState
-{
-    internal object Inner;
-    public TimerState() { }
-    internal TimerState(object inner) { Inner = inner; }
-    public TimeSpan Length { get { return Mod.GetInstance<TimeSpan>(Inner, "Length", default(TimeSpan)); } }
-    public void Reset()
-    {
-        if (Inner == null) return;
-        Mod.CallInstance(Inner, "Reset");
-    }
-    public void Start(DateTime now)
-    {
-        if (Inner == null) return;
-        Mod.CallInstance(Inner, "Start", now);
-    }
-    public void Pause(DateTime now)
-    {
-        if (Inner == null) return;
-        Mod.CallInstance(Inner, "Pause", now);
-    }
-    public void Add(TimeSpan d, DateTime now)
-    {
-        if (Inner == null) return;
-        Mod.CallInstance(Inner, "Add", d, now);
-    }
-    public static TimeSpan Max0(TimeSpan t)
-    {
-        object __r = Mod.Call(Modules.Widgets, "TimerState", "Max0", t);
-        if (__r == null) return default(TimeSpan);
-        return (TimeSpan)__r;
-    }
-    public bool Tick(DateTime now)
-    {
-        if (Inner == null) return default(bool);
-        object __r = Mod.CallInstance(Inner, "Tick", now);
-        if (__r == null) return default(bool);
-        return (bool)__r;
-    }
-    public static string Fmt(TimeSpan t)
-    {
-        object __r = Mod.Call(Modules.Widgets, "TimerState", "Fmt", t);
-        if (__r == null) return default(string);
-        return (string)__r;
-    }
-}
 
 class TimerWidget
 {
@@ -2083,10 +1915,6 @@ static class WidgetSelfTest
     public static void RadioRelayChecks(Action<string, bool> chk)
     {
         Mod.Call(Modules.Widgets, "WidgetSelfTest", "RadioRelayChecks", chk);
-    }
-    public static void RadioSessionChecks(Action<string, bool> chk)
-    {
-        Mod.Call(Modules.Widgets, "WidgetSelfTest", "RadioSessionChecks", chk);
     }
     public static byte[] RadioTsSample()
     {
@@ -2235,33 +2063,9 @@ static class V014Shots
     }
 }
 
-class SteamAchItem
-{
-    internal object Inner;
-    public SteamAchItem() { }
-    internal SteamAchItem(object inner) { Inner = inner; }
-}
 
-class SteamSale
-{
-    internal object Inner;
-    public SteamSale() { }
-    internal SteamSale(object inner) { Inner = inner; }
-}
 
-class SteamFriend
-{
-    internal object Inner;
-    public SteamFriend() { }
-    internal SteamFriend(object inner) { Inner = inner; }
-}
 
-class SteamSnap
-{
-    internal object Inner;
-    public SteamSnap() { }
-    internal SteamSnap(object inner) { Inner = inner; }
-}
 
 static class BinKv
 {
@@ -2505,26 +2309,8 @@ class SteamWidget
     }
 }
 
-class Quote
-{
-    internal object Inner;
-    public Quote() { }
-    internal Quote(object inner) { Inner = inner; }
-}
 
-class SearchHit
-{
-    internal object Inner;
-    public SearchHit() { }
-    internal SearchHit(object inner) { Inner = inner; }
-}
 
-class Series
-{
-    internal object Inner;
-    public Series() { }
-    internal Series(object inner) { Inner = inner; }
-}
 
 static class Market
 {
@@ -2778,12 +2564,12 @@ class StocksWindow
     internal object Inner;
     public StocksWindow() { }
     internal StocksWindow(object inner) { Inner = inner; }
-    public static StocksWindow open { get { return Mod.Get<StocksWindow>(Modules.Widgets, "StocksWindow", "open", default(StocksWindow)); } set { Mod.Set(Modules.Widgets, "StocksWindow", "open", value); } }
+    public static StocksWindow open { get { object __r = Mod.Get(Modules.Widgets, "StocksWindow", "open"); return __r == null ? null : new StocksWindow(__r); } set { Mod.Set(Modules.Widgets, "StocksWindow", "open", value); } }
     public static StocksWindow Open(string sym, bool search)
     {
         object __r = Mod.Call(Modules.Widgets, "StocksWindow", "Open", sym, search);
         if (__r == null) return default(StocksWindow);
-        return (StocksWindow)__r;
+        return new StocksWindow(__r);
     }
     public static string[] Ranges { get { return Mod.Get<string[]>(Modules.Widgets, "StocksWindow", "Ranges", default(string[])); } }
     public static string[] RangeLbl { get { return Mod.Get<string[]>(Modules.Widgets, "StocksWindow", "RangeLbl", default(string[])); } }
@@ -2995,13 +2781,6 @@ static class StarCache
         object __r = Mod.Call(Modules.Widgets, "StarCache", "RepoOk", r);
         if (__r == null) return default(bool);
         return (bool)__r;
-    }
-    public static Data data { get { return Mod.Get<Data>(Modules.Widgets, "StarCache", "data", default(Data)); } set { Mod.Set(Modules.Widgets, "StarCache", "data", value); } }
-    public static Data D()
-    {
-        object __r = Mod.Call(Modules.Widgets, "StarCache", "D");
-        if (__r == null) return default(Data);
-        return (Data)__r;
     }
     public static void Save()
     {
@@ -3600,12 +3379,6 @@ class DiscordWidget
     }
 }
 
-class NetInfo
-{
-    internal object Inner;
-    public NetInfo() { }
-    internal NetInfo(object inner) { Inner = inner; }
-}
 
 static class NetProbe
 {
@@ -3644,12 +3417,6 @@ static class NetProbe
     }
 }
 
-class FileItem
-{
-    internal object Inner;
-    public FileItem() { }
-    internal FileItem(object inner) { Inner = inner; }
-}
 
 static class DlFolder
 {
@@ -3700,19 +3467,10 @@ static class Ago
     }
 }
 
-class BattItem
-{
-    internal object Inner;
-    public BattItem() { }
-    internal BattItem(object inner) { Inner = inner; }
-}
 
 static class Batteries
 {
     public static Func<List<BattItem>> TestRead { get { return Mod.Get<Func<List<BattItem>>>(Modules.Widgets, "Batteries", "TestRead", default(Func<List<BattItem>>)); } set { Mod.Set(Modules.Widgets, "Batteries", "TestRead", value); } }
-    public static DEVPROPKEY BattKey { get { return Mod.Get<DEVPROPKEY>(Modules.Widgets, "Batteries", "BattKey", default(DEVPROPKEY)); } }
-    public static DEVPROPKEY NameKey { get { return Mod.Get<DEVPROPKEY>(Modules.Widgets, "Batteries", "NameKey", default(DEVPROPKEY)); } }
-    public static DEVPROPKEY DescKey { get { return Mod.Get<DEVPROPKEY>(Modules.Widgets, "Batteries", "DescKey", default(DEVPROPKEY)); } }
     public static string KindOf(string name)
     {
         object __r = Mod.Call(Modules.Widgets, "Batteries", "KindOf", name);
@@ -3736,14 +3494,6 @@ static class Batteries
         object __r = Mod.Call(Modules.Widgets, "Batteries", "Read");
         if (__r == null) return default(List<BattItem>);
         return (List<BattItem>)__r;
-    }
-    public static string Str(IntPtr set, ref SP_DEVINFO_DATA d, DEVPROPKEY key)
-    {
-        object[] __a = new object[] { set, d, key };
-        object __r = Mod.CallOut(Modules.Widgets, "Batteries", "Str", __a, null);
-        d = __a[1] == null ? default(SP_DEVINFO_DATA) : (SP_DEVINFO_DATA)__a[1];
-        if (__r == null) return default(string);
-        return (string)__r;
     }
     public static List<BattItem> Bluetooth()
     {
@@ -3811,12 +3561,6 @@ static class ScreenCap
     }
 }
 
-class OrefAlert
-{
-    internal object Inner;
-    public OrefAlert() { }
-    internal OrefAlert(object inner) { Inner = inner; }
-}
 
 static class Oref
 {
@@ -4194,12 +3938,6 @@ static class RadioDir
     }
 }
 
-class NewsItem
-{
-    internal object Inner;
-    public NewsItem() { }
-    internal NewsItem(object inner) { Inner = inner; }
-}
 
 static class News
 {
@@ -4295,19 +4033,7 @@ static class Cooking
     }
 }
 
-class DcMember
-{
-    internal object Inner;
-    public DcMember() { }
-    internal DcMember(object inner) { Inner = inner; }
-}
 
-class DcServer
-{
-    internal object Inner;
-    public DcServer() { }
-    internal DcServer(object inner) { Inner = inner; }
-}
 
 static class DiscordInfo
 {
@@ -4347,45 +4073,6 @@ static class DiscordInfo
     }
 }
 
-class VdfNode
-{
-    internal object Inner;
-    public VdfNode() { }
-    internal VdfNode(object inner) { Inner = inner; }
-    public VdfNode Node(string k)
-    {
-        if (Inner == null) return default(VdfNode);
-        object __r = Mod.CallInstance(Inner, "Node", k);
-        if (__r == null) return default(VdfNode);
-        return (VdfNode)__r;
-    }
-    public string Str(string k)
-    {
-        if (Inner == null) return default(string);
-        object __r = Mod.CallInstance(Inner, "Str", k);
-        if (__r == null) return default(string);
-        return (string)__r;
-    }
-    public long Long(string k, long def)
-    {
-        if (Inner == null) return default(long);
-        object __r = Mod.CallInstance(Inner, "Long", k, def);
-        if (__r == null) return default(long);
-        return (long)__r;
-    }
-    public VdfNode Path(params string[] keys)
-    {
-        if (Inner == null) return default(VdfNode);
-        object __r = Mod.CallInstance(Inner, "Path", keys);
-        if (__r == null) return default(VdfNode);
-        return (VdfNode)__r;
-    }
-    public void Add(string k, object v)
-    {
-        if (Inner == null) return;
-        Mod.CallInstance(Inner, "Add", k, v);
-    }
-}
 
 static class Vdf
 {
@@ -4661,24 +4348,6 @@ class PlayTracker
     }
 }
 
-class GameStats
-{
-    internal object Inner;
-    public GameStats() { }
-    internal GameStats(object inner) { Inner = inner; }
-    public static GameStats Resolve(GameInfo g, PlayRecord tracked)
-    {
-        object __r = Mod.Call(Modules.Games, "GameStats", "Resolve", g, tracked);
-        if (__r == null) return default(GameStats);
-        return (GameStats)__r;
-    }
-    public static bool NeedsTracker(GameInfo g)
-    {
-        object __r = Mod.Call(Modules.Games, "GameStats", "NeedsTracker", g);
-        if (__r == null) return default(bool);
-        return (bool)__r;
-    }
-}
 
 static class GameProc
 {
@@ -4792,7 +4461,7 @@ static class GamesHost
     public static string KeyOf(string p) { return IsGamePath(p) ? p.Substring(Scheme.Length) : null; }
     public static string DataDir { get { return Mod.Get<string>(Modules.Games, "GamesHost", "DataDir", default(string)); } }
     public static List<string> Diag { get { return Mod.Get<List<string>>(Modules.Games, "GamesHost", "Diag", default(List<string>)); } }
-    public static GamesEngine engine { get { return Mod.Get<GamesEngine>(Modules.Games, "GamesHost", "engine", default(GamesEngine)); } set { Mod.Set(Modules.Games, "GamesHost", "engine", value); } }
+    public static GamesEngine engine { get { object __r = Mod.Get(Modules.Games, "GamesHost", "engine"); return __r == null ? null : new GamesEngine(__r); } set { Mod.Set(Modules.Games, "GamesHost", "engine", value); } }
     public static HostApp host { get { return Mod.Get<HostApp>(Modules.Games, "GamesHost", "host", default(HostApp)); } set { Mod.Set(Modules.Games, "GamesHost", "host", value); } }
     public static bool HasEngine { get { return Mod.Get<bool>(Modules.Games, "GamesHost", "HasEngine", default(bool)); } }
     public static GamesEngine Engine
@@ -4870,10 +4539,6 @@ static class GamesHost
     public static void Rescan()
     {
         Mod.Call(Modules.Games, "GamesHost", "Rescan");
-    }
-    public static void OnFolderOpened()
-    {
-        Mod.Call(Modules.Games, "GamesHost", "OnFolderOpened");
     }
     public static FolderCfg BuildCfg(List<GameInfo> games)
     {
@@ -5235,14 +4900,6 @@ static class AppSearch
         object __r = Mod.Call(Modules.Search, "AppSearch", "Harvest", root, tab, tabTitle);
         if (__r == null) return default(List<AppSearchHit>);
         return (List<AppSearchHit>)__r;
-    }
-    public static void Walk(DependencyObject d, HarvestState st)
-    {
-        Mod.Call(Modules.Search, "AppSearch", "Walk", d, st);
-    }
-    public static void AddHit(HarvestState st, string title, string desc)
-    {
-        Mod.Call(Modules.Search, "AppSearch", "AddHit", st, title, desc);
     }
     public static List<AppSearchHit> Match(IList<AppSearchHit> hits, string query)
     {
@@ -5863,7 +5520,6 @@ static class LockedVault
     public static int OpenGraceSeconds { get { return Mod.Get<int>(Modules.Locked, "LockedVault", "OpenGraceSeconds", default(int)); } set { Mod.Set(Modules.Locked, "LockedVault", "OpenGraceSeconds", value); } }
     public static JavaScriptSerializer js { get { return Mod.Get<JavaScriptSerializer>(Modules.Locked, "LockedVault", "js", default(JavaScriptSerializer)); } }
     public static UTF8Encoding U8 { get { return Mod.Get<UTF8Encoding>(Modules.Locked, "LockedVault", "U8", default(UTF8Encoding)); } }
-    public static List<Opened> opened { get { return Mod.Get<List<Opened>>(Modules.Locked, "LockedVault", "opened", default(List<Opened>)); } }
     static Action<string> _AutoLock;
     public static event Action<string> AutoLock { add { _AutoLock += value; Mod.AddEvent(Modules.Locked, "LockedVault", "AutoLock", value); } remove { _AutoLock -= value; Mod.RemoveEvent(Modules.Locked, "LockedVault", "AutoLock", value); } }
     public static string Dir(string id)
@@ -5940,12 +5596,6 @@ static class LockedVault
     public static void WriteHeader(string id, VaultHeader h)
     {
         Mod.Call(Modules.Locked, "LockedVault", "WriteHeader", id, h);
-    }
-    public static Session Get(string id)
-    {
-        object __r = Mod.Call(Modules.Locked, "LockedVault", "Get", id);
-        if (__r == null) return default(Session);
-        return (Session)__r;
     }
     public static void Attach(FolderCfg c)
     {
@@ -6039,10 +5689,6 @@ static class LockedVault
         if (__r == null) return default(bool);
         return (bool)__r;
     }
-    public static void SaveIndex(Session s)
-    {
-        Mod.Call(Modules.Locked, "LockedVault", "SaveIndex", s);
-    }
     public static void SaveIfOwned(FolderCfg c)
     {
         Mod.Call(Modules.Locked, "LockedVault", "SaveIfOwned", c);
@@ -6068,14 +5714,6 @@ static class LockedVault
         kept = __a[3] == null ? default(int) : (int)__a[3];
         if (__r == null) return default(List<AppCfg>);
         return (List<AppCfg>)__r;
-    }
-    public static AppCfg AddOne(Session s, string p, string name, string icon, out int kept)
-    {
-        object[] __a = new object[] { s, p, name, icon, 0 };
-        object __r = Mod.CallOut(Modules.Locked, "LockedVault", "AddOne", __a, null);
-        kept = __a[4] == null ? default(int) : (int)__a[4];
-        if (__r == null) return default(AppCfg);
-        return (AppCfg)__r;
     }
     public static List<VaultPrep> Prepare(string folderId, IList<string> paths, Action<int, int> progress)
     {
@@ -6109,12 +5747,6 @@ static class LockedVault
         if (__r == null) return default(BitmapSource);
         return (BitmapSource)__r;
     }
-    public static List<Session> AllSessions()
-    {
-        object __r = Mod.Call(Modules.Locked, "LockedVault", "AllSessions");
-        if (__r == null) return default(List<Session>);
-        return (List<Session>)__r;
-    }
     public static string Materialize(string id, AppCfg a)
     {
         object __r = Mod.Call(Modules.Locked, "LockedVault", "Materialize", id, a);
@@ -6144,10 +5776,6 @@ static class LockedVault
         object __r = Mod.Call(Modules.Locked, "LockedVault", "Sweep", final);
         if (__r == null) return default(int);
         return (int)__r;
-    }
-    public static void SyncLeftovers(Session s)
-    {
-        Mod.Call(Modules.Locked, "LockedVault", "SyncLeftovers", s);
     }
     public static string Extract(string id, AppCfg a, string destDir)
     {
