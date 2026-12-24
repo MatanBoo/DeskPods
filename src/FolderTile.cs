@@ -351,7 +351,7 @@ class Widget
         try { from = get(); } catch { }
         if (Motion.Dormant) ms = 1;
         if (ms <= 1 || Math.Abs(from - dest) < 0.001) { set(dest); return; }
-        tweens.Add(new TileTween { Key = key, Get = get, Set = set, From = from, To = dest, Ms = ms, Ease = ease, Start = DateTime.UtcNow });
+        tweens.Add(new TileTween { Key = key, Set = set, From = from, To = dest, Ms = ms, Ease = ease, Start = DateTime.UtcNow });
     }
     internal void StepAnim()
     {
