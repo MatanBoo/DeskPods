@@ -15,8 +15,8 @@ using ComIDataObject = System.Runtime.InteropServices.ComTypes.IDataObject;
 
 // Closed desktop folder tiles used to be full WPF AllowsTransparency windows, each with its own
 // HwndTarget and composition surface. They are now WS_EX_LAYERED HWNDs painted with UpdateLayeredWindow.
-// The temporary DC / HBITMAP is released immediately after the blit, so a closed tile holds no
-// persistent GDI objects and no WPF D3D surface. The WPF FolderWindow still opens on click.
+// One shared scratch RTB / DIB is reused for every blit and dropped after UpdateLayeredWindow, so a
+// closed tile holds no persistent GDI objects, pixel buffers, or WPF D3D surface. FolderWindow still opens on click.
 static class TilePainter
 {
     static HwndSource src;
@@ -78,19 +78,99 @@ static class TilePainter
         if (!any && pump != null) pump.Stop();
     }
 
-    public static BitmapSource Render(FrameworkElement vis, double dipW, double dipH, double dpi)
+    static RenderTargetBitmap scratchRtb;
+    static int scratchW, scratchH;
+    static byte[] scratchBits;
+    static IntPtr scratchDc, scratchDib, scratchOld, scratchScreen;
+    static int dibW, dibH;
+
+    public static bool Render(FrameworkElement vis, double dipW, double dipH, double dpi, out int pw, out int ph, out byte[] bits, out int stride)
     {
-        if (vis == null) return null;
-        int pw = Math.Max(1, (int)Math.Round(dipW * dpi));
-        int ph = Math.Max(1, (int)Math.Round(dipH * dpi));
+        pw = ph = stride = 0; bits = null;
+        if (vis == null) return false;
+        pw = Math.Max(1, (int)Math.Round(dipW * dpi));
+        ph = Math.Max(1, (int)Math.Round(dipH * dpi));
         vis.Measure(new Size(dipW, dipH));
         vis.Arrange(new Rect(0, 0, dipW, dipH));
         vis.UpdateLayout();
-        var rtb = new RenderTargetBitmap(pw, ph, 96.0 * dpi, 96.0 * dpi, PixelFormats.Pbgra32);
-        rtb.Render(vis);
-        rtb.Freeze();
-        return rtb;
+        // Recreate the shared RTB each paint: RenderTargetBitmap has no Clear(), and a leftover
+        // surface from the previous tile would otherwise show through transparent pixels.
+        scratchRtb = new RenderTargetBitmap(pw, ph, 96.0 * dpi, 96.0 * dpi, PixelFormats.Pbgra32);
+        scratchW = pw; scratchH = ph;
+        scratchRtb.Render(vis);
+        stride = pw * 4;
+        int need = stride * ph;
+        if (scratchBits == null || scratchBits.Length < need) scratchBits = new byte[need];
+        scratchRtb.CopyPixels(scratchBits, stride, 0);
+        bits = scratchBits;
+        return true;
     }
+
+    // One DC + DIB for every tile blit. UpdateLayeredWindow copies the pixels, so the scratch can be reused immediately.
+    public static bool Blit(IntPtr hwnd, int x, int y, int pw, int ph, byte[] bits, int stride, byte alpha)
+    {
+        if (hwnd == IntPtr.Zero || bits == null || pw < 1 || ph < 1) return false;
+        EnsureDib(pw, ph);
+        if (scratchDc == IntPtr.Zero || scratchDib == IntPtr.Zero || scratchBitsPtr == IntPtr.Zero) return false;
+        int copy = Math.Min(bits.Length, Math.Max(0, stride) * ph);
+        if (copy > 0) Marshal.Copy(bits, 0, scratchBitsPtr, copy);
+        var dst = new POINT { x = x, y = y };
+        var size = new SIZE { cx = pw, cy = ph };
+        var srcPt = new POINT { x = 0, y = 0 };
+        var blend = new BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = alpha, AlphaFormat = 1 };
+        bool ok = UpdateLayeredWindow(hwnd, scratchScreen, ref dst, ref size, scratchDc, ref srcPt, 0, ref blend, 2);
+        scratchRtb = null;   // DWM holds the copied surface; do not keep the paint RTB resident
+        return ok;
+    }
+
+    public static void DropPaintRtb() { scratchRtb = null; }
+
+    static IntPtr scratchBitsPtr;
+    static void EnsureDib(int pw, int ph)
+    {
+        if (scratchDc != IntPtr.Zero && scratchDib != IntPtr.Zero && dibW == pw && dibH == ph) return;
+        ReleaseDib();
+        scratchScreen = GetDC(IntPtr.Zero);
+        scratchDc = CreateCompatibleDC(scratchScreen);
+        var hdr = new BITMAPINFOHEADER();
+        hdr.biSize = Marshal.SizeOf(typeof(BITMAPINFOHEADER));
+        hdr.biWidth = pw; hdr.biHeight = -ph; hdr.biPlanes = 1; hdr.biBitCount = 32; hdr.biCompression = 0;
+        scratchDib = CreateDIBSection(scratchDc, ref hdr, 0, out scratchBitsPtr, IntPtr.Zero, 0);
+        if (scratchDib != IntPtr.Zero) scratchOld = SelectObject(scratchDc, scratchDib);
+        dibW = pw; dibH = ph;
+    }
+
+    public static void ReleaseScratch()
+    {
+        scratchRtb = null; scratchBits = null; scratchW = scratchH = 0;
+        ReleaseDib();
+    }
+
+    static void ReleaseDib()
+    {
+        if (scratchDc != IntPtr.Zero && scratchOld != IntPtr.Zero) SelectObject(scratchDc, scratchOld);
+        if (scratchDib != IntPtr.Zero) DeleteObject(scratchDib);
+        if (scratchDc != IntPtr.Zero) DeleteDC(scratchDc);
+        if (scratchScreen != IntPtr.Zero) ReleaseDC(IntPtr.Zero, scratchScreen);
+        scratchDc = scratchDib = scratchOld = scratchScreen = scratchBitsPtr = IntPtr.Zero;
+        dibW = dibH = 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int x, y; }
+    [StructLayout(LayoutKind.Sequential)] struct SIZE { public int cx, cy; }
+    [StructLayout(LayoutKind.Sequential)] struct BLENDFUNCTION { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
+    [StructLayout(LayoutKind.Sequential)] struct BITMAPINFOHEADER
+    {
+        public int biSize, biWidth, biHeight; public short biPlanes, biBitCount; public int biCompression, biSizeImage, biXPelsPerMeter, biYPelsPerMeter, biClrUsed, biClrImportant;
+    }
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT dst, ref SIZE size, IntPtr hdcSrc, ref POINT src, int key, ref BLENDFUNCTION blend, int flags);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref BITMAPINFOHEADER hdr, uint usage, out IntPtr bits, IntPtr section, uint offset);
 }
 
 // ---------------------------------------------------------------- closed folder tile: layered HWND, WPF visual tree rendered on demand
@@ -223,6 +303,14 @@ class Widget
             try { DestroyWindow(hwnd); } catch { }
             hwnd = IntPtr.Zero;
         }
+        ReleaseVisuals();
+        if (map.Count == 0) TilePainter.ReleaseScratch();
+    }
+    void ReleaseVisuals()
+    {
+        try { img.Source = null; } catch { }
+        try { img.Effect = null; lbl.Effect = null; dropHalo.Effect = null; } catch { }
+        lookKey = null;
     }
 
     void KickAnim(int ms)
@@ -294,6 +382,11 @@ class Widget
         ApplyBadge(c);
         Paint();
     }
+    void EnsureLook()
+    {
+        if (img.Source != null || Cfg == null) return;
+        img.Source = FolderLook.Render(TilePx(), FolderLook.IconsForTile(Cfg), Cfg, host.Settings.accent);
+    }
     void Apply()
     {
         if (hwnd == IntPtr.Zero) return;
@@ -310,6 +403,7 @@ class Widget
         try
         {
             host.Desk.ReadLv();
+            EnsureLook();
             ghost = new DragGhost(img.Source, Math.Max(72, Math.Min(120, Metrics.M.Icon * 1.35)));
             grpW = host.Desk.FolderDragGroup(this); grpD = host.Desk.FolderDragItems(this);
             ghost.ShowCount(1 + grpW.Count + grpD.Count);
@@ -399,45 +493,14 @@ class Widget
         if (hwnd == IntPtr.Zero || !shown) return;
         try
         {
-            var bmp = TilePainter.Render(wrap, Width, Height, dpi);
-            if (bmp == null) return;
-            Blit(bmp);
+            EnsureLook();
+            int pw, ph, stride; byte[] bits;
+            if (!TilePainter.Render(wrap, Width, Height, dpi, out pw, out ph, out bits, out stride)) return;
+            TilePainter.Blit(hwnd, (int)Math.Round(curL * dpi), (int)Math.Round(curT * dpi), pw, ph, bits, stride, (byte)Math.Round(opacity * 255));
+            img.Source = null;   // DWM holds the tile pixels; keep no per-tile RTB while idle
+            TilePainter.DropPaintRtb();
         }
         catch (Exception ex) { Crash.Log("folder-tile paint", ex); }
-    }
-
-    void Blit(BitmapSource bmp)
-    {
-        int pw = bmp.PixelWidth, ph = bmp.PixelHeight;
-        int stride = pw * 4;
-        var bits = new byte[stride * ph];
-        bmp.CopyPixels(bits, stride, 0);
-        IntPtr screen = GetDC(IntPtr.Zero);
-        IntPtr mem = IntPtr.Zero, dib = IntPtr.Zero, old = IntPtr.Zero;
-        try
-        {
-            mem = CreateCompatibleDC(screen);
-            var hdr = new BITMAPINFOHEADER();
-            hdr.biSize = Marshal.SizeOf(typeof(BITMAPINFOHEADER));
-            hdr.biWidth = pw; hdr.biHeight = -ph; hdr.biPlanes = 1; hdr.biBitCount = 32; hdr.biCompression = 0;
-            IntPtr ppv;
-            dib = CreateDIBSection(mem, ref hdr, 0, out ppv, IntPtr.Zero, 0);
-            if (dib == IntPtr.Zero || ppv == IntPtr.Zero) return;
-            Marshal.Copy(bits, 0, ppv, bits.Length);
-            old = SelectObject(mem, dib);
-            var dst = new POINT { x = (int)Math.Round(curL * dpi), y = (int)Math.Round(curT * dpi) };
-            var size = new SIZE { cx = pw, cy = ph };
-            var srcPt = new POINT { x = 0, y = 0 };
-            var blend = new BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = (byte)Math.Round(opacity * 255), AlphaFormat = 1 };
-            UpdateLayeredWindow(hwnd, screen, ref dst, ref size, mem, ref srcPt, 0, ref blend, 2);
-        }
-        finally
-        {
-            if (old != IntPtr.Zero && mem != IntPtr.Zero) SelectObject(mem, old);
-            if (dib != IntPtr.Zero) DeleteObject(dib);
-            if (mem != IntPtr.Zero) DeleteDC(mem);
-            if (screen != IntPtr.Zero) ReleaseDC(IntPtr.Zero, screen);
-        }
     }
 
     // ---- HWND
@@ -563,13 +626,6 @@ class Widget
         effect = efx == DragDropEffects.Move ? 2 : efx == DragDropEffects.Copy ? 1 : 0;
     }
 
-    [StructLayout(LayoutKind.Sequential)] struct POINT { public int x, y; }
-    [StructLayout(LayoutKind.Sequential)] struct SIZE { public int cx, cy; }
-    [StructLayout(LayoutKind.Sequential)] struct BLENDFUNCTION { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
-    [StructLayout(LayoutKind.Sequential)] struct BITMAPINFOHEADER
-    {
-        public int biSize, biWidth, biHeight; public short biPlanes, biBitCount; public int biCompression, biSizeImage, biXPelsPerMeter, biYPelsPerMeter, biClrUsed, biClrImportant;
-    }
     [StructLayout(LayoutKind.Sequential)] struct WPOS { public IntPtr hwnd, after; public int x, y, cx, cy; public uint flags; }
     [StructLayout(LayoutKind.Sequential)] struct TRACKMOUSEEVENT { public int cb, flags; public IntPtr hwnd; public int hover; }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -588,15 +644,7 @@ class Widget
     [DllImport("user32.dll")] static extern IntPtr SetCapture(IntPtr h);
     [DllImport("user32.dll")] static extern bool ReleaseCapture();
     [DllImport("user32.dll")] static extern bool TrackMouseEvent(ref TRACKMOUSEEVENT t);
-    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
-    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
     [DllImport("user32.dll")] static extern IntPtr LoadCursor(IntPtr inst, int id);
-    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT dst, ref SIZE size, IntPtr hdcSrc, ref POINT src, int key, ref BLENDFUNCTION blend, int flags);
-    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
-    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
-    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
-    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
-    [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref BITMAPINFOHEADER hdr, uint usage, out IntPtr bits, IntPtr section, uint offset);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
     [DllImport("ole32.dll")] static extern int RegisterDragDrop(IntPtr hwnd, IDropTargetCom dt);
     [DllImport("ole32.dll")] static extern int RevokeDragDrop(IntPtr hwnd);

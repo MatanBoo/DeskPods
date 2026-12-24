@@ -213,6 +213,9 @@ static class PerfSelfTest
             wpf.Clear();
             Pump(40);
             Native.TrimIdle(false);
+            uint gdiAfterWpf = Native.GdiCount();
+            double privAfterWpf = Native.PrivateBytesMb();
+            if (info != null) info("INFO 24 WPF windows after close: GDI " + gdiAfterWpf + " private " + privAfterWpf.ToString("0.00") + " MB");
 
             host = new HostApp(Application.Current);
             for (int i = 0; i < 24; i++)
@@ -255,7 +258,9 @@ static class PerfSelfTest
 
             foreach (var tile in tiles) { try { tile.Close(); } catch { } }
             tiles.Clear();
+            host = null;
             HostApp.Current = null;
+            TilePainter.ReleaseScratch();
             Pump(40);
             Native.TrimIdle(false);
             uint gdiZ = Native.GdiCount();
