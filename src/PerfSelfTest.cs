@@ -315,6 +315,7 @@ static class PerfSelfTest
             tile.ShowActivated = false; tile.Left = -20000; tile.Top = 40;
             tile.Show();
             Pump(40);
+            chk("folder tile paint: first UpdateLayeredWindow returns true and the DIB has visible alpha (" + TilePainter.LastVisiblePixels + " px)", TilePainter.LastBlitOk && TilePainter.LastVisiblePixels > 0);
             Native.RECT before, afterHover, afterDown, afterJitter, afterUp;
             if (tile.Hwnd == IntPtr.Zero || !Native.GetWindowRect(tile.Hwnd, out before))
             {
@@ -335,6 +336,8 @@ static class PerfSelfTest
             Native.GetWindowRect(tile.Hwnd, out afterUp);
             bool same = SameRect(before, afterHover) && SameRect(before, afterDown) && SameRect(before, afterJitter) && SameRect(before, afterUp);
             chk("folder tile click: HWND RECT stays identical on hover / down / 2px jitter / up (" + RectText(before) + " -> " + RectText(afterUp) + ")", same);
+            tile.Paint();
+            chk("folder tile paint: click repaint UpdateLayeredWindow returns true and the DIB has visible alpha (" + TilePainter.LastVisiblePixels + " px)", TilePainter.LastBlitOk && TilePainter.LastVisiblePixels > 0);
         }
         catch (Exception ex) { chk("folder tile click: RECT " + (ex.InnerException ?? ex), false); }
         finally

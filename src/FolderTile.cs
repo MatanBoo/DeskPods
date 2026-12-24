@@ -98,14 +98,23 @@ static class TilePainter
         scratchRtb = new RenderTargetBitmap(pw, ph, 96.0 * dpi, 96.0 * dpi, PixelFormats.Pbgra32);
         scratchW = pw; scratchH = ph;
         // RenderTargetBitmap.Render(vis) applies parent offsets once the tile visual is attached to the
-        // animation HwndSource. Draw through a disconnected VisualBrush so click/hover paints stay put.
-        var dv = new DrawingVisual();
-        using (var dc = dv.RenderOpen())
+        // animation HwndSource. Detach for the paint so the bitmap stays put, then put the visual back.
+        // A VisualBrush of this detached tree can come out fully transparent on real Windows 11 DWM.
+        var hostPanel = vis.Parent as Panel;
+        int hostIndex = hostPanel != null ? hostPanel.Children.IndexOf(vis) : -1;
+        if (hostPanel != null && hostIndex >= 0) hostPanel.Children.Remove(vis);
+        try
         {
-            var vb = new VisualBrush(vis) { Stretch = Stretch.Fill, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top };
-            dc.DrawRectangle(vb, null, new Rect(0, 0, dipW, dipH));
+            vis.Measure(new Size(dipW, dipH));
+            vis.Arrange(new Rect(0, 0, dipW, dipH));
+            vis.UpdateLayout();
+            scratchRtb.Render(vis);
         }
-        scratchRtb.Render(dv);
+        finally
+        {
+            if (hostPanel != null && hostIndex >= 0 && vis.Parent == null)
+                hostPanel.Children.Insert(Math.Min(hostIndex, hostPanel.Children.Count), vis);
+        }
         stride = pw * 4;
         int need = stride * ph;
         if (scratchBits == null || scratchBits.Length < need) scratchBits = new byte[need];
@@ -124,22 +133,43 @@ static class TilePainter
         if (copy > 0) Marshal.Copy(bits, 0, scratchBitsPtr, copy);
         var srcPt = new POINT { x = 0, y = 0 };
         var blend = new BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = alpha, AlphaFormat = 1 };
+        // Always pass pptDst and psize. A layered HWND created at its final rect has not committed a
+        // surface yet, and UpdateLayeredWindow with NULL size leaves that surface empty on Windows 11 DWM.
+        // When the HWND is already at this rect, reuse the current rect so a click repaint cannot nudge it.
         Native.RECT cur;
-        bool placed = Native.GetWindowRect(hwnd, out cur) && cur.l == x && cur.t == y && (cur.r - cur.l) == pw && (cur.b - cur.t) == ph;
-        bool ok;
-        if (placed)
+        int dx = x, dy = y, dw = pw, dh = ph;
+        if (Native.GetWindowRect(hwnd, out cur) && cur.l == x && cur.t == y && (cur.r - cur.l) == pw && (cur.b - cur.t) == ph)
         {
-            // Content-only update: NULL pptDst / psize so a click or hover repaint cannot nudge the HWND.
-            ok = UpdateLayeredWindow(hwnd, scratchScreen, IntPtr.Zero, IntPtr.Zero, scratchDc, ref srcPt, 0, ref blend, 2);
+            dx = cur.l; dy = cur.t; dw = cur.r - cur.l; dh = cur.b - cur.t;
         }
-        else
+        var dst = new POINT { x = dx, y = dy };
+        var size = new SIZE { cx = dw, cy = dh };
+        bool ok = UpdateLayeredWindow(hwnd, scratchScreen, ref dst, ref size, scratchDc, ref srcPt, 0, ref blend, 2);
+        if (!ok)
         {
-            var dst = new POINT { x = x, y = y };
-            var size = new SIZE { cx = pw, cy = ph };
-            ok = UpdateLayeredWindowPos(hwnd, scratchScreen, ref dst, ref size, scratchDc, ref srcPt, 0, ref blend, 2);
+            dst = new POINT { x = x, y = y };
+            size = new SIZE { cx = pw, cy = ph };
+            ok = UpdateLayeredWindow(hwnd, scratchScreen, ref dst, ref size, scratchDc, ref srcPt, 0, ref blend, 2);
         }
+        LastBlitOk = ok;
+        LastVisiblePixels = CountVisible(bits, stride, ph);
+        if (!ok) Crash.Note("folder-tile UpdateLayeredWindow failed err=" + Marshal.GetLastWin32Error());
         scratchRtb = null;   // DWM holds the copied surface; do not keep the paint RTB resident
         return ok;
+    }
+
+    public static bool LastBlitOk;
+    public static int LastVisiblePixels;
+    static int CountVisible(byte[] bits, int stride, int ph)
+    {
+        if (bits == null || stride < 4 || ph < 1) return 0;
+        int n = 0, rows = Math.Min(ph, bits.Length / stride);
+        for (int y = 0; y < rows; y++)
+        {
+            int row = y * stride;
+            for (int x = 3; x < stride; x += 4) if (bits[row + x] > 0) n++;
+        }
+        return n;
     }
 
     public static void DropPaintRtb() { scratchRtb = null; }
@@ -184,8 +214,7 @@ static class TilePainter
     }
     [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
-    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, IntPtr dst, IntPtr size, IntPtr hdcSrc, ref POINT src, int key, ref BLENDFUNCTION blend, int flags);
-    [DllImport("user32.dll", EntryPoint = "UpdateLayeredWindow")] static extern bool UpdateLayeredWindowPos(IntPtr hwnd, IntPtr hdcDst, ref POINT dst, ref SIZE size, IntPtr hdcSrc, ref POINT src, int key, ref BLENDFUNCTION blend, int flags);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT dst, ref SIZE size, IntPtr hdcSrc, ref POINT src, int key, ref BLENDFUNCTION blend, int flags);
     [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
     [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
     [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
@@ -523,8 +552,9 @@ class Widget
             EnsureLook();
             int pw, ph, stride; byte[] bits;
             if (!TilePainter.Render(wrap, Width, Height, dpi, out pw, out ph, out bits, out stride)) return;
-            TilePainter.Blit(hwnd, (int)Math.Round(curL * dpi), (int)Math.Round(curT * dpi), pw, ph, bits, stride, (byte)Math.Round(opacity * 255));
-            if (!Animating) img.Source = null;   // DWM holds the tile pixels; keep the look only while a hover/press animation is painting
+            bool blitOk = TilePainter.Blit(hwnd, (int)Math.Round(curL * dpi), (int)Math.Round(curT * dpi), pw, ph, bits, stride, (byte)Math.Round(opacity * 255));
+            if (!blitOk) Crash.Note("folder-tile blit failed");
+            if (blitOk && !Animating) img.Source = null;   // DWM holds the tile pixels; keep the look only while a hover/press animation is painting
             TilePainter.DropPaintRtb();
         }
         catch (Exception ex) { Crash.Log("folder-tile paint", ex); }
