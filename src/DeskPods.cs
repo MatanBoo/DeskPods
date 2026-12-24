@@ -1196,9 +1196,10 @@ class FolderWindow : Window
 
         root.MouseLeftButtonDown += (s, e) =>
         {
-            if (menuOpen || busy > 0 || (DateTime.Now - menuClosedAt).TotalMilliseconds < 350) return;
+            if (e.Handled || menuOpen || busy > 0 || (DateTime.Now - menuClosedAt).TotalMilliseconds < 350) return;
             if (editing) { Focus(); return; }
-            if (!IsInside(e.OriginalSource as DependencyObject, panelHost)) Quit();
+            // The Back button, breadcrumbs and title sit above the glass panel. A click there is inside the folder, not a desktop dismiss.
+            if (!InsideChrome(e.OriginalSource as DependencyObject)) Quit();
         };
         root.MouseRightButtonUp += (s, e) => { if (!e.Handled) { e.Handled = true; ShowFolderMenu(); } };
         PreviewKeyDown += (s, e) => KeyNav(e);
@@ -1615,6 +1616,8 @@ class FolderWindow : Window
     void KeyNav(KeyEventArgs e)
     {
         if (editing) return;
+        Key navKey = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (navKey == Key.Left && (Keyboard.Modifiers & ModifierKeys.Alt) != 0) { NavigateUp(); e.Handled = true; return; }
         if (!(Keyboard.FocusedElement is TextBox))
         {   // v0.9.5: type-to-search keys
             if (e.Key == Key.Escape && SearchEscape()) { e.Handled = true; return; }
@@ -2384,10 +2387,10 @@ class FolderWindow : Window
     FrameworkElement NavBar(double pw)
     {
         var row = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 8), FlowDirection = L.Flow, MaxWidth = Math.Max(pw, 560), HorizontalAlignment = HorizontalAlignment.Center, Tag = "navbar" };
-        bool nested = Cfg != null && !string.IsNullOrEmpty(Cfg.parentId);
-        var back = NavBtn(L.IsRtl ? "→" : "←", L.T("חזרה"), () => NavigateUp());
+        bool nested = Cfg != null && !string.IsNullOrEmpty(Cfg.parentId) && (string.IsNullOrEmpty(RootId) || Cfg.id != RootId);
+        var back = NavBtn(L.IsRtl ? "→" : "←", nested ? L.T("חזרה") : L.T("סגור"), () => NavigateUp());
         back.Tag = "navback";
-        back.Visibility = nested ? Visibility.Visible : Visibility.Collapsed;
+        back.Visibility = Visibility.Visible;
         DockPanel.SetDock(back, Dock.Left);
         row.Children.Add(back);
         if (Cfg != null && !Cfg.locked && !GamesHost.IsGames(Cfg))
@@ -2419,15 +2422,33 @@ class FolderWindow : Window
     {
         var b = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(17), Background = new SolidColorBrush(Color.FromArgb(0x55, 255, 255, 255)), Cursor = Cursors.Hand, ToolTip = tip, Margin = new Thickness(4, 0, 4, 0),
             Child = new TextBlock { Text = text, Foreground = Brushes.White, FontSize = 18, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+        b.MouseLeftButtonDown += (s, e) => { e.Handled = true; };
         b.MouseLeftButtonUp += (s, e) => { click(); e.Handled = true; };
         return b;
     }
+    public UIElement DismissSurface { get { return dim; } }
+    public bool InsideChrome(DependencyObject o)
+    {
+        if (o == null) return false;
+        if (curStack != null && IsInside(o, curStack)) return true;
+        if (searchPill != null && searchPill.Visibility == Visibility.Visible && IsInside(o, searchPill)) return true;
+        return panelHost != null && IsInside(o, panelHost);
+    }
+    public bool AtRoot()
+    {
+        if (Cfg == null) return true;
+        if (!string.IsNullOrEmpty(RootId) && string.Equals(Cfg.id, RootId, StringComparison.OrdinalIgnoreCase)) return true;
+        return string.IsNullOrEmpty(Cfg.parentId);
+    }
     public bool NavigateUp()
     {
-        if (editing || closing || Cfg == null || string.IsNullOrEmpty(Cfg.parentId)) return false;
+        if (editing || closing || Cfg == null) return false;
+        if (AtRoot()) { Quit(); return true; }
+        if (string.IsNullOrEmpty(Cfg.parentId)) { Quit(); return true; }
         NavigateTo(Cfg.parentId);
         return true;
     }
+    public void DismissToDesktop() { Quit(); }
     public void NavigateTo(string id)
     {
         var c = Store.Load(id); if (c == null) return;
@@ -2502,6 +2523,7 @@ class FolderWindow : Window
             if (!hosted) { Application.Current.Shutdown(); return; }
             visibleNow = false; StopHoverTrack(); Hide(); sharpImg.Source = null; blurImg.Source = null; canvas.Children.Clear();
             query = ""; view = new List<AppCfg>(); UpdatePill();
+            try { var home = Store.Load(RootId); if (home != null) Cfg = home; } catch { }
             if (Hidden != null) Hidden();
         };
         if (!st.folderAnim) { fin(); return; }
