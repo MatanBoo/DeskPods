@@ -15,6 +15,8 @@ static class IdlePower
     static DispatcherTimer watch;
     static HostApp host;
     static bool lastCovered;
+    static readonly uint SelfPid = (uint)Process.GetCurrentProcess().Id;
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int n);
 
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
@@ -96,6 +98,7 @@ static class IdlePower
         // Dual monitors: only throttle when every monitor's desktop is covered.
         try
         {
+            if (GetSystemMetrics(80) <= 1) return true;   // SM_CMONITORS
             var screens = System.Windows.Forms.Screen.AllScreens;
             if (screens == null || screens.Length <= 1) return true;
             foreach (var scr in screens)
@@ -111,7 +114,7 @@ static class IdlePower
     {
         if (hwnd == IntPtr.Zero || !IsWindowVisible(hwnd) || IsIconic(hwnd)) return false;
         uint pid; GetWindowThreadProcessId(hwnd, out pid);
-        bool ours = pid == (uint)Process.GetCurrentProcess().Id;
+        bool ours = pid == SelfPid;
         var cls = new StringBuilder(64); GetClassName(hwnd, cls, 64);
         Native.RECT r; GetWindowRect(hwnd, out r);
         var mi = new Native.MONITORINFO(); mi.cb = Marshal.SizeOf(typeof(Native.MONITORINFO));

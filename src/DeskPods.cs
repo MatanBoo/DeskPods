@@ -225,18 +225,24 @@ static class Native
         SetWindowPos(h, IntPtr.Zero, (int)Math.Round(l * s), (int)Math.Round(t * s), 0, 0, 0x1 | 0x4 | 0x10 | 0x200);
     }
     public static void Trim() { TrimIdle(true); }
-    // Conservative idle compaction: collect once, compact the large-object heap, then trim the working set.
+    // Idle compaction: full collect + finalizers so COM / GDI icon factories are actually released.
+    // Optimized GC skipped those finalizers, which is why idle RAM kept climbing after the first trim.
     // Never called from a hot path (folder open / reload) so it cannot page-fault the next click.
     public static void TrimIdle(bool workingSet)
     {
         try
         {
             System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+            GC.WaitForPendingFinalizers();
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
             if (workingSet) SetProcessWorkingSetSize(Process.GetCurrentProcess().Handle, (IntPtr)(-1), (IntPtr)(-1));
         }
         catch { }
     }
+    [DllImport("user32.dll")] public static extern uint GetGuiResources(IntPtr hProcess, uint uiFlags);
+    public static uint GdiCount() { try { return GetGuiResources(Process.GetCurrentProcess().Handle, 0); } catch { return 0; } }
+    public static uint UserCount() { try { return GetGuiResources(Process.GetCurrentProcess().Handle, 1); } catch { return 0; } }
 
     public static bool IsDoubleClick()
     {
@@ -259,26 +265,32 @@ static class Native
 
     public static BitmapSource GetIcon(string path, int size)
     {
+        IShellItemImageFactory f = null;
+        IntPtr h = IntPtr.Zero;
         try
         {
-            IShellItemImageFactory f;
             SHCreateItemFromParsingName(path, IntPtr.Zero, typeof(IShellItemImageFactory).GUID, out f);
-            IntPtr h;
             int hr = f.GetImage(new SIZE { cx = size, cy = size }, 0x4 | 0x1, out h);
             if (hr == 0 && h != IntPtr.Zero)
             {
                 var bs = System.Windows.Interop.Imaging.CreateBitmapSourceFromHBitmap(h, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
-                DeleteObject(h);
+                DeleteObject(h); h = IntPtr.Zero;
                 var conv = new FormatConvertedBitmap(bs, PixelFormats.Bgra32, null, 0);
                 conv.Freeze();
                 return conv;
             }
         }
         catch { }
+        finally
+        {
+            if (h != IntPtr.Zero) try { DeleteObject(h); } catch { }
+            if (f != null) try { Marshal.ReleaseComObject(f); } catch { }
+        }
         try
         {
             using (var ic = System.Drawing.Icon.ExtractAssociatedIcon(path))
             {
+                if (ic == null) return null;
                 var bs = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(ic.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
                 bs.Freeze(); return bs;
             }
@@ -320,14 +332,22 @@ static class IconCache
             if (RecycleBin.IsShortcut(path))   // v0.13.2 the bin inside a folder shows its live empty / full icon (read-only check)
             {
                 key = size + "|rb|" + (RecycleBin.Count() > 0 ? "full" : "empty");
-                if (!d.TryGetValue(key, out b)) { b = Shrink(Native.GetIcon(RecycleBin.Parse, size)); if (b != null) d[key] = b; }
-                if (b != null) return b; key = size + "|" + path;
+                if (!d.TryGetValue(key, out b)) { b = Shrink(Native.GetIcon(RecycleBin.Parse, size)); if (b != null) { d[key] = b; Touch(key); } }
+                if (b != null) { Touch(key); return b; } key = size + "|" + path;
             }
             if (d.TryGetValue(key, out b)) { Touch(key); return b; }
             string cf = CacheFile(path, size);
             if (File.Exists(cf))
             {
-                try { var dec = BitmapDecoder.Create(new Uri(cf), BitmapCreateOptions.None, BitmapCacheOption.OnLoad); b = dec.Frames[0]; b.Freeze(); } catch { b = null; }
+                try
+                {
+                    using (var fs = new FileStream(cf, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    {
+                        var dec = BitmapDecoder.Create(fs, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                        b = dec.Frames[0]; b.Freeze();
+                    }
+                }
+                catch { b = null; }
             }
             if (b == null)
             {
@@ -355,9 +375,12 @@ static class IconCache
             {
                 try
                 {
-                    var dec = BitmapDecoder.Create(new Uri(f), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
-                    var best = dec.Frames.OrderByDescending(x => x.PixelWidth).First();
-                    var conv = new FormatConvertedBitmap(best, PixelFormats.Bgra32, null, 0); conv.Freeze(); b = Shrink(conv);
+                    using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    {
+                        var dec = BitmapDecoder.Create(fs, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                        var best = dec.Frames.OrderByDescending(x => x.PixelWidth).First();
+                        var conv = new FormatConvertedBitmap(best, PixelFormats.Bgra32, null, 0); conv.Freeze(); b = Shrink(conv);
+                    }
                 }
                 catch { b = null; }
             }
@@ -385,6 +408,7 @@ static class IconCache
     {
         lock (d)
         {
+            if (d.Count <= IconCacheOpt.IdleKeep) { Cap(); return; }
             int now = Environment.TickCount;
             var drop = new List<string>();
             foreach (var kv in used)
@@ -392,7 +416,10 @@ static class IconCache
                 int age = now - kv.Value; if (age < 0) age = int.MaxValue;
                 if (age > 20000) drop.Add(kv.Key);
             }
-            foreach (var k in drop) { d.Remove(k); used.Remove(k); }
+            drop.Sort((a, b) => { int ua, ub; used.TryGetValue(a, out ua); used.TryGetValue(b, out ub); return ua.CompareTo(ub); });
+            int keep = IconCacheOpt.IdleKeep;
+            int canDrop = Math.Max(0, d.Count - keep);
+            for (int i = 0; i < drop.Count && i < canDrop; i++) { d.Remove(drop[i]); used.Remove(drop[i]); }
             Cap();
         }
     }
@@ -2231,6 +2258,25 @@ class Widget : Window
     public static double WW = 108, WH = 124; StackPanel stp;
     readonly TextBlock badgeTb; readonly StackPanel nameRow;
     public TextBlock BadgeLabel { get { return badgeTb; } }
+    string lookKey;
+    static string LookKey(FolderCfg c, string accent)
+    {
+        if (c == null) return "";
+        var sb = new StringBuilder();
+        sb.Append(c.name).Append('|').Append(c.tint).Append('|').Append(c.badge).Append('|').Append(c.locked).Append('|').Append(accent ?? "");
+        if (c.apps != null)
+        {
+            int n = 0;
+            foreach (var a in c.apps)
+            {
+                if (a == null) continue;
+                sb.Append('|').Append(a.path).Append('|').Append(a.icon);
+                if (RecycleBin.IsShortcut(a.path)) sb.Append('|').Append(RecycleBin.Count() > 0 ? "full" : "empty");
+                if (++n >= 9) break;
+            }
+        }
+        return sb.ToString();
+    }
     void ApplyBadge(FolderCfg c)
     {
         string b = FolderLook.NormBadge(c == null ? "" : c.badge);
@@ -2371,7 +2417,12 @@ class Widget : Window
     public void Refresh(FolderCfg c)
     {
         Cfg = c; lbl.Text = c.name; Title = c.name;
-        img.Source = FolderLook.Render(160, c, host.Settings.accent);   // v0.9.5: tint (the symbol sits next to the name)
+        string key = LookKey(c, host.Settings.accent);
+        if (key != lookKey || img.Source == null)
+        {
+            lookKey = key;
+            img.Source = FolderLook.Render(160, c, host.Settings.accent);   // v0.9.5: tint (the symbol sits next to the name)
+        }
         ApplyBadge(c);
     }
     void Apply() { Native.MoveTo(this, curL, curT); }
@@ -2522,7 +2573,8 @@ class HostApp
     readonly Dictionary<string, Widget> widgets = new Dictionary<string, Widget>();
     readonly LazyMap<FolderWindow> popups;   // v0.9.4: built on demand (EnsurePopup), not for every folder before the desktop shows
     readonly HashSet<string> warmed = new HashSet<string>();
-    FileSystemWatcher fsw, dfw; DispatcherTimer deb, trimT, rdeb;
+    FileSystemWatcher fsw, dfw; DispatcherTimer deb, trimT, rdeb, idleKeep;
+    uint lastGdi; int lastHandles;
     IntPtr hook; Native.WinEventDelegate hookProc; bool fsHidden;
 
     public readonly DeskHost Desk;
@@ -2606,6 +2658,9 @@ class HostApp
         App.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(DeferredModules));
         try { StarPrompt.StartClock(App.Dispatcher); } catch (Exception ex) { Crash.Log("star prompt", ex); }
         try { IdlePower.Attach(this); } catch (Exception ex) { Crash.Log("idle power", ex); }
+        idleKeep = new DispatcherTimer { Interval = TimeSpan.FromSeconds(45) };
+        idleKeep.Tick += (s, e) => KeepIdle();
+        idleKeep.Start();
         if (Perf.On)
         {   // --bench only: open + close the first folder twice after warm-up so the open latency lands in hostperf.log
             var bt = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2500) }; int n = 0;
@@ -2710,7 +2765,31 @@ class HostApp
         try { IconCache.TrimIdle(); } catch { }
         try { FolderWindow.DropPrefetch(); } catch { }
         Native.TrimIdle(true);
+        SampleIdle();
         return n;
+    }
+    void SampleIdle()
+    {
+        try { lastGdi = Native.GdiCount(); lastHandles = Process.GetCurrentProcess().HandleCount; } catch { }
+    }
+    // The 20 s trim used to fire once and then stop. Widget polls, icon extracts and folder refreshes
+    // kept allocating after that, so Private WS climbed for the rest of the session. This heartbeat
+    // collects while every folder is closed, and never trims the working set on the repeating path
+    // (that page-faults the next click).
+    void KeepIdle()
+    {
+        try
+        {
+            var fw = FolderWindow.Visible; if (fw != null && fw.IsOpen) return;
+            if (GameMode.Active) return;
+            IconCache.TrimIdle();
+            // Collect every idle heartbeat. GDI / handle deltas miss managed growth (folder tiles,
+            // widget polls, WinRT media objects), which is what kept Private WS climbing after the
+            // one-shot 20 s trim. Working-set trim stays on the 20 s settle path only.
+            Native.TrimIdle(false);
+            SampleIdle();
+        }
+        catch { }
     }
     // Game Mode (DeskPods itself only): close what is open, release caches and GPU surfaces, stop watching files, no animations, lower priority
     public void EnterGameMode()

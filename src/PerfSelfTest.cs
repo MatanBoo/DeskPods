@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
@@ -54,6 +55,8 @@ static class PerfSelfTest
 
         chk("idle trim: Native.TrimIdle is safe to call while the process is idle", TrimSafe());
 
+        LeakCycles(chk);
+
         GuardRam(chk);
     }
 
@@ -72,6 +75,47 @@ static class PerfSelfTest
     static bool TrimSafe()
     {
         try { Native.TrimIdle(false); return true; } catch { return false; }
+    }
+
+    // Repeated icon extract + folder-tile render + idle trim. A leak shows up as GDI / USER / handles
+    // / private bytes that keep climbing after the second batch, even after a full collect.
+    static void LeakCycles(Action<string, bool> chk)
+    {
+        try
+        {
+            var cfg = new FolderCfg { id = "leak", name = "leak", apps = new List<AppCfg> { new AppCfg { name = "notepad", path = @"C:\Windows\notepad.exe" } } };
+            Action cycle = () =>
+            {
+                Native.GetIcon(@"C:\Windows\notepad.exe", 48);
+                IconCache.Get(@"C:\Windows\notepad.exe", 48);
+                FolderLook.Render(160, cfg, "#0A84FF");
+                IconCache.TrimIdle();
+            };
+            for (int i = 0; i < 6; i++) cycle();
+            Native.TrimIdle(false);
+            uint gdiA = Native.GdiCount(), userA = Native.UserCount();
+            int hA = Process.GetCurrentProcess().HandleCount;
+            double privA = Process.GetCurrentProcess().PrivateMemorySize64 / 1048576.0;
+            for (int i = 0; i < 24; i++) cycle();
+            Native.TrimIdle(false);
+            uint gdiB = Native.GdiCount(), userB = Native.UserCount();
+            int hB = Process.GetCurrentProcess().HandleCount;
+            double privB = Process.GetCurrentProcess().PrivateMemorySize64 / 1048576.0;
+            for (int i = 0; i < 24; i++) cycle();
+            Native.TrimIdle(false);
+            uint gdiC = Native.GdiCount(), userC = Native.UserCount();
+            int hC = Process.GetCurrentProcess().HandleCount;
+            double privC = Process.GetCurrentProcess().PrivateMemorySize64 / 1048576.0;
+            chk("leak: GDI handles stay bounded across refresh/idle cycles (A " + gdiA + ", B " + gdiB + ", C " + gdiC + ")",
+                gdiC <= gdiA + 16 && gdiC <= gdiB + 8);
+            chk("leak: USER handles stay bounded across refresh/idle cycles (A " + userA + ", B " + userB + ", C " + userC + ")",
+                userC <= userA + 10 && userC <= userB + 6);
+            chk("leak: process handles stay bounded across refresh/idle cycles (A " + hA + ", B " + hB + ", C " + hC + ")",
+                hC <= hA + 40 && hC <= hB + 20);
+            chk("leak: private memory does not steadily grow across refresh/idle cycles (A " + privA.ToString("0.00") + " MB, B " + privB.ToString("0.00") + " MB, C " + privC.ToString("0.00") + " MB)",
+                privC <= privA + 8 && privC <= privB + 3);
+        }
+        catch (Exception ex) { chk("leak: refresh/idle cycles " + ex.Message, false); }
     }
 
     static void GuardRam(Action<string, bool> chk)
