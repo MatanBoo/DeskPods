@@ -769,7 +769,7 @@ static class WidgetSelfTest
                     var u1 = CommunityStore.UpdateFrom(new[] { ent("1.1.0", false) });   // checksum failed: never installed
                     var u2 = CommunityStore.UpdateFrom(new[] { ent("1.1.0", true), new CwEntry { Id = "tt.other", Version = "9.0.0" } });
                     var after = CommunityStore.Load("tt.upd");
-                    chk("fix: installed community widgets update to a newer checked catalog version (same version / failed checksum / not installed: untouched)", u0.Count == 0 && u1.Count == 0 && u2.Count == 1 && after != null && after.Version == "1.1.0" && !CommunityStore.Installed("tt.other") && !File.Exists(Path.Combine(cdir5, "tt.upd.json.tmp")));
+                    chk("fix: installed community widgets update to a newer checked catalog version (same version / failed checksum / not installed: untouched)" + (after == null ? " (load null)" : " (now " + after.Version + ", updated " + u2.Count + ")"), u0.Count == 0 && u1.Count == 0 && u2.Count == 1 && after != null && after.Version == "1.1.0" && !CommunityStore.Installed("tt.other") && !File.Exists(Path.Combine(cdir5, "tt.upd.json.tmp")));
                 }
                 finally { CommunityStore.DirOverride = oldDir; }
                 string ap = Path.Combine(tmp, "atomic-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".json");

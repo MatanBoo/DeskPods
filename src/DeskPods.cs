@@ -1053,7 +1053,7 @@ static class Gfx
         }
         var rtb = new RenderTargetBitmap(s, s, 96, 96, PixelFormats.Pbgra32);
         rtb.Render(dv); rtb.Freeze();
-        return rtb;
+        return FolderCover.CopyFrozen(rtb);
     }
     public static BitmapSource RenderManagerIcon(int s)
     {

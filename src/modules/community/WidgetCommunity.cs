@@ -368,9 +368,10 @@ static class CommunityStore
 {
     public static string DirOverride;
     public static string Dir { get { return DirOverride ?? Path.Combine(Store.Dir, "community"); } }
-    static readonly Dictionary<string, Tuple<DateTime, CwPackage>> cache = new Dictionary<string, Tuple<DateTime, CwPackage>>();
+    static readonly Dictionary<string, Tuple<string, CwPackage>> cache = new Dictionary<string, Tuple<string, CwPackage>>();
     static string FileOf(string id) { return CwPackage.IdRx.IsMatch(id ?? "") ? Path.Combine(Dir, id + ".json") : null; }
     public static bool Installed(string id) { var f = FileOf(id); return f != null && File.Exists(f); }
+    static void Forget(string f) { if (f == null) return; lock (cache) cache.Remove(f); }
     public static CwPackage Load(string id)
     {
         var f = FileOf(id); if (f == null || !File.Exists(f)) return null;
@@ -378,11 +379,12 @@ static class CommunityStore
         {
             try
             {
-                var t = File.GetLastWriteTimeUtc(f); Tuple<DateTime, CwPackage> c;
-                if (cache.TryGetValue(f, out c) && c.Item1 == t) return c.Item2;
+                // Content hash, not LastWriteTimeUtc: File.Replace can keep the same timestamp, and "1.0.0" / "1.1.0" are the same length.
+                string sha = CwCatalog.Sha(File.ReadAllBytes(f)); Tuple<string, CwPackage> c;
+                if (cache.TryGetValue(f, out c) && c.Item1 == sha) return c.Item2;
                 List<string> err; var p = CwPackageParser.Parse(File.ReadAllText(f, Encoding.UTF8), out err);
                 if (p != null && p.Id != id) p = null;
-                cache[f] = Tuple.Create(t, p); return p;
+                cache[f] = Tuple.Create(sha, p); return p;
             }
             catch { return null; }
         }
@@ -429,6 +431,7 @@ static class CommunityStore
     {
         string tmp = f + ".tmp";
         File.WriteAllBytes(tmp, b); if (File.Exists(f)) File.Replace(tmp, f, null); else File.Move(tmp, f);
+        Forget(f);
     }
     public static DateTime Stamp(string id) { try { var f = FileOf(id); return f != null && File.Exists(f) ? File.GetLastWriteTimeUtc(f) : DateTime.MinValue; } catch { return DateTime.MinValue; } }
     public static string[] Source(string id) { try { var f = FileOf(id); var s = f == null ? null : System.IO.Path.ChangeExtension(f, ".src"); return s != null && File.Exists(s) ? File.ReadAllLines(s) : new[] { "", "" }; } catch { return new[] { "", "" }; } }

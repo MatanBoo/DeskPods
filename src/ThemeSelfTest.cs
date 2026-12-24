@@ -131,10 +131,15 @@ static class ThemeSelfTest
         var bmpGrid = FolderLook.Render(96, grid, "#0A84FF");
         chk("cover: default grid render has visible alpha (" + FolderCover.VisiblePixels(bmpGrid) + ")", FolderCover.VisiblePixels(bmpGrid) > 200);
 
-        var emo = new FolderCfg { id = "selftest_cover", name = "Cover", coverMode = "emoji", coverEmoji = "\U0001F4C1" };
+        var emo = new FolderCfg { id = "selftest_cover", name = "Cover", coverMode = "emoji", coverEmoji = "\U0001F525" };
         var bmpE = FolderCover.RenderEmoji(emo.coverEmoji, 64);
-        chk("cover: large emoji renders visible pixels (" + FolderCover.VisiblePixels(bmpE) + ", colorful " + FolderCover.ColorfulPixels(bmpE) + ")",
-            bmpE != null && FolderCover.VisiblePixels(bmpE) > 40);
+        int visE = FolderCover.VisiblePixels(bmpE), colE = FolderCover.ColorfulPixels(bmpE);
+        chk("cover: large emoji renders visible pixels (" + visE + ", colorful " + colE + ")",
+            bmpE != null && visE > 40);
+        var bmpGame = FolderCover.RenderEmoji("\U0001F3AE", 64);
+        int visG = FolderCover.VisiblePixels(bmpGame), colG = FolderCover.ColorfulPixels(bmpGame);
+        chk("cover: color emoji renders Windows color glyphs (" + visG + " px, colorful " + colG + ")",
+            bmpGame != null && visG > 40 && colG > 0);
         var bmpTileE = FolderLook.Render(96, emo, "#0A84FF");
         chk("cover: emoji tile render has visible alpha (" + FolderCover.VisiblePixels(bmpTileE) + ")", FolderCover.VisiblePixels(bmpTileE) > 200);
 
@@ -161,12 +166,15 @@ static class ThemeSelfTest
         try { File.Delete(Path.Combine(Store.FDir, emo.id + ".json")); } catch { }
         try { if (!string.IsNullOrEmpty(imgF.coverImage) && File.Exists(imgF.coverImage)) File.Delete(imgF.coverImage); } catch { }
 
+        for (int w = 0; w < 4; w++) { FolderLook.Render(72, emo, "#0A84FF"); FolderCover.RenderEmoji(emo.coverEmoji, 45); }
+        Native.TrimIdle(false);
         uint g0 = Native.GdiCount();
         for (int i = 0; i < 24; i++)
         {
             var t = FolderLook.Render(72, emo, "#0A84FF");
             FolderCover.VisiblePixels(t);
         }
+        Native.TrimIdle(false);
         uint g1 = Native.GdiCount();
         chk("cover: repeated emoji tile renders do not leak GDI handles (" + g0 + " -> " + g1 + ")", g1 <= g0 + 12);
 

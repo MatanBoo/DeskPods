@@ -737,23 +737,50 @@ static class FolderCover
         return bmp;
     }
 
+    public static BitmapSource CopyFrozen(BitmapSource src)
+    {
+        if (src == null) return null;
+        try
+        {
+            int w = src.PixelWidth, h = src.PixelHeight, stride = w * 4;
+            var bits = new byte[stride * h];
+            var conv = src.Format == PixelFormats.Pbgra32 || src.Format == PixelFormats.Bgra32 ? src : new FormatConvertedBitmap(src, PixelFormats.Pbgra32, null, 0);
+            conv.CopyPixels(bits, stride, 0);
+            var wb = new WriteableBitmap(w, h, src.DpiX > 1 ? src.DpiX : 96, src.DpiY > 1 ? src.DpiY : 96, PixelFormats.Pbgra32, null);
+            wb.WritePixels(new Int32Rect(0, 0, w, h), bits, stride, 0);
+            wb.Freeze();
+            return wb;
+        }
+        catch { return src; }
+    }
+
     public static BitmapSource RenderEmoji(string emoji, int size)
     {
         emoji = ThemePack.NormEmoji(emoji);
         if (emoji.Length == 0 || size < 8) return null;
+        BitmapSource color = null;
+        try { color = ColorEmoji.Render(emoji, size); } catch { }
+        if (color != null && ColorfulPixels(color) > 0) return color;
+        BitmapSource wpf = RenderEmojiWpf(emoji, size);
+        if (wpf != null && (color == null || ColorfulPixels(wpf) >= ColorfulPixels(color))) return wpf;
+        return color ?? wpf;
+    }
+
+    static BitmapSource RenderEmojiWpf(string emoji, int size)
+    {
         try
         {
             var tb = new TextBlock
             {
                 Text = emoji,
-                FontFamily = Glass.Face("Segoe UI Emoji, Segoe UI Symbol, Segoe UI"),
+                FontFamily = Glass.Face("Segoe UI Emoji"),
                 FontSize = Math.Max(10, size * 0.72),
-                Foreground = Brushes.White,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 TextAlignment = TextAlignment.Center
             };
             TextOptions.SetTextFormattingMode(tb, TextFormattingMode.Display);
+            TextOptions.SetTextRenderingMode(tb, TextRenderingMode.Auto);
             var grid = new Grid { Width = size, Height = size, Background = Brushes.Transparent };
             grid.Children.Add(tb);
             grid.Measure(new Size(size, size));
@@ -762,7 +789,8 @@ static class FolderCover
             var rtb = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
             rtb.Render(grid);
             rtb.Freeze();
-            return rtb;
+            grid.Children.Clear();
+            return CopyFrozen(rtb);
         }
         catch { return null; }
     }
