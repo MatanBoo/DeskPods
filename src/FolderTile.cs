@@ -246,6 +246,8 @@ class Widget
         if (c == null) return "";
         var sb = new System.Text.StringBuilder();
         sb.Append(c.name).Append('|').Append(c.tint).Append('|').Append(c.badge).Append('|').Append(c.locked).Append('|').Append(accent ?? "");
+        sb.Append('|').Append(c.coverMode).Append('|').Append(c.coverEmoji).Append('|').Append(c.coverImage);
+        try { var look = ThemeLook.Live(); sb.Append('|').Append(look.backdropStyle).Append('|').Append(look.borderGlow).Append('|').Append(look.textContrast); } catch { }
         if (c.apps != null)
         {
             int n = 0;
@@ -302,9 +304,9 @@ class Widget
         img = new System.Windows.Controls.Image { Width = 72, Height = 72, HorizontalAlignment = HorizontalAlignment.Center, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = tg,
             Effect = new DropShadowEffect { BlurRadius = 10, ShadowDepth = 3, Direction = 270, Opacity = 0.45 } };
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-        lbl = new TextBlock { Foreground = Brushes.White, FontFamily = Glass.Face("Segoe UI"), FontSize = 12.5, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
+        lbl = new TextBlock { Foreground = ThemeLook.TextBrush(host.Settings), FontFamily = Glass.Face("Segoe UI"), FontSize = 12.5, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
             MaxHeight = 36, Margin = new Thickness(4, 6, 4, 0), TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center,
-            Effect = new DropShadowEffect { BlurRadius = 5, ShadowDepth = 1, Direction = 270, Opacity = 0.95 } };
+            Effect = new DropShadowEffect { BlurRadius = 5, ShadowDepth = 1, Direction = 270, Opacity = 0.95, Color = ThemeLook.DarkText(host.Settings) ? Colors.White : Colors.Black } };
         badgeTb = new TextBlock { FontFamily = FolderLook.Symbols, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 5, 5, 0), Visibility = Visibility.Collapsed, Tag = "widget-badge" };
         TextOptions.SetTextRenderingMode(badgeTb, TextRenderingMode.Grayscale);
         nameRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, FlowDirection = L.Flow };
@@ -514,6 +516,13 @@ class Widget
     public void Refresh(FolderCfg c)
     {
         Cfg = c; lbl.Text = c.name;
+        try
+        {
+            lbl.Foreground = ThemeLook.TextBrush(host.Settings);
+            var sh = lbl.Effect as DropShadowEffect;
+            if (sh != null) { sh.Color = ThemeLook.DarkText(host.Settings) ? Colors.White : Colors.Black; sh.Opacity = ThemeLook.DarkText(host.Settings) ? 0.88 : 0.95; }
+        }
+        catch { }
         string key = LookKey(c, host.Settings.accent);
         if (key != lookKey || img.Source == null)
         {

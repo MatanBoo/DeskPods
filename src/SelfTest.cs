@@ -925,6 +925,7 @@ static class SelfTest
                 chk("settings hides the app navigation", mnw4.AppNavHiddenForTest() && appNav != null && appNav.Visibility == Visibility.Collapsed && appNav.ActualWidth < 1);
                 string[][] views = {
                     new[] { "design.color", "צבע הדגשה", "אנימציות מעבר עכבר" },
+                    new[] { "design.themes", "זוהר המסגרת", "צבע הדגשה" },
                     new[] { "appear.hover", "אנימציות מעבר עכבר", "צבע הדגשה" },
                     new[] { "appear.open", "אנימציית פתיחה וסגירה של תיקייה", "אנימציית גרירה" },
                     new[] { "appear.drag", "אנימציית גרירה", "קצב רענון וביצועים" },
@@ -1953,6 +1954,9 @@ static class SelfTest
 
             try { ModulesSelfTest.Run(chk, tmp); }
             catch (Exception ex) { log.Add("FAIL modules / verify / network labels " + (ex.InnerException ?? ex)); }
+
+            try { ThemeSelfTest.Run(chk, tmp); }
+            catch (Exception ex) { log.Add("FAIL design pack " + (ex.InnerException ?? ex)); }
 
             File.WriteAllText(System.IO.Path.Combine(outDir, "selftest.txt"), string.Join("\r\n", log));
                 Environment.Exit(0);

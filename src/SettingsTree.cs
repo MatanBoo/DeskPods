@@ -14,7 +14,7 @@ using System.Windows.Threading;
 static class SettingsTreeLang
 {
     public static readonly string[] KeysForTest = {
-        "חזרה", "נראות", "שולחן עבודה", "מערכת", "גודל ותצוגה", "ריחוף", "פתיחה וסגירה", "גרירה",
+        "חזרה", "נראות", "שולחן עבודה", "מערכת", "גודל ותצוגה", "ריחוף", "פתיחה וסגירה", "גרירה", "גלריית ערכות נושא",
         "קצב וביצועים", "מארח ולחיצה", "תיקיות Windows", "איפוס", "רשימת משחקים", "סקירה",
         "הגרסה המותקנת ואיך מגיעים עדכונים", "מודולים", "אימות ותיקון"
     };
@@ -30,6 +30,7 @@ static class SettingsTreeLang
             new[] { "Hover", "Наведение", "التمرير", "Al pasar el cursor", "Survol", "Hover", "Ao passar o mouse", "悬停" },
             new[] { "Open and close", "Открытие и закрытие", "الفتح والإغلاق", "Abrir y cerrar", "Ouverture et fermeture", "Öffnen und Schließen", "Abrir e fechar", "打开和关闭" },
             new[] { "Dragging", "Перетаскивание", "السحب", "Arrastre", "Glisser", "Ziehen", "Arrastar", "拖动" },
+            new[] { "Theme gallery", "Галерея тем", "معرض السمات", "Galería de temas", "Galerie de thèmes", "Themen-Galerie", "Galeria de temas", "主题库" },
             new[] { "Rate and performance", "Частота и производительность", "المعدل والأداء", "Frecuencia y rendimiento", "Fréquence et performances", "Rate und Leistung", "Taxa e desempenho", "刷新率与性能" },
             new[] { "Host and clicks", "Хост и щелчки", "المضيف والنقر", "Anfitrión y clics", "Hôte et clics", "Host und Klicks", "Host e cliques", "主机与点击" },
             new[] { "Windows folders", "Папки Windows", "مجلدات Windows", "Carpetas de Windows", "Dossiers Windows", "Windows-Ordner", "Pastas do Windows", "Windows 文件夹" },
@@ -60,6 +61,7 @@ static class SettingsCatalog
     public static readonly SettingsCat[] Cats = {
         new SettingsCat { Id = "design", Title = "עיצוב", Glyph = "\uE790", Tip = "כפתורים, בחירה, זוהר והדגשת אייקון בעת מעבר עכבר", Subs = new[] {
             new SettingsSub { Id = "design.color", Cat = "design", Title = "צבע הדגשה", Blurb = "כפתורים, בחירה, זוהר והדגשת אייקון בעת מעבר עכבר" },
+            new SettingsSub { Id = "design.themes", Cat = "design", Title = "גלריית ערכות נושא", Blurb = "ערכות נושא מוכנות בלחיצה אחת. אפשר לשנות כל מחוון אחר כך." },
             new SettingsSub { Id = "design.size", Cat = "design", Title = "גודל ותצוגה", Blurb = "״כמו שולחן העבודה״ מתאים את עצמו לגודל ולרווחים של האייקונים של Windows (גם אחרי Ctrl+גלגלת)." }
         }},
         new SettingsCat { Id = "appear", Title = "נראות", Glyph = "\uE7F4", Tip = "כל הגדרות האנימציה, מחולקות לפי קטגוריות", Subs = new[] {
@@ -624,7 +626,88 @@ partial class ManagerWindow
 
     void FillDesignColor(StackPanel sp)
     {
-        sp.Children.Add(Card(SRow(L.T("צבע הדגשה"), L.T("כפתורים, בחירה, זוהר והדגשת אייקון בעת מעבר עכבר"), Swatches(), true)));
+        var wallT = Toggle(st.matchWallpaper, v =>
+        {
+            if (v)
+            {
+                WallpaperColors.Enable(st);
+                SaveSt(); BuildSide(); BuildMain();
+                WallpaperColors.RefreshFromUi(delegate
+                {
+                    try { st = Store.LoadSettings(); BuildSide(); BuildMain(); } catch { }
+                });
+            }
+            else
+            {
+                WallpaperColors.Disable(st);
+                SaveSt(); BuildSide(); BuildMain();
+            }
+        });
+        wallT.Tag = "toggle";
+        var refresh = UI.Btn(rd, L.T("רענון מהטפט"), W(0x2E), Colors.White); refresh.Padding = new Thickness(16, 7, 16, 7); refresh.Tag = "wallpaper-refresh";
+        refresh.Click += (s, e) =>
+        {
+            if (!st.matchWallpaper) WallpaperColors.Enable(st);
+            SaveSt();
+            WallpaperColors.RefreshFromUi(delegate
+            {
+                try
+                {
+                    st = Store.LoadSettings();
+                    sysNote = WallpaperColors.WallpaperPath().Length == 0 ? L.T("לא נמצא טפט. נעשה שימוש בצבע הרקע של Windows.") : L.T("צבע הטפט עודכן ✓");
+                    BuildSide(); BuildMain();
+                }
+                catch { }
+            });
+        };
+        var wallRow = new StackPanel { Orientation = Orientation.Horizontal };
+        wallRow.Children.Add(refresh);
+        sp.Children.Add(Card(
+            SRow(L.T("צבע הדגשה"), L.T("כפתורים, בחירה, זוהר והדגשת אייקון בעת מעבר עכבר"), Swatches(), false),
+            SRow(L.T("התאמה אוטומטית לצבע הטפט"), L.T("קורא את צבעי הטפט ומחיל צבע הדגשה נעים. כיבוי מחזיר את הצבע שבחרת."), wallT, false),
+            SRow(L.T("רענון מהטפט"), L.T("צבעים חכמים לפי הטפט"), wallRow, true)));
+        AddSysNote(sp);
+    }
+    void FillDesignThemes(StackPanel sp)
+    {
+        var gallery = new WrapPanel { Orientation = Orientation.Horizontal, Tag = "theme-gallery" };
+        for (int i = 0; i < ThemePack.PresetIds.Length; i++)
+        {
+            string id = ThemePack.PresetIds[i];
+            bool sel = string.Equals(ThemePack.NormPreset(st.themePreset), id, StringComparison.OrdinalIgnoreCase) || (string.IsNullOrEmpty(st.themePreset) && id == "dark-glass" && ThemePack.MatchesPreset(st, id));
+            var preview = new Settings { panelOpacity = st.panelOpacity, backdropStyle = st.backdropStyle, borderGlow = st.borderGlow, textContrast = st.textContrast, accent = st.accent };
+            ThemePack.ApplyPreset(preview, id);
+            Color top, bot, border; double bw;
+            ThemeLook.TileColors(preview, Gfx.Parse(preview.accent), false, Gfx.Parse(preview.accent), out top, out bot, out border, out bw);
+            var swatch = new Border
+            {
+                Width = 72, Height = 52, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 0, 8),
+                Background = new LinearGradientBrush(top, bot, 90),
+                BorderBrush = new SolidColorBrush(border), BorderThickness = new Thickness(Math.Max(1, bw)),
+                Child = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = new SolidColorBrush(Gfx.Parse(preview.accent)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+            };
+            var name = UI.Lbl(L.T(ThemePack.PresetKeys[i]), 13, true, 1); name.TextAlignment = TextAlignment.Center; name.HorizontalAlignment = HorizontalAlignment.Center;
+            var blurb = UI.Lbl(L.T(ThemePack.PresetBlurbs[i]), 11, false, 0.55); blurb.TextWrapping = TextWrapping.Wrap; blurb.TextAlignment = TextAlignment.Center; blurb.MaxWidth = 118;
+            var col = new StackPanel { Width = 124, Margin = new Thickness(0, 0, 10, 10) };
+            col.Children.Add(swatch); col.Children.Add(name); col.Children.Add(blurb);
+            var card = new Border
+            {
+                Child = col, Padding = new Thickness(8, 8, 8, 8), CornerRadius = new CornerRadius(16), Cursor = Cursors.Hand, Tag = "theme:" + id,
+                Background = new SolidColorBrush(sel ? W(0x28) : W(0x12)),
+                BorderBrush = sel ? new SolidColorBrush(Accent) : new SolidColorBrush(W(0x22)), BorderThickness = new Thickness(sel ? 2 : 1)
+            };
+            card.MouseLeftButtonUp += (s, e) =>
+            {
+                e.Handled = true;
+                ThemePack.ApplyPreset(st, id);
+                SaveSt(); sysNote = L.T("ערכת הנושא הוחלה ✓"); BuildSide(); BuildMain();
+            };
+            gallery.Children.Add(card);
+        }
+        sp.Children.Add(gallery);
+        sp.Children.Add(Card(
+            SliderRow(L.T("זוהר המסגרת"), L.T("עוצמת המסגרת וההילה סביב לוח התיקייה"), 0, 100, ThemePack.ClampGlow(st.borderGlow), v => v + "%", v => { st.borderGlow = v; SaveSt(); }, true)));
+        AddSysNote(sp);
     }
     void FillDesignSize(StackPanel sp)
     {
