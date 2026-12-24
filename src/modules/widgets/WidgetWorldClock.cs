@@ -81,7 +81,7 @@ class WorldClockWidget : DeskCard
     readonly DispatcherTimer t; string drawn;
     public WorldClockWidget(WCfg c) : base("worldclock", c)
     {
-        t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(15) }; t.Tick += (s, e) => { if (drawn != null && drawn == ClockKey()) return; Build(); }; t.Start();
+        t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(15) }; t.Tick += (s, e) => { if (DeskCard.Quiet) return; if (drawn != null && drawn == ClockKey()) return; Build(); }; t.Start();
     }
     public override void Stop() { t.Stop(); }
     protected override void OnBodyClick() { }

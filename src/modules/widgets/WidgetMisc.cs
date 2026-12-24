@@ -128,7 +128,7 @@ class MusicWidget : DeskCard
     public MusicWidget(WCfg c) : base("music", c)
     {
         t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(1200) };
-        t.Tick += (s, e) => PollNow(); t.Start();
+        t.Tick += (s, e) => { if (DeskCard.Quiet) return; PollNow(); }; t.Start();
         Loaded += (s, e) => PollNow();
     }
     public static MediaSnap DemoSnap;   // --officialshots
@@ -136,7 +136,7 @@ class MusicWidget : DeskCard
     void PollNow()
     {
         if (DemoSnap != null) { snap = DemoSnap; Show(); return; }
-        tick++; if (GameMode.Lite && tick % 5 != 0) return;
+        tick++; if ((GameMode.Lite || DeskCard.Quiet) && tick % 5 != 0) return;
         if (busy) return; busy = true; string lk = lastKey;
         WNet.Async(Dispatcher, () => MediaCtl.Poll(lk), s =>
         {
@@ -223,7 +223,7 @@ class ClockWidget : DeskCard
     public ClockWidget(WCfg c) : base("clock", c)
     {
         t = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromSeconds(1) };
-        t.Tick += (s, e) => { if (upd != null) upd(); Retime(); };
+        t.Tick += (s, e) => { if (DeskCard.Quiet) return; if (upd != null) upd(); Retime(); };
         t.Start();
     }
     public override void Stop() { t.Stop(); }
@@ -509,7 +509,7 @@ class WeatherWidget : DeskCard
     public WeatherWidget(WCfg c) : base("weather", c)
     {
         t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(20) };
-        t.Tick += (s, e) => Fetch(); t.Start();
+        t.Tick += (s, e) => { if (DeskCard.Quiet) return; Fetch(); }; t.Start();
         Loaded += (s, e) => Fetch();
     }
     public override void Stop() { t.Stop(); }
@@ -518,7 +518,7 @@ class WeatherWidget : DeskCard
     void Fetch()
     {
         if (DemoData != null) { data = DemoData; failed = false; loadedFor = Key; Build(); return; }
-        if (busy) return; if (GameMode.Lite && data != null) return;
+        if (busy) return; if ((GameMode.Lite || DeskCard.Quiet) && data != null) return;
         busy = true; var c = C.Clone(); string k = Key;
         WNet.Async(Dispatcher, () => Weather.Load(c), d => { busy = false; data = d; failed = false; loadedFor = k; t.Interval = TimeSpan.FromMinutes(20); Build(); },
             ex => { busy = false; failed = data == null; t.Interval = TimeSpan.FromMinutes(3); Build(); });

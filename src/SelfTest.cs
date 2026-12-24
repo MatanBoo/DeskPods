@@ -100,6 +100,7 @@ static class SelfTest
         AboutInfo.AllowLiveFetch = false;
         Verify.AllowLiveFetch = false;
         try { Modules.Boot(); } catch { }
+        try { PerfSelfTest.Run(chk, ""); } catch (Exception ex) { log.Add("FAIL perf / ram " + (ex.InnerException ?? ex)); }
         string tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "deskpods_selftest_" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(tmp);
         try
         {

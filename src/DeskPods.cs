@@ -224,7 +224,19 @@ static class Native
         double s = Glass.Dpi();
         SetWindowPos(h, IntPtr.Zero, (int)Math.Round(l * s), (int)Math.Round(t * s), 0, 0, 0x1 | 0x4 | 0x10 | 0x200);
     }
-    public static void Trim() { try { System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce; GC.Collect(); GC.WaitForPendingFinalizers(); SetProcessWorkingSetSize(Process.GetCurrentProcess().Handle, (IntPtr)(-1), (IntPtr)(-1)); } catch { } }
+    public static void Trim() { TrimIdle(true); }
+    // Conservative idle compaction: collect once, compact the large-object heap, then trim the working set.
+    // Never called from a hot path (folder open / reload) so it cannot page-fault the next click.
+    public static void TrimIdle(bool workingSet)
+    {
+        try
+        {
+            System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
+            if (workingSet) SetProcessWorkingSetSize(Process.GetCurrentProcess().Handle, (IntPtr)(-1), (IntPtr)(-1));
+        }
+        catch { }
+    }
 
     public static bool IsDoubleClick()
     {
@@ -279,6 +291,16 @@ static class Native
 static class IconCache
 {
     static Dictionary<string, BitmapSource> d = new Dictionary<string, BitmapSource>(StringComparer.OrdinalIgnoreCase);
+    static Dictionary<string, int> used = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+    static void Touch(string key) { used[key] = Environment.TickCount; }
+    static void Cap()
+    {
+        if (d.Count <= IconCacheOpt.Cap) return;
+        var keys = new List<string>(d.Keys);
+        keys.Sort((a, b) => { int ua, ub; used.TryGetValue(a, out ua); used.TryGetValue(b, out ub); return ua.CompareTo(ub); });
+        int drop = d.Count - IconCacheOpt.IdleKeep;
+        for (int i = 0; i < drop && i < keys.Count; i++) { d.Remove(keys[i]); used.Remove(keys[i]); }
+    }
     static string CacheFile(string path, int size)
     {
         using (var sha = System.Security.Cryptography.SHA1.Create())
@@ -301,7 +323,7 @@ static class IconCache
                 if (!d.TryGetValue(key, out b)) { b = Shrink(Native.GetIcon(RecycleBin.Parse, size)); if (b != null) d[key] = b; }
                 if (b != null) return b; key = size + "|" + path;
             }
-            if (d.TryGetValue(key, out b)) return b;
+            if (d.TryGetValue(key, out b)) { Touch(key); return b; }
             string cf = CacheFile(path, size);
             if (File.Exists(cf))
             {
@@ -312,7 +334,7 @@ static class IconCache
                 b = Native.GetIcon(path, size);
                 if (b != null) { try { var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(b)); using (var fs = new FileStream(cf, FileMode.Create)) enc.Save(fs); } catch { } }
             }
-            b = Shrink(b); d[key] = b; return b;
+            b = Shrink(b); d[key] = b; Touch(key); Cap(); return b;
         }
     }
     public static BitmapSource ForApp(AppCfg a)
@@ -327,7 +349,7 @@ static class IconCache
         lock (d)
         {
             BitmapSource b; string key = "c|" + f;
-            if (d.TryGetValue(key, out b)) return b;
+            if (d.TryGetValue(key, out b)) { Touch(key); return b; }
             string ext = System.IO.Path.GetExtension(f).ToLowerInvariant();
             if (ext == ".ico" || ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp")
             {
@@ -340,7 +362,7 @@ static class IconCache
                 catch { b = null; }
             }
             else b = Get(f);
-            d[key] = b; return b;
+            d[key] = b; Touch(key); Cap(); return b;
         }
     }
     // RAM: icons are never shown bigger than 128 px (x the screen scale); keep only that many pixels in memory, not the 256 px source
@@ -357,10 +379,26 @@ static class IconCache
         catch { return b; }
     }
     public static int Count { get { lock (d) return d.Count; } }
-    public static void Trim() { lock (d) d.Clear(); }
+    public static void Trim() { TrimIdle(); }
+    // Drop bitmaps that have not been shown recently. Keep a small warm set so the next folder open does not flicker.
+    public static void TrimIdle()
+    {
+        lock (d)
+        {
+            int now = Environment.TickCount;
+            var drop = new List<string>();
+            foreach (var kv in used)
+            {
+                int age = now - kv.Value; if (age < 0) age = int.MaxValue;
+                if (age > 20000) drop.Add(kv.Key);
+            }
+            foreach (var k in drop) { d.Remove(k); used.Remove(k); }
+            Cap();
+        }
+    }
     public static void Forget(string path)
     {
-        lock (d) { d.Remove("256|" + path); }
+        lock (d) { d.Remove("256|" + path); used.Remove("256|" + path); }
         try { var cf = CacheFile(path, 256); if (File.Exists(cf)) File.Delete(cf); } catch { }
     }
 }
@@ -2564,9 +2602,10 @@ class HostApp
         hook = Native.SetWinEventHook(3, 3, IntPtr.Zero, hookProc, 0, 0, 0);   // EVENT_SYSTEM_FOREGROUND, out of context
         App.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(DeferredSync));
         WarmPopups();
-        try { GamesHost.Attach(this); } catch (Exception ex) { Crash.Log("games attach", ex); }
-        try { GameMode.Attach(this); } catch (Exception ex) { Crash.Log("game mode attach", ex); }
+        // Games / Game Mode load only when the Games folder is on. Search and Community stay unloaded until opened.
+        App.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(DeferredModules));
         try { StarPrompt.StartClock(App.Dispatcher); } catch (Exception ex) { Crash.Log("star prompt", ex); }
+        try { IdlePower.Attach(this); } catch (Exception ex) { Crash.Log("idle power", ex); }
         if (Perf.On)
         {   // --bench only: open + close the first folder twice after warm-up so the open latency lands in hostperf.log
             var bt = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2500) }; int n = 0;
@@ -2587,6 +2626,58 @@ class HostApp
         try { ch = RealFolders.SyncAll(); } catch (Exception ex) { Crash.Log("RealFolders.SyncAll(start)", ex); }
         try { RealFolders.WriteLog(); } catch (Exception ex) { Crash.Log("RealFolders.WriteLog", ex); }
         if (ch) { try { Reload(); } catch (Exception ex) { Crash.Log("Reload(after start sync)", ex); } }
+    }
+    void DeferredModules()
+    {
+        try
+        {
+            if (Settings.gamesFolder && Modules.Active(Modules.Games))
+            {
+                GamesHost.Attach(this);
+                if (!Settings.gameModeOff && Modules.Active(Modules.GameMode)) GameMode.Attach(this);
+            }
+        }
+        catch (Exception ex) { Crash.Log("games attach", ex); }
+        try
+        {
+            if (AnyLockedFolder() && Modules.Active(Modules.Locked))
+            {
+                LockedDesk.MigrateAll();
+                LockedDesk.Watch(App.Dispatcher);
+                LockedVault.Install(App.Dispatcher);
+            }
+        }
+        catch (Exception ex) { Crash.Log("locked desk", ex); }
+    }
+    public static bool AnyLockedFolder()
+    {
+        try
+        {
+            foreach (var f in Directory.GetFiles(Store.FDir, "*.json"))
+            {
+                try
+                {
+                    string t = File.ReadAllText(f);
+                    if (t.IndexOf("\"locked\":true", StringComparison.OrdinalIgnoreCase) >= 0 || t.IndexOf("\"locked\": true", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return false;
+    }
+    public static bool AnyWidgetWanted()
+    {
+        try
+        {
+            string p = System.IO.Path.Combine(Store.Dir, "widgets.json");
+            if (!File.Exists(p)) return true;   // fresh install turns clock + calendar on
+            string t = File.ReadAllText(p);
+            if (t.IndexOf("\"on\":true", StringComparison.OrdinalIgnoreCase) >= 0 || t.IndexOf("\"on\": true", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (t.IndexOf("\"community\"", StringComparison.OrdinalIgnoreCase) >= 0 && t.IndexOf("\"on\":true", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
+        catch { return true; }
     }
     // v0.9.4: popups warm up one by one when the dispatcher is idle; the user can click a folder at any moment (Open -> EnsurePopup builds it then)
     void WarmPopups()
@@ -2616,8 +2707,9 @@ class HostApp
             FolderWindow p; if (!popups.TryGetValue(id, out p) || p == null || p.IsVisible || p.IsOpen) continue;
             try { p.Close(); } catch { } popups.Remove(id); warmed.Remove(id); n++;
         }
-        try { IconCache.Trim(); } catch { }
-        Native.Trim();
+        try { IconCache.TrimIdle(); } catch { }
+        try { FolderWindow.DropPrefetch(); } catch { }
+        Native.TrimIdle(true);
         return n;
     }
     // Game Mode (DeskPods itself only): close what is open, release caches and GPU surfaces, stop watching files, no animations, lower priority
@@ -2628,7 +2720,7 @@ class HostApp
         Motion.Dormant = true;
         try { if (fsw != null) fsw.EnableRaisingEvents = false; if (dfw != null) dfw.EnableRaisingEvents = false; } catch { }
         try { Desk.PauseWatchers(true); } catch { }
-        try { if (GamesHost.HasEngine) GamesHost.Engine.Pause(true); } catch { }
+        try { if (Modules.IsLoaded(Modules.Games) && GamesHost.HasEngine) GamesHost.Engine.Pause(true); } catch { }
         try { Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
         if (trimT != null) trimT.Stop();
         App.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => { if (GameMode.Active) ReleaseIdle(); }));
@@ -2636,11 +2728,13 @@ class HostApp
     public void LeaveGameMode()
     {
         try { Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.Normal; } catch { }
-        Motion.Dormant = false;
+        Motion.Dormant = IdlePower.Covered;
+        DeskCard.Quiet = IdlePower.Covered;
         try { if (fsw != null) fsw.EnableRaisingEvents = true; if (dfw != null) dfw.EnableRaisingEvents = true; } catch { }
         try { Desk.PauseWatchers(false); } catch { }
-        try { if (GamesHost.HasEngine) GamesHost.Engine.Pause(false); } catch { }   // one rescan catches up (and re-sorts by last played)
+        try { if (Modules.IsLoaded(Modules.Games) && GamesHost.HasEngine) GamesHost.Engine.Pause(false); } catch { }   // one rescan catches up (and re-sorts by last played)
         try { deb.Stop(); deb.Start(); rdeb.Stop(); rdeb.Start(); } catch { }        // folder files / Desktop changes made during the game
+        try { IdlePower.Probe(); } catch { }
     }
     public void ScheduleTrim() { if (trimT != null) { trimT.Stop(); trimT.Start(); } }
     // the popup window of a folder, created on first use (idempotent). null when the folder has no widget (anymore)
@@ -2713,7 +2807,7 @@ class HostApp
                 FolderWindow gp; if (popups.TryGetValue(id, out gp)) { try { gp.Close(); } catch { } popups.Remove(id); }
             }
             try { Take.Restore(); } catch { }
-            Desk.Reflow(false); Native.Trim(); return;
+            Desk.Reflow(false); ScheduleTrim(); return;
         }
         foreach (var c in all)
         {
@@ -2726,7 +2820,7 @@ class HostApp
             else Add(c, idx++, true);
         }
         Desk.Reflow(false);
-        Native.Trim();
+        ScheduleTrim();
     }
     public bool DeleteFolderQuiet(FolderCfg f)
     {   // same safe removal as the single "delete folder" action: everything inside goes back to the desktop, only the emptied folder is removed
@@ -2904,7 +2998,8 @@ class HostApp
 
     void OnForeground(IntPtr hk, uint ev, IntPtr hwnd, int idObj, int idChild, uint thread, uint time)
     {
-        GameMode.OnForeground(hwnd);
+        try { if (Modules.IsLoaded(Modules.GameMode)) GameMode.OnForeground(hwnd); } catch { }
+        try { IdlePower.Probe(); } catch { }
         bool full = false;
         try
         {
@@ -4927,6 +5022,12 @@ static class Program
     [STAThread]
     static int Main(string[] a)
     {
+        // --guard must not JIT the host path: WPF, module DLLs, widgets and icon caches stay unloaded.
+        if (ThinGuard.IsGuardArgs(a)) return ThinGuard.Run(a[1]);
+        return RunApp(a);
+    }
+    static int RunApp(string[] a)
+    {
         Perf.Init(a); Perf.Mark("main");
         // v0.9.4: multi-core JIT for the long-running modes (never in the one-shot / test modes; never throws)
         if (!(a.Length >= 1 && (a[0] == "--selftest" || a[0] == "--locktest" || a[0] == "--uninstall" || a[0] == "--restore-desktop" || a[0] == "--guard" || a[0] == "--regen" || a[0] == "--migrate" || a[0] == "--make-manager-icon" || a[0] == "--sethost")))
@@ -4951,7 +5052,6 @@ static class Program
         if (a.Length >= 2 && a[0] == "--netcheck") return Modules.Active(Modules.Widgets) ? WidgetSelfTest.NetCheck(a[1]) : 1;   // live check of the free data sources (read only)
         if (a.Length >= 1 && a[0] == "--restore-desktop") { Take.Force(); return 0; }
         if (a.Length >= 1 && a[0] == "--uninstall") return Uninstall.Run(a.Contains("--quiet"));
-        if (a.Length >= 2 && a[0] == "--guard") { Take.Guard(a[1]); return 0; }   // guard has its own mutex and must not be blocked by the host
         if (!(a.Length >= 1 && a[0] == "--host")) Take.Watchdog();
         if (a.Length >= 2 && a[0] == "--sethost") { Store.SetHostMode(a[1] == "on"); return 0; }
         // --selftest / --guard / the other one-shot modes already returned. A second --host exits here,
@@ -4975,11 +5075,23 @@ static class Program
             var quit = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\DeskPodsHostQuit");
             ThreadPool.RegisterWaitForSingleObject(quit, (o, to) => app.Dispatcher.BeginInvoke(new Action(() => app.Shutdown())), null, -1, true);
             host.Start();
-            try { if (Modules.Active(Modules.Locked)) { LockedDesk.MigrateAll(); LockedDesk.Watch(app.Dispatcher); } app.Exit += (s0, e0) => LockedDesk.StopWatch(); } catch (Exception ex) { Crash.Log("locked desk", ex); }   // v0.11.1
-            LockedVault.Install(app.Dispatcher);   // v0.11: idle timeout + Windows lock
-            LockedVault.AutoLock += lid => { try { var hp = HostApp.Current; if (hp != null && hp.HasPopup(lid)) { var pw = hp.EnsurePopup(lid); if (pw != null && pw.IsOpen) pw.Quit(); } } catch { } };
-            app.Exit += (s0, e0) => LockedVault.Shutdown();
-            try { if (Modules.Active(Modules.Widgets)) WidgetHost.Start(app.Dispatcher); app.Exit += (s0, e0) => WidgetHost.Stop(); } catch (Exception ex) { Crash.Log("widgets", ex); }   // desktop widgets (fresh install: clock and calendar on; an existing setup is kept)
+            app.Exit += (s0, e0) => { try { if (Modules.IsLoaded(Modules.Locked)) LockedDesk.StopWatch(); } catch { } };
+            app.Exit += (s0, e0) => { try { if (Modules.IsLoaded(Modules.Locked)) LockedVault.Shutdown(); } catch { } };
+            // widgets after the desktop folders are already visible
+            app.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                try
+                {
+                    if (HostApp.AnyLockedFolder() && Modules.Active(Modules.Locked))
+                    {
+                        LockedVault.Install(app.Dispatcher);
+                        LockedVault.AutoLock += lid => { try { var hp = HostApp.Current; if (hp != null && hp.HasPopup(lid)) { var pw = hp.EnsurePopup(lid); if (pw != null && pw.IsOpen) pw.Quit(); } } catch { } };
+                    }
+                    if (Modules.Active(Modules.Widgets) && HostApp.AnyWidgetWanted()) WidgetHost.Start(app.Dispatcher);
+                }
+                catch (Exception ex) { Crash.Log("widgets", ex); }
+            }));
+            app.Exit += (s0, e0) => { try { if (Modules.IsLoaded(Modules.Widgets)) WidgetHost.Stop(); } catch { } };
             Updater.OnAutoFound = u => { if (!Pkg.IsPackaged && !GameMode.Active) Ipc.UpdateBalloon(u); };   // never a popup while a game runs; Store builds never offer a GitHub install
             if (!Pkg.IsPackaged) Updater.StartAuto(app.Dispatcher);   // does nothing (no network) unless Settings.autoUpdate is on; Store builds never check GitHub
             // v0.9.5: no floating corner popup any more; Decide stored the notice and the DeskPods window shows it as an in-app banner

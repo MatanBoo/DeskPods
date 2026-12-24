@@ -154,6 +154,7 @@ public abstract class DeskCard : Window
     Action onLang;
     public static bool NoPlace;      // selftest: never touch the real desktop z-order
     public static bool Demo;         // --officialshots: demo data only, nothing live
+    public static volatile bool Quiet;   // desktop covered or Game Mode: skip visual refreshes
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] public struct RECT { public int l, t, r, b; }

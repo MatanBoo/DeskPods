@@ -142,13 +142,13 @@ class ListenWidget : DeskCard
         poll.Tick += (s, e) =>
         {
             if (busy || (DateTime.Now - ListenLog.LastFeed).TotalSeconds < 2.5) return;
-            if (GameMode.Lite || Demo) return;
+            if (GameMode.Lite || DeskCard.Quiet || Demo) return;
             busy = true; string k = lk;
             WNet.Async(Dispatcher, () => MediaCtl.Poll(k), sn => { busy = false; if (sn.ArtChanged) lk = sn.Key; ListenLog.Feed(sn, DateTime.Now); }, ex => { busy = false; });
         };
         poll.Start();
         redraw = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(1) };
-        redraw.Tick += (s, e) => { if (shown != null && shown == ListenKey()) return; Build(); }; redraw.Start();
+        redraw.Tick += (s, e) => { if (DeskCard.Quiet) return; if (shown != null && shown == ListenKey()) return; Build(); }; redraw.Start();
         onChange = () => Dispatcher.BeginInvoke(new Action(Build));
         ListenLog.Changed += onChange;
     }

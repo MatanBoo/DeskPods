@@ -591,7 +591,7 @@ class DeskHost
     DispatcherTimer binT; long binLast = -2; bool binInF;
     void BinTick()
     {
-        if (!Active || GameMode.Active) return;
+        if (!Active || GameMode.Active || IdlePower.Covered) return;
         bool inF = RecycleBin.InAnyFolder(); if (inF != binInF) { binInF = inF; try { Sync(); Reflow(false); PlaceAll(); } catch { } }   // taken out of its folder: back on the desktop
         DeskWidget w; if (!items.TryGetValue(RecycleBin.Parse.ToLowerInvariant(), out w)) return;
         long n = RecycleBin.Count(); bool full = n > 0, wasFull = binLast > 0;

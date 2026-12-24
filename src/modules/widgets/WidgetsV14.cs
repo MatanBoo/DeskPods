@@ -22,7 +22,7 @@ abstract class V14Card : DeskCard
     protected DispatcherTimer Every(double sec, Action a)
     {
         var t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(sec) };
-        t.Tick += (s, e) => { try { a(); } catch (Exception ex) { Crash.Log("widget-" + Kind, ex); } };
+        t.Tick += (s, e) => { if (DeskCard.Quiet) return; try { a(); } catch (Exception ex) { Crash.Log("widget-" + Kind, ex); } };
         timers.Add(t); return t;
     }
     public override void Stop() { foreach (var t in timers) t.Stop(); OnStop(); }

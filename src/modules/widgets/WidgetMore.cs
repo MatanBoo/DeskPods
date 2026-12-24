@@ -48,7 +48,7 @@ class PerfWidget : DeskCard
     public PerfWidget(WCfg c) : base("perf", c)
     {
         t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
-        t.Tick += (s, e) => { if (upd != null) upd(); };
+        t.Tick += (s, e) => { if (DeskCard.Quiet) return; if (upd != null) upd(); };
         t.Start(); PerfInfo.Cpu();
     }
     public override void Stop() { t.Stop(); if (gpuWanted) { GpuInfo.Want(false); gpuWanted = false; } }
@@ -153,6 +153,7 @@ static class GpuInfo
     }
     public static void Poll()
     {
+        if (DeskCard.Quiet) return;
         if (System.Threading.Interlocked.Exchange(ref busy, 1) == 1) return;
         try
         {
@@ -375,7 +376,7 @@ class TimerWidget : DeskCard
     public TimerWidget(WCfg c) : base("timer", c)
     {
         t = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(250) };
-        t.Tick += (s, e) => Update();
+        t.Tick += (s, e) => { if (DeskCard.Quiet && !st.Running) return; Update(); };
     }
     public override void Stop() { t.Stop(); }
     protected override void Build()
@@ -451,7 +452,7 @@ class CalendarWidget : DeskCard
     public CalendarWidget(WCfg c) : base("calendar", c)
     {
         t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(1) };
-        t.Tick += (s, e) => { if (DateTime.Today != builtFor) { shown = DateTime.Today; Build(); } };
+        t.Tick += (s, e) => { if (DeskCard.Quiet) return; if (DateTime.Today != builtFor) { shown = DateTime.Today; Build(); } };
         t.Start();
     }
     public override void Stop() { t.Stop(); }
