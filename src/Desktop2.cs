@@ -644,7 +644,7 @@ class DeskHost
         msgSrc = new HwndSource(p);
         msgSrc.AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
         {
-            if (msg == 0x1A) poke();
+            if (msg == 0x1A) { poke(); try { WallpaperColors.OnSettingChange(Host, w.ToInt32()); } catch { } }
             else if (msg == 0x7E || msg == 0x2E0 || msg == 0x218) { Motion.Refresh(); Refit(); dispT.Stop(); dispT.Start(); }
             else if (msg == 0xFF) { if (RawTrigger(l)) poke(); }
             return IntPtr.Zero;
@@ -887,6 +887,7 @@ class DeskHost
         bool want = ns.hostMode && ns.takeover;
         if (want && !Active) Enable(); else if (!want && Active) Disable();
         if (sizeCh) ApplyMetrics(true);
+        try { Host.RefreshLooks(); } catch { }
     }
 
     public static bool DesktopReady()

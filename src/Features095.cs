@@ -136,7 +136,7 @@ static class FolderLook
     public static BitmapSource Render(int s, List<BitmapSource> icons, FolderCfg c, string accent)
     {
         string t = c == null ? "" : NormTint(c.tint), b = c == null ? "" : NormBadge(c.badge);
-        return Gfx.RenderBitmap(s, icons, t, b, Gfx.Parse(string.IsNullOrEmpty(accent) ? "#0A84FF" : accent));
+        return Gfx.RenderBitmap(s, icons, t, b, Gfx.Parse(string.IsNullOrEmpty(accent) ? "#0A84FF" : accent), c);
     }
     // a small round symbol chip (the open folder's title, settings previews)
     public static FrameworkElement Chip(string badge, Color fill, double size)
@@ -198,6 +198,9 @@ static class SettingsBackup
         if (string.IsNullOrEmpty(s.hoverStyle)) s.hoverStyle = d.hoverStyle;
         if (string.IsNullOrEmpty(s.widgetSize)) s.widgetSize = d.widgetSize;
         if (s.animRate < 30 || s.animRate > 360) s.animRate = d.animRate;
+        ThemePack.Defaults(s);
+        s.borderGlow = ThemePack.ClampGlow(s.borderGlow);
+        if (s.panelOpacity < 0.1 || s.panelOpacity > 1) s.panelOpacity = d.panelOpacity;
     }
     // read + validate a backup file (no save). Throws InvalidDataException with a readable message when invalid
     public static Settings ReadFrom(string path)
