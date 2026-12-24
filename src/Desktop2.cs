@@ -459,6 +459,7 @@ class DeskSel
     public const string FolderPrefix = "af:";   // selection key of an app-folder widget (desktop item keys are paths, never start with this)
     public static string FKey(string id) { return FolderPrefix + id; }
     public static bool IsFolderKey(string k) { return k != null && k.StartsWith(FolderPrefix, StringComparison.Ordinal); }
+    public static string FolderIdOf(string k) { return IsFolderKey(k) ? k.Substring(FolderPrefix.Length) : null; }
     readonly HashSet<string> keys = new HashSet<string>();
     public int Count { get { return keys.Count; } }
     public bool Contains(string k) { return k != null && keys.Contains(k); }
@@ -1121,6 +1122,18 @@ class DeskHost
     {
         var its = DeskSel.GroupItemKeys(anchor, group).Select(k => { DeskWidget d; return items.TryGetValue(k, out d) ? d : null; }).Where(x => x != null);
         int n = MoveItemsInto(f, its);
+        foreach (var k in group ?? new List<string>())
+        {
+            if (!DeskSel.IsFolderKey(k)) continue;
+            string id = DeskSel.FolderIdOf(k);
+            var moving = Store.Load(id);
+            if (moving != null && Nest.MoveInto(moving, f)) n++;
+        }
+        if (anchor != null && DeskSel.IsFolderKey(anchor))
+        {
+            var moving = Store.Load(DeskSel.FolderIdOf(anchor));
+            if (moving != null && Nest.MoveInto(moving, f)) n++;
+        }
         ClearSel(); Sync();
         return n;
     }
@@ -1131,9 +1144,14 @@ class DeskHost
             ReadLv();
             var target = FolderUnder(anchor, grpW, want);
             if (target != null)
-            {   // dropped on another app folder: the regular items move in, every app folder of the group stays exactly where it was
+            {   // dropped on another app folder: regular items move in, and dragged app folders nest when that cannot cycle
                 int n = MoveItemsInto(target.Cfg, grpD);
-                if (n > 0) target.Flash();
+                foreach (var fw in grpW.Concat(new[] { anchor }))
+                {
+                    if (fw == null || fw.Cfg == null || fw == target) continue;
+                    if (Nest.MoveInto(fw.Cfg, target.Cfg)) n++;
+                }
+                if (n > 0) { target.Flash(); try { Host.ReloadNow(); } catch { } }
                 ClearSel(); Sync();
                 return;
             }

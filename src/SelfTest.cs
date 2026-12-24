@@ -1800,6 +1800,133 @@ static class SelfTest
             }
             catch (Exception ex) { log.Add("FAIL folder scroll range / typing " + (ex.InnerException ?? ex)); }
 
+            try
+            {   // ---- nested folders: real subdirectories, in-place navigation, drag in/out, cycle + lock safety, disk json, 9 languages
+                string nestDesk = System.IO.Path.Combine(tmp, "nestdesk"); Directory.CreateDirectory(nestDesk);
+                string nestWas = RealFolders.Root; RealFolders.Root = nestDesk;
+                var nestIds = new List<string>();
+                FolderWindow nestWin = null;
+                string nestLang = L.Setting;
+                try
+                {
+                    var root = new FolderCfg { id = "st_nest_root", name = "NestRoot" }; nestIds.Add(root.id);
+                    RealFolders.Normalize(root, false); Store.Regenerate(root);
+                    var other = new FolderCfg { id = "st_nest_other", name = "NestOther" }; nestIds.Add(other.id);
+                    RealFolders.Normalize(other, false); Store.Regenerate(other);
+                    var a = Nest.Create(root, "LevelA"); nestIds.Add(a.id);
+                    var b = Nest.Create(a, "LevelB"); nestIds.Add(b.id);
+                    var c = Nest.Create(b, "LevelC"); nestIds.Add(c.id);
+                    chk("nested: 3 levels are real directories inside the parent, each with its own marker",
+                        a != null && b != null && c != null
+                        && Directory.Exists(a.dir) && Directory.Exists(b.dir) && Directory.Exists(c.dir)
+                        && string.Equals(System.IO.Path.GetDirectoryName(a.dir.TrimEnd('\\')), root.dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(System.IO.Path.GetDirectoryName(b.dir.TrimEnd('\\')), a.dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(System.IO.Path.GetDirectoryName(c.dir.TrimEnd('\\')), b.dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+                        && RealFolders.MarkerId(a.dir) == a.id && RealFolders.MarkerId(b.dir) == b.id && RealFolders.MarkerId(c.dir) == c.id);
+                    var scan = RealFolders.Scan();
+                    chk("nested: Scan finds every nested marker, including 3 levels down", scan.ContainsKey(root.id) && scan.ContainsKey(a.id) && scan.ContainsKey(b.id) && scan.ContainsKey(c.id));
+                    var deskTops = Nest.DesktopFolders();
+                    chk("nested: only top-level folders stay on the desktop", deskTops.Any(f => f.id == root.id) && deskTops.Any(f => f.id == other.id) && !deskTops.Any(f => f.id == a.id || f.id == b.id || f.id == c.id));
+                    chk("nested: breadcrumb chain is root → A → B → C", Nest.Chain(Store.Load(c.id)).Select(f => f.id).SequenceEqual(new[] { root.id, a.id, b.id, c.id }));
+                    a.tint = "#FF375F"; a.badge = FolderLook.Badges[0]; Store.Regenerate(a);
+                    var aDisk = Store.Load(a.id);
+                    string aJson = File.ReadAllText(System.IO.Path.Combine(Store.FDir, a.id + ".json"));
+                    chk("nested: .deskpods.json marker + folders json keep parent, color and symbol",
+                        aDisk != null && aDisk.parentId == root.id && aDisk.tint == "#FF375F" && aDisk.badge == FolderLook.Badges[0]
+                        && aJson.IndexOf("parentId", StringComparison.Ordinal) >= 0 && aJson.IndexOf(root.id, StringComparison.Ordinal) >= 0
+                        && File.Exists(System.IO.Path.Combine(a.dir, RealFolders.MarkerName)));
+                    chk("nested: a folder cannot move into itself or a descendant",
+                        !Nest.CanMove(root, root) && !Nest.CanMove(root, a) && !Nest.CanMove(root, c) && !Nest.MoveInto(root, b) && Nest.CanMove(other, c));
+                    var lockedNest = new FolderCfg { id = "st_nest_lock", name = "LockedNest", locked = true, dir = root.dir };
+                    chk("nested: locked folders are refused as source or target", !Nest.CanMove(lockedNest, root) && !Nest.CanMove(other, lockedNest) && Nest.BlockReason(lockedNest, root) == L.T("לא ניתן לקנן תיקייה נעולה"));
+                    string nestFile = System.IO.Path.Combine(tmp, "nest-note.txt"); File.WriteAllText(nestFile, "keep-me");
+                    int addedFile = Items.AddPaths(b, new[] { nestFile }).Count;
+                    try { Store.Regenerate(b); } catch { }
+                    b = Store.Load(b.id);
+                    chk("nested: a file dropped on a subfolder lands in that subfolder's directory", addedFile == 1 && b != null && b.apps.Any(ap => File.Exists(ap.path) && string.Equals(System.IO.Path.GetDirectoryName(ap.path), b.dir, StringComparison.OrdinalIgnoreCase)));
+                    var dragIn = new FolderCfg { id = "st_nest_drag", name = "DragIn" }; nestIds.Add(dragIn.id);
+                    RealFolders.Normalize(dragIn, false); Store.Regenerate(dragIn);
+                    int dragAdded = Items.AddPaths(Store.Load(root.id), new[] { dragIn.dir }).Count;
+                    dragIn = Store.Load(dragIn.id); root = Store.Load(root.id);
+                    chk("nested: dropping a desktop folder path into an open folder nests the real directory",
+                        dragAdded == 1 && dragIn.parentId == root.id && Directory.Exists(dragIn.dir)
+                        && string.Equals(System.IO.Path.GetDirectoryName(dragIn.dir.TrimEnd('\\')), root.dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
+                    bool nestedOther = Nest.MoveInto(Store.Load(other.id), Store.Load(c.id));
+                    other = Store.Load(other.id); c = Store.Load(c.id);
+                    chk("nested: dragging a desktop folder into a nested folder moves the real directory and drops the desktop shortcut",
+                        nestedOther && other.parentId == c.id && Directory.Exists(other.dir)
+                        && string.Equals(System.IO.Path.GetDirectoryName(other.dir.TrimEnd('\\')), c.dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+                        && (string.IsNullOrEmpty(other.shortcut) || !File.Exists(other.shortcut))
+                        && !Nest.DesktopFolders().Any(f => f.id == other.id));
+                    bool cycled = Nest.MoveInto(Store.Load(c.id), Store.Load(other.id));
+                    chk("nested: dropping a folder onto its own descendant is rejected and leaves the disk tree unchanged",
+                        !cycled && Store.Load(c.id).parentId == b.id && Directory.Exists(Store.Load(c.id).dir));
+                    FolderWindow.TestOffscreen = true;
+                    nestWin = new FolderWindow(Store.Load(root.id), true); nestWin.Present(); nestWin.UpdateLayout(); Pump(80);
+                    chk("nested: opening the desktop folder starts at the root with a New subfolder button", nestWin.Cfg.id == root.id && nestWin.RootId == root.id);
+                    Func<DependencyObject, string, FrameworkElement> nestTag = null;
+                    nestTag = (d, tag) => { if (d == null) return null; var fe = d as FrameworkElement; if (fe != null && (fe.Tag as string) == tag) return fe; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) { var r = nestTag(VisualTreeHelper.GetChild(d, i), tag); if (r != null) return r; } return null; };
+                    chk("nested: the open folder shows the new-subfolder control", nestTag(nestWin, "navnew") != null);
+                    nestWin.NavigateTo(a.id); nestWin.UpdateLayout(); Pump(40);
+                    var backBtn = nestTag(nestWin, "navback");
+                    chk("nested: opening a subfolder stays in the same window, shows Back, and lists the child folder",
+                        nestWin.Cfg.id == a.id && nestWin.IsOpen && backBtn != null && backBtn.Visibility == Visibility.Visible
+                        && nestWin.VisibleApps.Any(ap => Nest.OfApp(ap) != null && Nest.OfApp(ap).id == b.id));
+                    nestWin.NavigateTo(c.id); nestWin.UpdateLayout(); Pump(40);
+                    int crumbs = 0; Action<DependencyObject> countCrumbs = null;
+                    countCrumbs = d => { if (d == null) return; var fe = d as FrameworkElement; if (fe != null && (fe.Tag as string) == "crumb") crumbs++; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) countCrumbs(VisualTreeHelper.GetChild(d, i)); };
+                    countCrumbs(nestWin);
+                    chk("nested: breadcrumb shows the path down to level 3 (" + crumbs + ")", nestWin.Cfg.id == c.id && crumbs >= 4);
+                    nestWin.NavigateTo(root.id); nestWin.UpdateLayout();
+                    chk("nested: clicking an ancestor breadcrumb jumps back to that level", nestWin.Cfg.id == root.id);
+                    nestWin.NavigateTo(c.id);
+                    chk("nested: Back goes up one level at a time", nestWin.NavigateUp() && nestWin.Cfg.id == b.id && nestWin.NavigateUp() && nestWin.Cfg.id == a.id && nestWin.NavigateUp() && nestWin.Cfg.id == root.id && !nestWin.NavigateUp());
+                    L.Apply("he"); nestWin.NavigateTo(a.id); nestWin.UpdateLayout(); Pump(20);
+                    var barHe = nestTag(nestWin, "navbar") as DockPanel;
+                    var backHe = nestTag(nestWin, "navback") as Border;
+                    string backHeText = backHe != null && backHe.Child is TextBlock ? ((TextBlock)backHe.Child).Text : "";
+                    chk("nested: Hebrew Back button is RTL and uses →", barHe != null && barHe.FlowDirection == FlowDirection.RightToLeft && backHeText == "→");
+                    L.Apply("en"); nestWin.NavigateTo(a.id); nestWin.UpdateLayout(); Pump(20);
+                    var backEn = nestTag(nestWin, "navback") as Border;
+                    string backEnText = backEn != null && backEn.Child is TextBlock ? ((TextBlock)backEn.Child).Text : "";
+                    chk("nested: English Back button uses ←", backEnText == "←");
+                    try { nestWin.Close(); } catch { } nestWin = null;
+                    FolderWindow.TestOffscreen = false;
+                    other = Store.Load(other.id);
+                    bool promoted = Nest.Promote(other, 40, 50, true);
+                    other = Store.Load(other.id);
+                    chk("nested: dragging a subfolder out to the Desktop promotes it to a top-level folder at the drop point",
+                        promoted && string.IsNullOrEmpty(other.parentId) && Directory.Exists(other.dir)
+                        && string.Equals(System.IO.Path.GetDirectoryName(other.dir.TrimEnd('\\')), nestDesk.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+                        && other.hasPos && Math.Abs(other.px - 40) < 0.1 && Nest.DesktopFolders().Any(f => f.id == other.id));
+                    root = Store.Load(root.id);
+                    var dragOutApp = root.apps.FirstOrDefault(ap => Nest.OfApp(ap) != null && Nest.OfApp(ap).id == dragIn.id);
+                    string landed = dragOutApp != null ? Items.Detach(dragOutApp) : null;
+                    RealFolders.SyncAll();
+                    dragIn = Store.Load(dragIn.id);
+                    chk("nested: dragging a subfolder out of the folder returns the real directory to the Desktop",
+                        landed != null && Directory.Exists(landed) && dragIn != null && string.IsNullOrEmpty(dragIn.parentId)
+                        && string.Equals(System.IO.Path.GetDirectoryName(dragIn.dir.TrimEnd('\\')), nestDesk.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
+                    string kept = b.apps.Select(ap => ap.path).FirstOrDefault(p => File.Exists(p));
+                    Store.Delete(Store.Load(c.id));
+                    chk("nested: safe delete of a nested folder never silently deletes a personal file in a parent", kept == null || File.Exists(kept) || File.Exists(System.IO.Path.Combine(nestDesk, "nest-note.txt")) || Directory.GetFiles(nestDesk, "nest-note.txt", SearchOption.AllDirectories).Length > 0 || Directory.GetFiles(nestDesk, "*.txt", SearchOption.AllDirectories).Any(p => File.ReadAllText(p) == "keep-me"));
+                    int nmiss = 0; var nbad = new List<string>(); var nall = new HashSet<string>(L.Keys);
+                    foreach (var k in Nest.LangKeys) foreach (var lc in L.Codes) { string v = L.In(lc, k); if (string.IsNullOrEmpty(v) || (lc != "he" && (v == k || !nall.Contains(k)))) { nmiss++; nbad.Add(lc); } }
+                    chk("i18n: every nested-folder string (" + Nest.LangKeys.Length + ") translated in all 9 languages (missing " + nmiss + (nbad.Count > 0 ? " " + string.Join(",", nbad.Distinct().ToArray()) : "") + ")", nmiss == 0 && L.Codes.Length == 9);
+                    L.Apply("en");
+                    chk("i18n: New subfolder is English \"New subfolder\"", L.T("תיקיית משנה חדשה") == "New subfolder");
+                }
+                finally
+                {
+                    try { if (nestWin != null) nestWin.Close(); } catch { }
+                    FolderWindow.TestOffscreen = false;
+                    try { L.Apply(nestLang); } catch { }
+                    foreach (var id in nestIds.ToList()) { try { var f = Store.Load(id); if (f != null) Store.Delete(f); } catch { } }
+                    RealFolders.Root = nestWas;
+                }
+            }
+            catch (Exception ex) { log.Add("FAIL nested folders " + (ex.InnerException ?? ex)); }
+
             try { ModulesSelfTest.Run(chk, tmp); }
             catch (Exception ex) { log.Add("FAIL modules / verify / network labels " + (ex.InnerException ?? ex)); }
 

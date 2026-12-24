@@ -59,7 +59,7 @@ static class RealFolders
     public static int MigrateAll()
     {
         int n = 0;
-        try { foreach (var d in Directory.GetDirectories(DeskDir)) { if (File.Exists(System.IO.Path.Combine(d, LegacyMarkerName)) && MigrateMarker(d)) n++; } } catch { }
+        try { foreach (var kv in Scan()) { if (File.Exists(System.IO.Path.Combine(kv.Value, LegacyMarkerName)) && MigrateMarker(kv.Value)) n++; } } catch { }
         return n;
     }
     public static string MarkerId(string dir)
@@ -100,13 +100,28 @@ static class RealFolders
     public static Dictionary<string, string> Scan()
     {
         var r = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        try { foreach (var d in Directory.GetDirectories(DeskDir)) { var id = MarkerId(d); if (id != null && !r.ContainsKey(id)) r[id] = d; } } catch { }
+        ScanInto(DeskDir, r, 0);
         return r;
     }
-    static string UniqueDir(string name)
+    static void ScanInto(string dir, Dictionary<string, string> r, int depth)
     {
-        string p = System.IO.Path.Combine(DeskDir, name); int i = 2;
-        while (Directory.Exists(p) || File.Exists(p)) p = System.IO.Path.Combine(DeskDir, name + " (" + (i++) + ")");
+        if (depth > 32 || string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+        try
+        {
+            foreach (var d in Directory.GetDirectories(dir))
+            {
+                var id = MarkerId(d);
+                if (id != null && !r.ContainsKey(id)) r[id] = d;
+                if (id != null) ScanInto(d, r, depth + 1);
+            }
+        }
+        catch { }
+    }
+    static string UniqueDir(string name) { return UniqueIn(DeskDir, name); }
+    static string UniqueIn(string dir, string name)
+    {
+        string p = System.IO.Path.Combine(dir, name); int i = 2;
+        while (Directory.Exists(p) || File.Exists(p)) p = System.IO.Path.Combine(dir, name + " (" + (i++) + ")");
         return p;
     }
     static string DisplayOf(string p)
@@ -125,28 +140,35 @@ static class RealFolders
     public static string EnsureDir(FolderCfg f)
     {
         string want = Store.SafeName(f.name ?? "תיקייה");
+        Nest.SyncParent(f);
+        string home = DeskDir;
+        if (!string.IsNullOrEmpty(f.parentId))
+        {
+            var parent = Store.Load(f.parentId);
+            if (parent != null) { EnsureDir(parent); if (!string.IsNullOrEmpty(parent.dir)) home = parent.dir; }
+        }
         if (string.IsNullOrEmpty(f.dir) || !Directory.Exists(f.dir) || MarkerId(f.dir) != f.id)
         {
             string found; if (Scan().TryGetValue(f.id, out found)) f.dir = found;
             else
             {
-                string p = System.IO.Path.Combine(DeskDir, want);
+                string p = System.IO.Path.Combine(home, want);
                 if (Directory.Exists(p) && MarkerId(p) == null && Entries(p).Count == 0 && !File.Exists(System.IO.Path.Combine(p, "desktop.ini"))) { }   // adopt an empty regular folder with the same name
-                else p = UniqueDir(want);
+                else p = string.IsNullOrEmpty(f.parentId) ? UniqueDir(want) : UniqueIn(home, want);
                 Directory.CreateDirectory(p); WriteMarker(p, f.id); f.dir = p;
                 Note("created folder " + p);
                 if (Root == null) Native.Notify(0x8, p);
             }
         }
         string cur = System.IO.Path.GetFileName(f.dir.TrimEnd('\\'));
-        if (!string.Equals(cur, want, StringComparison.Ordinal) && Same(Parent(f.dir), DeskDir))
+        if (!string.Equals(cur, want, StringComparison.Ordinal) && Same(Parent(f.dir), home))
         {
-            string np = System.IO.Path.Combine(DeskDir, want);
+            string np = System.IO.Path.Combine(home, want);
             if (string.Equals(cur, want, StringComparison.OrdinalIgnoreCase)) np = f.dir;   // case-only change: Directory.Move via a temp name
             try
             {
-                if (np == f.dir) { var t = f.dir + ".dp_tmp"; Directory.Move(f.dir, t); Directory.Move(t, System.IO.Path.Combine(DeskDir, want)); np = System.IO.Path.Combine(DeskDir, want); }
-                else { if (Directory.Exists(np) || File.Exists(np)) np = UniqueDir(want); Directory.Move(f.dir, np); }
+                if (np == f.dir) { var t = f.dir + ".dp_tmp"; Directory.Move(f.dir, t); Directory.Move(t, System.IO.Path.Combine(home, want)); np = System.IO.Path.Combine(home, want); }
+                else { if (Directory.Exists(np) || File.Exists(np)) np = string.IsNullOrEmpty(f.parentId) ? UniqueDir(want) : UniqueIn(home, want); Directory.Move(f.dir, np); }
                 // the apps keep their order: rebase their paths
                 foreach (var a in f.apps) if (a.path != null && Same(Parent(a.path), f.dir)) a.path = System.IO.Path.Combine(np, System.IO.Path.GetFileName(a.path));
                 if (Root == null) Native.Notify(0x20000, f.dir);
@@ -287,6 +309,8 @@ static class RealFolders
         foreach (var a in f.apps.ToList()) if (!seen.Add(a.path ?? "")) { f.apps.Remove(a); changed = true; }
         foreach (var p in Entries(f.dir))
             if (!seen.Contains(p)) { f.apps.Add(new AppCfg { name = DisplayOf(p), path = p }); seen.Add(p); changed = true; }
+        Nest.StampApps(f);
+        Nest.SyncParent(f);
         return changed;
     }
     // a renamed shortcut gets its real file name changed too
@@ -326,6 +350,8 @@ static class RealFolders
             if (a.path == null || !Exists(a.path) || !seen.Add(a.path)) { f.apps.Remove(a); changed = true; continue; }
         }
         foreach (var p in Entries(f.dir)) if (!seen.Contains(p)) { f.apps.Add(new AppCfg { name = DisplayOf(p), path = p }); seen.Add(p); changed = true; }
+        Nest.StampApps(f);
+        string was = f.parentId; Nest.SyncParent(f); if (was != f.parentId) changed = true;
         return true;
     }
     // host start + Desktop watcher: migrate old cfgs, follow Explorer renames/deletes, adopt marker dirs that have no cfg. true = something changed
@@ -357,8 +383,15 @@ static class RealFolders
             if (used) continue;
             try
             {
+                var existing = Store.Load(kv.Key);
+                if (existing != null)
+                {   // nested folder promoted to the desktop, or a known folder whose json is still here
+                    existing.dir = kv.Value; Nest.SyncParent(existing);
+                    bool ch0; Refresh(existing, out ch0); Store.Regenerate(existing, true); any = true; ids.Add(existing.id);
+                    continue;
+                }
                 var c = new FolderCfg { id = kv.Key, name = System.IO.Path.GetFileName(kv.Value), dir = kv.Value };
-                if (Store.Load(c.id) != null) { c.id = Guid.NewGuid().ToString("N").Substring(0, 8); WriteMarker(kv.Value, c.id); }
+                Nest.SyncParent(c);
                 bool ch; Refresh(c, out ch); Store.Regenerate(c, true); any = true; ids.Add(c.id);
                 Note("adopted app folder " + kv.Value);
             }
@@ -376,9 +409,22 @@ static class RealFolders
             if (string.IsNullOrEmpty(f.dir) || !Directory.Exists(f.dir) || MarkerId(f.dir) != f.id) return back;
             if (!keepAsWindowsFolder)
             {   // the folder is deleted: its shortcuts go with it (Recycle Bin, undoable; their targets are never touched), real files are only moved
+                foreach (var childDir in Entries(f.dir).Where(p => Directory.Exists(p) && IsAppDir(p)).ToList())
+                {
+                    var child = Nest.OfDir(childDir);
+                    if (child == null) continue;
+                    try { Store.Delete(child, true); } catch { }
+                }
                 var lnks = Entries(f.dir).Where(p => File.Exists(p) && FolderDelete.IsShortcut(p)).ToList();
                 if (lnks.Count > 0) { try { var err = ShellOps.RecycleMany(lnks); if (!string.IsNullOrEmpty(err)) Note("release " + f.name + ": recycle " + err); else Note("release " + f.name + ": " + lnks.Count + " shortcuts to the Recycle Bin"); } catch { } }
-                foreach (var p in Entries(f.dir)) { try { var dest = Store.UniquePath(DeskDir, System.IO.Path.GetFileName(p)); MovePath(p, dest); back.Add(dest); Note("release " + f.name + ": back to the desktop " + dest); } catch { } }
+                string land = DeskDir;
+                Nest.SyncParent(f);
+                if (!string.IsNullOrEmpty(f.parentId))
+                {
+                    var par = Store.Load(f.parentId);
+                    if (par != null && !string.IsNullOrEmpty(par.dir) && Directory.Exists(par.dir)) land = par.dir;
+                }
+                foreach (var p in Entries(f.dir)) { try { var dest = Store.UniquePath(land, System.IO.Path.GetFileName(p)); MovePath(p, dest); back.Add(dest); Note("release " + f.name + ": back to " + dest); } catch { } }
             }
             foreach (var n in new[] { MarkerName, LegacyMarkerName, "desktop.ini" })
             {

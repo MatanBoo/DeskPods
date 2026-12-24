@@ -457,6 +457,7 @@ class Widget
             grpW = new List<Widget>(); grpD = new List<DeskWidget>();
             return;
         }
+        if (host.TryNestDraggedFolder(this, want)) return;
         Point t = host.Desk.PickFor(this, want, true);
         SetPos(t.X, t.Y); Cfg.hasPos = true; Cfg.px = t.X; Cfg.py = t.Y; try { Store.SaveJson(Cfg); } catch { }
         if (host.Settings.dragSettle)
