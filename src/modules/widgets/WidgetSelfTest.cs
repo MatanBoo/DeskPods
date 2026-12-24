@@ -1175,7 +1175,7 @@ static class WidgetSelfTest
                 if (storeScan.IndexOf("GitHub: ", StringComparison.Ordinal) >= 0 || storeScan.IndexOf("github.com", StringComparison.OrdinalIgnoreCase) >= 0) dirty += " " + code + ":GitHub";
                 if (blob.IndexOf("widget store", StringComparison.OrdinalIgnoreCase) >= 0 || blob.IndexOf("Widget-Store", StringComparison.Ordinal) >= 0) dirty += " " + code + ":widget store";
                 var notes = UpdateNotice.Notes(Updater.Current);
-                string oldNote = L.In(code, Release0143.LangKeys[0]), newNote = L.In(code, OwnerWidgets.SplitNote);
+                string oldNote = L.In(code, Release0143.LangKeys[0]), newNote = L.In(code, Release0146.LangKeys[0]);
                 if (notes.Count == 0 || notes[0] != newNote) dirty += " " + code + ":notes";
                 foreach (var line in notes) if (line != null && (line.IndexOf("GitHub", StringComparison.Ordinal) >= 0 || (oldNote != newNote && line.IndexOf(oldNote, StringComparison.Ordinal) >= 0) || line.IndexOf(L.In(code, "ווידג'טים מהקהילה"), StringComparison.Ordinal) >= 0)) dirty += " " + code + ":old-note";
             }
@@ -1193,7 +1193,7 @@ static class WidgetSelfTest
             try { if (mw != null) mw.Close(); } catch { } mw = null;
 
             Pkg.ForceForTest = null;
-            chk("GitHub build: What's new keeps the original line", OwnerWidgets.Highlight(Release0143.LangKeys[0]) == Release0143.LangKeys[0] && OwnerWidgets.Highlight(Release0144.LangKeys[0]) == Release0144.LangKeys[0] && OwnerWidgets.Highlight(Release0144.LangKeys[1]) == Release0144.LangKeys[1] && OwnerWidgets.Highlight(Release0144.LangKeys[3]) == Release0144.LangKeys[3] && OwnerWidgets.Highlight(Release0145.LangKeys[0]) == Release0145.LangKeys[0] && OwnerWidgets.Highlight(Release0145.LangKeys[1]) == Release0145.LangKeys[1] && !Pkg.IsPackaged && Pkg.CommunityAllowed && OwnerWidgets.AddRemove);
+            chk("GitHub build: What's new keeps the original line", OwnerWidgets.Highlight(Release0143.LangKeys[0]) == Release0143.LangKeys[0] && OwnerWidgets.Highlight(Release0144.LangKeys[0]) == Release0144.LangKeys[0] && OwnerWidgets.Highlight(Release0144.LangKeys[1]) == Release0144.LangKeys[1] && OwnerWidgets.Highlight(Release0144.LangKeys[3]) == Release0144.LangKeys[3] && OwnerWidgets.Highlight(Release0145.LangKeys[0]) == Release0145.LangKeys[0] && OwnerWidgets.Highlight(Release0145.LangKeys[1]) == Release0145.LangKeys[1] && OwnerWidgets.Highlight(Release0146.LangKeys[0]) == Release0146.LangKeys[0] && OwnerWidgets.Highlight(Release0146.LangKeys[1]) == Release0146.LangKeys[1] && !Pkg.IsPackaged && Pkg.CommunityAllowed && OwnerWidgets.AddRemove);
             try { if (File.Exists(WidgetStore.PathOverride)) File.Delete(WidgetStore.PathOverride); } catch { }
             var ghFresh = WidgetStore.Load();
             OwnerWidgets.EnsureAdded();

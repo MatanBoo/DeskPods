@@ -12,7 +12,7 @@ static class Mod
     {
         try
         {
-            var asm = Modules.Asm(id);
+            var asm = Modules.Asm(id);   // lazy: loads the DLL on first real use
             if (asm == null) return null;
             Type t = asm.GetType(type);
             if (t != null) return t;

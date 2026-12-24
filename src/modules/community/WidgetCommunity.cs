@@ -574,12 +574,12 @@ class CommunityWidget : DeskCard
     {
         pkg = p; foreach (var kv in p.Sample) data[kv.Key] = kv.Value;   // sample data until the real answer arrives
         tick = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
-        tick.Tick += (s, e) => { foreach (var a in tickers) { try { a(); } catch { } } };
+        tick.Tick += (s, e) => { if (DeskCard.Quiet) return; foreach (var a in tickers) { try { a(); } catch { } } };
         if (p.Layout.Any(x => x.Type == "clock" || x.Type == "countdown")) tick.Start();
         foreach (var src in p.Sources)
         {
             var s0 = src; var t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(s0.Refresh) };
-            t.Tick += (s, e) => Fetch(s0); t.Start(); timers.Add(t);
+            t.Tick += (s, e) => { if (DeskCard.Quiet) return; Fetch(s0); }; t.Start(); timers.Add(t);
             Dispatcher.BeginInvoke(new Action(() => Fetch(s0)), DispatcherPriority.Background);
         }
         foreach (var el in p.Layout.Where(x => x.Type == "image"))

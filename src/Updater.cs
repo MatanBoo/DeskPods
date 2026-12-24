@@ -31,7 +31,7 @@ public class UpdateInfo
 
 static class Updater
 {
-    public const string Current = "0.14.5-beta";
+    public const string Current = "0.14.6-beta";
     public const string ApiUrl = "https://api.github.com/repos/MatanBoo/DeskPods/releases";
     public const string ReleasesPage = "https://github.com/MatanBoo/DeskPods/releases";
     public const int CheckHours = 12;

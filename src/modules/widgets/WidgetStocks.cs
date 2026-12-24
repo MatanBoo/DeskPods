@@ -44,7 +44,7 @@ static class Market
     static void Fetch(bool soon)
     {
         if (busy || disp == null) return;
-        if (!soon && (GameMode.Lite)) return;                 // quiet while a game runs
+        if (!soon && (GameMode.Lite || DeskCard.Quiet)) return;                 // quiet while a game runs or the desktop is covered
         var all = wants.Values.SelectMany(x => x).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (soon) { lock (quotes) all = all.Where(s => !quotes.ContainsKey(s)).ToList(); }
         if (all.Count == 0) return;

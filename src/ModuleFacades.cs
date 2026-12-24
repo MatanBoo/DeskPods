@@ -3013,8 +3013,8 @@ static class WidgetHost
     public static string lastRaw { get { return Mod.Get<string>(Modules.Widgets, "WidgetHost", "lastRaw", default(string)); } set { Mod.Set(Modules.Widgets, "WidgetHost", "lastRaw", value); } }
     public static Dispatcher disp { get { return Mod.Get<Dispatcher>(Modules.Widgets, "WidgetHost", "disp", default(Dispatcher)); } set { Mod.Set(Modules.Widgets, "WidgetHost", "disp", value); } }
     public static bool running { get { return Mod.Get<bool>(Modules.Widgets, "WidgetHost", "running", default(bool)); } set { Mod.Set(Modules.Widgets, "WidgetHost", "running", value); } }
-    public static IEnumerable<Window> Windows { get { return Mod.Get<IEnumerable<Window>>(Modules.Widgets, "WidgetHost", "Windows", default(IEnumerable<Window>)); } }
-    public static int Count { get { return Mod.Get<int>(Modules.Widgets, "WidgetHost", "Count", default(int)); } }
+    public static IEnumerable<Window> Windows { get { if (!Modules.IsLoaded(Modules.Widgets)) return new Window[0]; return Mod.Get<IEnumerable<Window>>(Modules.Widgets, "WidgetHost", "Windows", default(IEnumerable<Window>)) ?? new Window[0]; } }
+    public static int Count { get { if (!Modules.IsLoaded(Modules.Widgets)) return 0; return Mod.Get<int>(Modules.Widgets, "WidgetHost", "Count", default(int)); } }
     public static DeskCard Find(string kind)
     {
         object __r = Mod.Call(Modules.Widgets, "WidgetHost", "Find", kind);
@@ -3032,7 +3032,13 @@ static class WidgetHost
     }
     public static void Stop()
     {
+        if (!Modules.IsLoaded(Modules.Widgets)) return;
         Mod.Call(Modules.Widgets, "WidgetHost", "Stop");
+    }
+    public static void SetQuiet(bool on)
+    {
+        if (!Modules.IsLoaded(Modules.Widgets)) return;
+        Mod.Call(Modules.Widgets, "WidgetHost", "SetQuiet", on);
     }
     public static void Reload(bool force)
     {
@@ -3056,10 +3062,12 @@ static class WidgetHost
     }
     public static void PlaceZ()
     {
+        if (!Modules.IsLoaded(Modules.Widgets)) return;
         Mod.Call(Modules.Widgets, "WidgetHost", "PlaceZ");
     }
     public static bool IsOurs(IntPtr h)
     {
+        if (!Modules.IsLoaded(Modules.Widgets)) return false;
         object __r = Mod.Call(Modules.Widgets, "WidgetHost", "IsOurs", h);
         if (__r == null) return default(bool);
         return (bool)__r;
@@ -4472,7 +4480,7 @@ static class GamesHost
     public static List<string> Diag { get { return Mod.Get<List<string>>(Modules.Games, "GamesHost", "Diag", default(List<string>)); } }
     public static GamesEngine engine { get { object __r = Mod.Get(Modules.Games, "GamesHost", "engine"); return __r == null ? null : new GamesEngine(__r); } set { Mod.Set(Modules.Games, "GamesHost", "engine", value); } }
     public static HostApp host { get { return Mod.Get<HostApp>(Modules.Games, "GamesHost", "host", default(HostApp)); } set { Mod.Set(Modules.Games, "GamesHost", "host", value); } }
-    public static bool HasEngine { get { return Mod.Get<bool>(Modules.Games, "GamesHost", "HasEngine", default(bool)); } }
+    public static bool HasEngine { get { if (!Modules.IsLoaded(Modules.Games)) return false; return Mod.Get<bool>(Modules.Games, "GamesHost", "HasEngine", default(bool)); } }
     public static GamesEngine Engine
     {
         get
@@ -5612,6 +5620,8 @@ static class LockedVault
     }
     public static void Attach(FolderCfg c)
     {
+        if (c == null || !c.locked) return;
+        if (!Modules.Active(Modules.Locked)) { c.apps = new List<AppCfg>(); c.dir = ""; return; }
         Mod.Call(Modules.Locked, "LockedVault", "Attach", c);
     }
     public static bool OwnsList(FolderCfg c)
@@ -6271,6 +6281,7 @@ static class RecycleBin
     public const string Parse = "::" + Clsid;
     public static long Count()
     {
+        if (!Modules.Active(Modules.Recycle)) return -1;
         object __r = Mod.Call(Modules.Recycle, "RecycleBin", "Count");
         if (__r == null) return default(long);
         return (long)__r;
@@ -6287,24 +6298,21 @@ static class RecycleBin
         string n = Regex.Replace(Path.GetFileNameWithoutExtension(path), @"\s*\(\d+\)$", "").Trim();
         return L.All("סל מיחזור").Concat(new[] { "Recycle Bin" }).Any(x => string.Equals(x, n, StringComparison.OrdinalIgnoreCase));
     }
-    public static Func<bool> InFolderOverride { get { return Mod.Get<Func<bool>>(Modules.Recycle, "RecycleBin", "InFolderOverride", default(Func<bool>)); } set { Mod.Set(Modules.Recycle, "RecycleBin", "InFolderOverride", value); } }
-    public static DateTime inAt { get { return Mod.Get<DateTime>(Modules.Recycle, "RecycleBin", "inAt", default(DateTime)); } set { Mod.Set(Modules.Recycle, "RecycleBin", "inAt", value); } }
-    public static bool inVal { get { return Mod.Get<bool>(Modules.Recycle, "RecycleBin", "inVal", default(bool)); } set { Mod.Set(Modules.Recycle, "RecycleBin", "inVal", value); } }
-    public static bool OnDesktop(bool inFolder)
-    {
-        object __r = Mod.Call(Modules.Recycle, "RecycleBin", "OnDesktop", inFolder);
-        if (__r == null) return default(bool);
-        return (bool)__r;
-    }
+    public static Func<bool> InFolderOverride;
+    static DateTime inAt = DateTime.MinValue; static bool inVal;
+    public static bool OnDesktop(bool inFolder) { return !inFolder; }
     public static bool InAnyFolder()
     {
-        object __r = Mod.Call(Modules.Recycle, "RecycleBin", "InAnyFolder");
-        if (__r == null) return default(bool);
-        return (bool)__r;
+        if (InFolderOverride != null) return InFolderOverride();
+        if ((DateTime.UtcNow - inAt).TotalSeconds < 3) return inVal;
+        bool v = false;
+        try { v = Store.LoadAll().Any(f => f.apps != null && f.apps.Any(a => a != null && IsShortcut(a.path) && File.Exists(a.path))); } catch { }
+        inVal = v; inAt = DateTime.UtcNow; return v;
     }
     public static void Invalidate()
     {
-        Mod.Call(Modules.Recycle, "RecycleBin", "Invalidate");
+        inAt = DateTime.MinValue;
+        if (Modules.IsLoaded(Modules.Recycle)) Mod.Call(Modules.Recycle, "RecycleBin", "Invalidate");
     }
     public static bool AddToFolder(FolderCfg f, bool sync = true)
     {
@@ -6324,11 +6332,11 @@ static class GameMode
     public static GameModeState state { get { return Mod.Get<GameModeState>(Modules.GameMode, "GameMode", "state", default(GameModeState)); } }
     public static DispatcherTimer poll { get { return Mod.Get<DispatcherTimer>(Modules.GameMode, "GameMode", "poll", default(DispatcherTimer)); } set { Mod.Set(Modules.GameMode, "GameMode", "poll", value); } }
     public static bool busy { get { return Mod.Get<bool>(Modules.GameMode, "GameMode", "busy", default(bool)); } set { Mod.Set(Modules.GameMode, "GameMode", "busy", value); } }
-    public static bool Active { get { return Mod.Get<bool>(Modules.GameMode, "GameMode", "Active", default(bool)); } }
-    public static bool ForceLite { get { return Mod.Get<bool>(Modules.GameMode, "GameMode", "ForceLite", default(bool)); } set { Mod.Set(Modules.GameMode, "GameMode", "ForceLite", value); } }
-    public static bool Lite { get { return Mod.Get<bool>(Modules.GameMode, "GameMode", "Lite", default(bool)); } }
-    public static string Game { get { return Mod.Get<string>(Modules.GameMode, "GameMode", "Game", default(string)); } }
-    public static bool Enabled { get { return Mod.Get<bool>(Modules.GameMode, "GameMode", "Enabled", default(bool)); } }
+    public static bool Active { get { if (!Modules.IsLoaded(Modules.GameMode)) return false; return Mod.Get<bool>(Modules.GameMode, "GameMode", "Active", default(bool)); } }
+    public static bool ForceLite { get { if (!Modules.IsLoaded(Modules.GameMode)) return false; return Mod.Get<bool>(Modules.GameMode, "GameMode", "ForceLite", default(bool)); } set { if (!Modules.IsLoaded(Modules.GameMode) && !value) return; Mod.Set(Modules.GameMode, "GameMode", "ForceLite", value); } }
+    public static bool Lite { get { if (!Modules.IsLoaded(Modules.GameMode)) return false; return Mod.Get<bool>(Modules.GameMode, "GameMode", "Lite", default(bool)); } }
+    public static string Game { get { if (!Modules.IsLoaded(Modules.GameMode)) return default(string); return Mod.Get<string>(Modules.GameMode, "GameMode", "Game", default(string)); } }
+    public static bool Enabled { get { if (!Modules.IsLoaded(Modules.GameMode)) return false; return Mod.Get<bool>(Modules.GameMode, "GameMode", "Enabled", default(bool)); } }
     public static string PathOf(uint pid)
     {
         object __r = Mod.Call(Modules.GameMode, "GameMode", "PathOf", pid);
@@ -6347,6 +6355,7 @@ static class GameMode
     }
     public static void OnForeground(IntPtr hwnd)
     {
+        if (!Modules.IsLoaded(Modules.GameMode)) return;
         Mod.Call(Modules.GameMode, "GameMode", "OnForeground", hwnd);
     }
     public static void NoteLaunch(GameInfo g)
@@ -6355,6 +6364,7 @@ static class GameMode
     }
     public static void SettingChanged()
     {
+        if (!Modules.IsLoaded(Modules.GameMode)) return;
         Mod.Call(Modules.GameMode, "GameMode", "SettingChanged");
     }
     public static void Check()

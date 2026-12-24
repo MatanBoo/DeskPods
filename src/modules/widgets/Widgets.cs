@@ -266,7 +266,9 @@ static class WidgetHost
         }
         catch (Exception ex) { Crash.Log("widgets-watch", ex); }
         if (Pkg.IsPackaged) { try { OwnerWidgets.Seed(); OwnerWidgets.EnsureAdded(); } catch (Exception ex) { Crash.Log("owner-widgets", ex); } }   // Store build: his widgets are already in the exe, and every widget is listed
-        if (Modules.Active(Modules.Community) || Pkg.IsPackaged)
+        bool wantCommunity = false;
+        try { var peek = WidgetStore.Load(); wantCommunity = peek.community != null && peek.community.Any(x => x != null && x.on); } catch { }
+        if (wantCommunity && (Modules.Active(Modules.Community) || Pkg.IsPackaged))
         {
             try
             {   // v0.13.5 a community widget that was updated (here or from the store window) is rebuilt with its new package
@@ -299,6 +301,11 @@ static class WidgetHost
             catch (Exception ex) { Crash.Log("community-updates", ex); }
             finally { checking = false; }
         });
+    }
+    public static void SetQuiet(bool on)
+    {
+        DeskCard.Quiet = on;
+        try { if (upd != null) { if (on) upd.Stop(); else if (running) upd.Start(); } } catch { }
     }
     public static void Stop()
     {
