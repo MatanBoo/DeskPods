@@ -96,17 +96,21 @@ static class UpdateNotice
     // release notes saved by the updater next to the settings (optional); otherwise the built-in localized highlights
     public static List<string> Notes(string version)
     {
-        try
+        // Store build: built-in lines only, with the widget-store sentence replaced. It never reads a GitHub release note.
+        if (!Pkg.IsPackaged)
         {
-            var f = Path.Combine(Store.Dir, "whatsnew-v" + version + ".txt");
-            if (File.Exists(f))
+            try
             {
-                var l = ParseNotes(File.ReadAllText(f, System.Text.Encoding.UTF8));
-                if (l.Count > 0) return l;
+                var f = Path.Combine(Store.Dir, "whatsnew-v" + version + ".txt");
+                if (File.Exists(f))
+                {
+                    var l = ParseNotes(File.ReadAllText(f, System.Text.Encoding.UTF8));
+                    if (l.Count > 0) return l;
+                }
             }
+            catch { }
         }
-        catch { }
-        return Highlights.Select(h => L.T(h)).ToList();
+        return Highlights.Select(h => L.T(OwnerWidgets.Highlight(h))).ToList();
     }
 }
 

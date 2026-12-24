@@ -8,7 +8,12 @@ Set-Location $PSScriptRoot
 $w='C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\'
 $csc='C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $icoArg=@(); if(Test-Path .\deskpods.ico){ $icoArg=@('/win32icon:deskpods.ico') }
-$resArg=@(); if(Test-Path .\assets\store){ $resArg=@(Get-ChildItem .\assets\store -Filter 'store.*.png' | ForEach-Object { '/resource:' + $_.FullName + ',' + $_.Name }) }
+$resArg=@(); if(Test-Path .\assets\store){ $resArg=@(Get-ChildItem .\assets\store -Filter 'store.*.png' | ForEach-Object { '/resource:' + $_.FullName + ',' + $_.Name }) }   # store screenshots of the official widgets
+foreach ($id in @('matanboo.crypto-trending','matanboo.github-repo','matanboo.world-clocks')) {   # Store build: these three packages ship inside the exe
+  $file = Join-Path $PSScriptRoot ("community-repo\widgets\" + $id + "\widget.json")
+  if (-not (Test-Path $file)) { Write-Host "MISSING BUNDLED WIDGET $file"; exit 1 }
+  $resArg += '/resource:' + $file + ',bundled.' + $id + '.json'
+}
 
 $refs = @(
   "/r:${w}PresentationFramework.dll", "/r:${w}PresentationCore.dll", "/r:${w}WindowsBase.dll",

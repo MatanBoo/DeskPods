@@ -98,6 +98,7 @@ static class SelfTest
         string outDir = a.Length > 1 ? a[1] : Store.Dir; Directory.CreateDirectory(outDir);
         var log = new List<string>(); Action<string, bool> chk = (n, ok) => log.Add((ok ? "PASS " : "FAIL ") + n);
         AboutInfo.AllowLiveFetch = false;
+        OwnerWidgets.HoldForTest = true;
         Verify.AllowLiveFetch = false;
         try { Modules.Boot(); } catch { }
         try { PerfSelfTest.Run(chk, ""); } catch (Exception ex) { log.Add("FAIL perf / ram " + (ex.InnerException ?? ex)); }

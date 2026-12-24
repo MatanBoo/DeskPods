@@ -73,11 +73,13 @@ static class StoreQuery
         if (added) return L.T("הסר");
         return official ? L.T("הוסף") : L.T("הורד");
     }
-    // the user's own widgets: official ones added from the store + installed community ones (none in the Store build)
+    // the user's own widgets. GitHub build: official widgets they added, plus installed community widgets.
+    // Store build: the same official widgets, plus Matan's uploaded widgets they added.
     public static List<string> Mine(WidgetsCfg c)
     {
         var r = WidgetStore.Kinds.Where(k => c.Get(k).added).ToList();
-        if (Pkg.CommunityAllowed) r.AddRange(c.community.Where(x => CommunityStore.Installed(x.id)).Select(x => "cw:" + x.id));
+        if (Pkg.IsPackaged) r.AddRange(c.community.Where(x => OwnerWidgets.IsAllowed(x.id)).Select(x => "cw:" + x.id));
+        else if (Pkg.CommunityAllowed) r.AddRange(c.community.Where(x => CommunityStore.Installed(x.id)).Select(x => "cw:" + x.id));
         return r;
     }
 }

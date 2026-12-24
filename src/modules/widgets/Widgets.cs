@@ -265,9 +265,10 @@ static class WidgetHost
             fw.Changed += h; fw.Created += h; fw.Renamed += (s, e) => h(s, null);
         }
         catch (Exception ex) { Crash.Log("widgets-watch", ex); }
+        if (Pkg.IsPackaged) { try { OwnerWidgets.Seed(); OwnerWidgets.EnsureAdded(); } catch (Exception ex) { Crash.Log("owner-widgets", ex); } }   // Store build: his widgets are already in the exe, and every widget is listed
         bool wantCommunity = false;
         try { var peek = WidgetStore.Load(); wantCommunity = peek.community != null && peek.community.Any(x => x != null && x.on); } catch { }
-        if (wantCommunity && Modules.Active(Modules.Community))
+        if (wantCommunity && (Modules.Active(Modules.Community) || Pkg.IsPackaged))
         {
             try
             {   // v0.13.5 a community widget that was updated (here or from the store window) is rebuilt with its new package
@@ -277,9 +278,12 @@ static class WidgetHost
                 cfw.Changed += ch; cfw.Created += ch; cfw.Renamed += (s, e) => ch(s, null);
             }
             catch (Exception ex) { Crash.Log("community-watch", ex); }
-            upd = new DispatcherTimer(DispatcherPriority.Background, d) { Interval = TimeSpan.FromMinutes(2) };
-            upd.Tick += (s, e) => { upd.Interval = TimeSpan.FromHours(6); CheckCommunityUpdates(); };
-            upd.Start();
+            if (Modules.Active(Modules.Community))
+            {
+                upd = new DispatcherTimer(DispatcherPriority.Background, d) { Interval = TimeSpan.FromMinutes(2) };
+                upd.Tick += (s, e) => { upd.Interval = TimeSpan.FromHours(6); CheckCommunityUpdates(); };
+                upd.Start();
+            }
         }
         Reload(true);
     }
@@ -327,7 +331,8 @@ static class WidgetHost
             foreach (var k in WidgetStore.Kinds) { var w = c.Get(k); if (w != null && w.on) want[k] = w; }
             foreach (var p in c.pins) want["pin:" + p.id] = p;
             if (c.note.added) foreach (var n in c.notes) if (n.on) want["note:" + n.id] = n;   // v0.13.1 more notes
-            if (Pkg.CommunityAllowed && Modules.Active(Modules.Community)) foreach (var p in c.community) if (p.on && CommunityStore.Installed(p.id)) want["cw:" + p.id] = p;
+            if (Pkg.CommunityAllowed && Modules.Active(Modules.Community)) { foreach (var cw in c.community) if (cw.on && CommunityStore.Installed(cw.id)) want["cw:" + cw.id] = cw; }
+            else if (Pkg.IsPackaged) { foreach (var cw in c.community) if (cw.on && OwnerWidgets.IsAllowed(cw.id)) want["cw:" + cw.id] = cw; }
         }
         foreach (var k in live.Keys.ToList()) if (!want.ContainsKey(k) || (k.StartsWith("cw:") && cwStamp.ContainsKey(k) && cwStamp[k] != CommunityStore.Stamp(k.Substring(3)))) { var w = live[k]; live.Remove(k); try { w.Stop(); w.Close(); } catch { } }
         bool added = false;
@@ -375,7 +380,7 @@ static class WidgetHost
         }
         if (kind.StartsWith("pin:")) return new PinWidget(kind, c);
         if (kind.StartsWith("note:")) return new NoteWidget(kind, c);
-        if (kind.StartsWith("cw:") && Pkg.CommunityAllowed) return CommunityHost.Make(kind, c);
+        if (kind.StartsWith("cw:") && (Pkg.CommunityAllowed || (Pkg.IsPackaged && OwnerWidgets.IsAllowed(kind.Substring(3))))) return CommunityHost.Make(kind, c);
         return null;
     }
     public static void PlaceZ()

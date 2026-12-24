@@ -773,8 +773,6 @@ static class OfficialInfo
 }
 
 
-
-
 // --storetest <outdir> <catalog>: the community store end to end against a LOCAL test catalog (community-repo/index.json):
 // read + verify, install all, show each widget off-screen, read the live data (read only), tamper check, remove all.
 // Uses a throwaway settings file and widget folder in <outdir>; the real DeskPods settings are never touched.
