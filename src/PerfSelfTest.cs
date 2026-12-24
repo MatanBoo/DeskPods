@@ -296,4 +296,52 @@ static class PerfSelfTest
             try { HostApp.Current = null; } catch { }
         }
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr wp, IntPtr lp);
+    static IntPtr ClientLp(int x, int y) { return (IntPtr)((y << 16) | (x & 0xFFFF)); }
+    static bool SameRect(Native.RECT a, Native.RECT b) { return a.l == b.l && a.t == b.t && a.r == b.r && a.b == b.b; }
+    static string RectText(Native.RECT r) { return r.l + "," + r.t + " " + (r.r - r.l) + "x" + (r.b - r.t); }
+
+    // Clicking a closed layered tile must not move or resize the HWND, including a 1-2 px pointer jitter.
+    public static void ClickRect(Action<string, bool> chk)
+    {
+        HostApp host = null;
+        Widget tile = null;
+        try
+        {
+            host = new HostApp(Application.Current);
+            var cfg = new FolderCfg { id = "bench_click_rect", name = "Click", hasPos = true, px = -20000, py = 40 };
+            tile = new Widget(host, cfg, 0);
+            tile.ShowActivated = false; tile.Left = -20000; tile.Top = 40;
+            tile.Show();
+            Pump(40);
+            Native.RECT before, afterHover, afterDown, afterJitter, afterUp;
+            if (tile.Hwnd == IntPtr.Zero || !Native.GetWindowRect(tile.Hwnd, out before))
+            {
+                chk("folder tile click: layered HWND stays put (no HWND)", false);
+                return;
+            }
+            SendMessage(tile.Hwnd, 0x200, IntPtr.Zero, ClientLp(20, 20));   // WM_MOUSEMOVE: hover attaches the animation visual
+            Pump(80);
+            Native.GetWindowRect(tile.Hwnd, out afterHover);
+            SendMessage(tile.Hwnd, 0x201, (IntPtr)1, ClientLp(20, 20));   // WM_LBUTTONDOWN
+            Pump(80);
+            Native.GetWindowRect(tile.Hwnd, out afterDown);
+            SendMessage(tile.Hwnd, 0x200, (IntPtr)1, ClientLp(22, 21));   // 2 px jitter, below the drag threshold
+            Pump(40);
+            Native.GetWindowRect(tile.Hwnd, out afterJitter);
+            SendMessage(tile.Hwnd, 0x202, IntPtr.Zero, ClientLp(22, 21));   // WM_LBUTTONUP
+            Pump(160);
+            Native.GetWindowRect(tile.Hwnd, out afterUp);
+            bool same = SameRect(before, afterHover) && SameRect(before, afterDown) && SameRect(before, afterJitter) && SameRect(before, afterUp);
+            chk("folder tile click: HWND RECT stays identical on hover / down / 2px jitter / up (" + RectText(before) + " -> " + RectText(afterUp) + ")", same);
+        }
+        catch (Exception ex) { chk("folder tile click: RECT " + (ex.InnerException ?? ex), false); }
+        finally
+        {
+            try { if (tile != null) tile.Close(); } catch { }
+            try { HostApp.Current = null; } catch { }
+            host = null;
+        }
+    }
 }

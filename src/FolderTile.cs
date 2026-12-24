@@ -73,7 +73,7 @@ static class TilePainter
             if (w == null || !w.IsVisible) continue;
             w.Paint();
             if (w.Animating) any = true;
-            else Detach(w, w.VisualRoot);
+            else { Detach(w, w.VisualRoot); w.ReleaseIdleLook(); }
         }
         if (!any && pump != null) pump.Stop();
     }
@@ -97,7 +97,15 @@ static class TilePainter
         // surface from the previous tile would otherwise show through transparent pixels.
         scratchRtb = new RenderTargetBitmap(pw, ph, 96.0 * dpi, 96.0 * dpi, PixelFormats.Pbgra32);
         scratchW = pw; scratchH = ph;
-        scratchRtb.Render(vis);
+        // RenderTargetBitmap.Render(vis) applies parent offsets once the tile visual is attached to the
+        // animation HwndSource. Draw through a disconnected VisualBrush so click/hover paints stay put.
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen())
+        {
+            var vb = new VisualBrush(vis) { Stretch = Stretch.Fill, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top };
+            dc.DrawRectangle(vb, null, new Rect(0, 0, dipW, dipH));
+        }
+        scratchRtb.Render(dv);
         stride = pw * 4;
         int need = stride * ph;
         if (scratchBits == null || scratchBits.Length < need) scratchBits = new byte[need];
@@ -114,11 +122,22 @@ static class TilePainter
         if (scratchDc == IntPtr.Zero || scratchDib == IntPtr.Zero || scratchBitsPtr == IntPtr.Zero) return false;
         int copy = Math.Min(bits.Length, Math.Max(0, stride) * ph);
         if (copy > 0) Marshal.Copy(bits, 0, scratchBitsPtr, copy);
-        var dst = new POINT { x = x, y = y };
-        var size = new SIZE { cx = pw, cy = ph };
         var srcPt = new POINT { x = 0, y = 0 };
         var blend = new BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = alpha, AlphaFormat = 1 };
-        bool ok = UpdateLayeredWindow(hwnd, scratchScreen, ref dst, ref size, scratchDc, ref srcPt, 0, ref blend, 2);
+        Native.RECT cur;
+        bool placed = Native.GetWindowRect(hwnd, out cur) && cur.l == x && cur.t == y && (cur.r - cur.l) == pw && (cur.b - cur.t) == ph;
+        bool ok;
+        if (placed)
+        {
+            // Content-only update: NULL pptDst / psize so a click or hover repaint cannot nudge the HWND.
+            ok = UpdateLayeredWindow(hwnd, scratchScreen, IntPtr.Zero, IntPtr.Zero, scratchDc, ref srcPt, 0, ref blend, 2);
+        }
+        else
+        {
+            var dst = new POINT { x = x, y = y };
+            var size = new SIZE { cx = pw, cy = ph };
+            ok = UpdateLayeredWindowPos(hwnd, scratchScreen, ref dst, ref size, scratchDc, ref srcPt, 0, ref blend, 2);
+        }
         scratchRtb = null;   // DWM holds the copied surface; do not keep the paint RTB resident
         return ok;
     }
@@ -165,7 +184,8 @@ static class TilePainter
     }
     [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
-    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT dst, ref SIZE size, IntPtr hdcSrc, ref POINT src, int key, ref BLENDFUNCTION blend, int flags);
+    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, IntPtr dst, IntPtr size, IntPtr hdcSrc, ref POINT src, int key, ref BLENDFUNCTION blend, int flags);
+    [DllImport("user32.dll", EntryPoint = "UpdateLayeredWindow")] static extern bool UpdateLayeredWindowPos(IntPtr hwnd, IntPtr hdcDst, ref POINT dst, ref SIZE size, IntPtr hdcSrc, ref POINT src, int key, ref BLENDFUNCTION blend, int flags);
     [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
     [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
     [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
@@ -270,7 +290,7 @@ class Widget
         nameRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, FlowDirection = L.Flow };
         nameRow.Children.Add(badgeTb); nameRow.Children.Add(lbl);
         st.Children.Add(img); st.Children.Add(nameRow); grid.Children.Add(st);
-        wrap = new Grid { RenderTransform = slide }; wrap.Children.Add(grid);
+        wrap = new Grid { Width = WW, Height = WH, RenderTransform = slide }; wrap.Children.Add(grid);
         TextOptions.SetTextFormattingMode(wrap, TextFormattingMode.Display);
         Refresh(cfg); ApplyMetrics();
 
@@ -311,6 +331,11 @@ class Widget
         try { img.Source = null; } catch { }
         try { img.Effect = null; lbl.Effect = null; dropHalo.Effect = null; } catch { }
         lookKey = null;
+    }
+    internal void ReleaseIdleLook()
+    {
+        if (Animating) return;
+        try { img.Source = null; } catch { }
     }
 
     void KickAnim(int ms)
@@ -457,6 +482,7 @@ class Widget
     public void ApplyMetrics()
     {
         var m = Metrics.M; Width = m.CellW; Height = m.CellH;
+        wrap.Width = Width; wrap.Height = Height;
         img.Width = m.Icon; img.Height = m.Icon; stp.Margin = new Thickness(0, m.IconTop, 0, 0);
         lbl.FontFamily = Glass.Face(m.Face); lbl.FontSize = m.FontSize; lbl.FontWeight = m.Bold ? FontWeights.Bold : FontWeights.Normal;
         badgeTb.FontSize = Math.Max(9, m.FontSize);
@@ -497,7 +523,7 @@ class Widget
             int pw, ph, stride; byte[] bits;
             if (!TilePainter.Render(wrap, Width, Height, dpi, out pw, out ph, out bits, out stride)) return;
             TilePainter.Blit(hwnd, (int)Math.Round(curL * dpi), (int)Math.Round(curT * dpi), pw, ph, bits, stride, (byte)Math.Round(opacity * 255));
-            img.Source = null;   // DWM holds the tile pixels; keep no per-tile RTB while idle
+            if (!Animating) img.Source = null;   // DWM holds the tile pixels; keep the look only while a hover/press animation is painting
             TilePainter.DropPaintRtb();
         }
         catch (Exception ex) { Crash.Log("folder-tile paint", ex); }
@@ -563,6 +589,7 @@ class Widget
             {
                 Native.POINT p; Native.GetCursorPos(out p);
                 double dx = (p.x - sp.x) / dpi, dy = (p.y - sp.y) / dpi;
+                // A click often jitters 1-2 px. Do not move or start a drag until the pointer clears the threshold.
                 if (!ctrlDown && !moved && (Math.Abs(dx) > 5 || Math.Abs(dy) > 5)) { moved = true; Zoom(1.0, 60); FolderWindow.DropPrefetch(); BeginFolderDrag(); }
             }
             return IntPtr.Zero;
