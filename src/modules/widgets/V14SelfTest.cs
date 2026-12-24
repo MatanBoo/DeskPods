@@ -491,8 +491,8 @@ static class V14SelfTest
         try
         {
             var l = VersionList.Parse(V014Shots.DemoReleases());
-            if (l.Count != 11 || l[0].U.Version != "0.14.5-beta" || l.Last().U.Version != "0.9.0-beta" || !l.All(x => x.U.ZipUrl.StartsWith("https://github.com/MatanBoo/DeskPods/releases/download/") && x.U.Sha256 == new string('a', 64))) eV += " parse";
-            if (VersionList.Label(l[0], l) != "v0.14.5-beta (" + L.T("הגרסה העדכנית ביותר") + ")" || VersionList.Label(l[1], l) != "v0.14.4-beta") eV += " label";
+            if (l.Count != 12 || l[0].U.Version != "0.14.6-beta" || l.Last().U.Version != "0.9.0-beta" || !l.All(x => x.U.ZipUrl.StartsWith("https://github.com/MatanBoo/DeskPods/releases/download/") && x.U.Sha256 == new string('a', 64))) eV += " parse";
+            if (VersionList.Label(l[0], l) != "v0.14.6-beta (" + L.T("הגרסה העדכנית ביותר") + ")" || VersionList.Label(l[1], l) != "v0.14.5-beta") eV += " label";
             string bad = "[{\"tag_name\":\"v9.9.9\",\"draft\":true,\"assets\":[{\"name\":\"DeskPods-v9.9.9.zip\",\"browser_download_url\":\"https://github.com/MatanBoo/DeskPods/releases/download/v9.9.9/DeskPods-v9.9.9.zip\"}]},{\"tag_name\":\"v8.0.0\",\"assets\":[{\"name\":\"DeskPods-v8.0.0.zip\",\"browser_download_url\":\"https://evil.example/DeskPods-v8.0.0.zip\"}]},{\"tag_name\":\"v7.0.0\",\"assets\":[{\"name\":\"Other.zip\",\"browser_download_url\":\"https://github.com/MatanBoo/DeskPods/releases/download/v7.0.0/Other.zip\"}]}]";
             if (VersionList.Parse(bad).Count != 0) eV += " untrusted";
             if (!VersionList.IsOlder(l[1]) || VersionList.IsOlder(l[0]) || !VersionList.IsCurrent(l[0])) eV += " older";
@@ -507,13 +507,13 @@ static class V14SelfTest
                 pw = new ManagerWindow(true); pw.ShowActivated = false; pw.Left = -20000; pw.Top = 0; pw.Show(); pw.OpenSettingsForAudit(); pw.ShowSettingsSubForTest("sys.updates"); pw.UpdateLayout(); Pump(40);
                 if (Tagged(pw, t => t == "version:pick").Count != 1) eV += " button";
                 pw.LoadVersionsNowForTest(); pw.UpdateLayout(); Pump(30);
-                if (Tagged(pw, t => t.StartsWith("version-row:")).Count != 11 || Tagged(pw, t => t.StartsWith("version-install:")).Count != 10) eV += " rows";
+                if (Tagged(pw, t => t.StartsWith("version-row:")).Count != 12 || Tagged(pw, t => t.StartsWith("version-install:")).Count != 11) eV += " rows";
                 var tx = OfficialShots.AllTexts(pw).ToList();
                 if (!tx.Contains(VersionList.Label(l[0], l)) || !tx.Any(x => x.Contains(L.T("מותקנת עכשיו"))) || !tx.Contains(L.T("חזור לגרסה הזאת"))) eV += " texts";
                 string asked = null; VerEntry inst = null; ManagerWindow.TestInstall = x => inst = x;
-                ManagerWindow.TestAsk = (ti, m) => { asked = m; return 1; }; pw.InstallVersion(l[5]);
+                ManagerWindow.TestAsk = (ti, m) => { asked = m; return 1; }; pw.InstallVersion(l[6]);
                 if (inst != null || asked == null || !asked.Contains("v0.9.5-beta") || !asked.Contains("v" + Updater.Current)) eV += " cancel";
-                ManagerWindow.TestAsk = (ti, m) => { asked = m; return 0; }; pw.InstallVersion(l[5]); if (inst != l[5]) eV += " install";
+                ManagerWindow.TestAsk = (ti, m) => { asked = m; return 0; }; pw.InstallVersion(l[6]); if (inst != l[6]) eV += " install";
                 inst = null; pw.InstallVersion(l[0]); if (inst != null) eV += " current";
             }
             finally { try { if (pw != null) pw.Close(); } catch { } }
