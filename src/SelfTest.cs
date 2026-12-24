@@ -1900,7 +1900,7 @@ static class SelfTest
                     nestWin.NavigateTo(lvlC.id); nestWin.UpdateLayout(); Pump(20);
                     var liveBack = nestTag(nestWin, "navback");
                     chk("nested: a click on Back is inside the folder chrome", liveBack != null && nestWin.InsideChrome(liveBack) && !nestWin.InsideChrome(nestWin.DismissSurface));
-                    var outside = new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent };
+                    var outside = new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left) { RoutedEvent = System.Windows.Input.Mouse.MouseDownEvent };
                     nestWin.DismissSurface.RaiseEvent(outside); Pump(250);
                     chk("nested: clicking outside while nested deep closes the folder straight to the desktop", !nestWin.IsOpen && nestWin.Cfg.id == root.id);
                     nestWin.Present(); nestWin.UpdateLayout(); Pump(40);

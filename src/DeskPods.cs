@@ -1194,8 +1194,11 @@ class FolderWindow : Window
         root.Children.Add(layers);
         Content = root;
 
-        root.MouseLeftButtonDown += (s, e) =>
+        // MouseLeftButtonDown is a direct event: a click on the backdrop is re-raised on each parent, and a synthetic
+        // MouseLeftButtonDown on the backdrop never reaches this grid. MouseDown bubbles, so one handler sees both.
+        root.MouseDown += (s, e) =>
         {
+            if (e.ChangedButton != MouseButton.Left) return;
             if (e.Handled || menuOpen || busy > 0 || (DateTime.Now - menuClosedAt).TotalMilliseconds < 350) return;
             if (editing) { Focus(); return; }
             // The Back button, breadcrumbs and title sit above the glass panel. A click there is inside the folder, not a desktop dismiss.
