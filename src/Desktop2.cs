@@ -80,6 +80,7 @@ class DeskWidget : Window
         {
             var h = new WindowInteropHelper(this).Handle;
             int ex = Native.GetWindowLong(h, -20); Native.SetWindowLong(h, -20, ex | 0x80 | 0x08000000);
+            Native.SoftRender(this);
             ZGuard.Attach(this);
         };
         MouseEnter += (s, e) => { if (!dragging && !dh.Banding) Hov(true); };
@@ -111,7 +112,8 @@ class DeskWidget : Window
     public Rect CellRect { get { return new Rect(CurL, CurT, Metrics.M.CellW, Metrics.M.CellH); } }
     public void LoadIcon()
     {
-        img.Source = Item.Special ? Native.GetIcon(Item.Parse, 256) : IconCache.Get(Item.Path);
+        int px = 48; try { px = Math.Max(16, (int)Math.Ceiling(Metrics.M.Icon * Math.Max(1, Glass.Dpi()))); } catch { }
+        img.Source = Item.Special ? Native.GetIcon(Item.Parse, px) : IconCache.Get(Item.Path, px);
     }
     public void SetName(string n) { Item.Name = n; lbl.Text = n; Title = n; }
     public void ApplyMetrics()
@@ -345,7 +347,11 @@ class DesktopSurface : Window
 static class DeskDropPreview
 {
     public static long LastOverDesk;   // last DragOver on the bare desktop (an OLE drag over another target hides the frame)
-    static SnapPreview win; static IntPtr hwnd; static DragSnap snap; static bool always, hidden, vis; static Func<Native.POINT> cursor; static string what;
+    static SnapPreview win; static IntPtr hwnd; static DragSnap snap; static bool always, hidden, vis, nestHold; static Func<Native.POINT> cursor; static string what;
+    public static bool AllowInactiveForTest;
+    public static bool NestHold { get { return nestHold; } }
+    public static IntPtr Hwnd { get { return hwnd; } }
+    public static bool PreviewVisible { get { return vis && !nestHold && hwnd != IntPtr.Zero; } }
     static double dpi, cw, ch; static Action mover;
     static readonly List<double> gaps = new List<double>(); static long lastTs; static int moves; static readonly object gl = new object();
     public static bool Active { get { return win != null; } }
@@ -354,13 +360,15 @@ static class DeskDropPreview
         End(false);
         try
         {
-            var dh = DeskHost.Instance; if (dh == null || !dh.Active || (!dh.Host.Settings.snapPreview && cur == null)) return;
-            if (GameMode.Lite && cur == null) return;   // Game Mode lite: no landing frame (the drop still snaps to the grid)
+            var dh = DeskHost.Instance; if (dh == null || (!dh.Active && !AllowInactiveForTest) || (!AllowInactiveForTest && !dh.Host.Settings.snapPreview && cur == null)) return;
+            if (!AllowInactiveForTest && GameMode.Lite && cur == null) return;   // Game Mode lite: no landing frame (the drop still snaps to the grid)
             var m = Metrics.M; cw = m.CellW; ch = m.CellH; dpi = Glass.Dpi();
-            var pick = dh.SnapPickerFor(skipW, skipD);   // grid + occupied cells: one snapshot at drag start, read-only afterwards
+            Func<Rect, Point> pick = AllowInactiveForTest && !dh.Active
+                ? (Func<Rect, Point>)(want => new Point(want.X, want.Y))
+                : dh.SnapPickerFor(skipW, skipD);   // grid + occupied cells: one snapshot at drag start, read-only afterwards
             snap = new DragSnap((x, y) => { var p = pick(new Rect(x, y, cw, ch)); return new[] { p.X, p.Y }; });
             win = new SnapPreview(Gfx.Parse(dh.Host.Settings.accent)); win.Width = cw; win.Height = ch; win.Left = -20000;
-            always = alwaysShow; hidden = hide; cursor = cur; what = label; lock (gl) { gaps.Clear(); lastTs = 0; moves = 0; } vis = false;
+            always = alwaysShow; hidden = hide; nestHold = false; cursor = cur; what = label; lock (gl) { gaps.Clear(); lastTs = 0; moves = 0; } vis = false;
             if (hide) win.Opacity = 0;
             win.Show(); hwnd = new WindowInteropHelper(win).Handle;
             var myWin = win; mover = () => Frame(myWin); VsyncPump.Add(mover);
@@ -374,7 +382,7 @@ static class DeskDropPreview
         long now = Stopwatch.GetTimestamp();
         lock (gl) { if (lastTs != 0) gaps.Add((now - lastTs) * 1000.0 / Stopwatch.Frequency); lastTs = now; }
         Native.POINT p; var c = cursor; if (c != null) p = c(); else Native.GetCursorPos(out p);
-        bool show = always || (now - LastOverDesk) * 1000.0 / Stopwatch.Frequency < 250;
+        bool show = !nestHold && (always || (now - LastOverDesk) * 1000.0 / Stopwatch.Frequency < 250);
         double[] t; bool moved = snap.Update(p.x / dpi - cw / 2, p.y / dpi - ch / 2, out t);
         if (moved) lock (gl) moves++;
         if (t == null) return;
@@ -394,8 +402,20 @@ static class DeskDropPreview
             return string.Format("{0}: frame updates={1} median={2:0.0}ms (~{3:0}/s) p95={4:0.0}ms max={5:0.0}ms cell moves={6} (moved on the same refresh the cursor enters a new cell)", what, gaps.Count, med, 1000 / med, p95, o[o.Count - 1], moves);
         }
     }
+    // Hide the landing frame while a dragged folder is over a valid nest target, then let it resume on empty desktop.
+    public static void SetNestHold(bool on)
+    {
+        nestHold = on;
+        if (hwnd == IntPtr.Zero) return;
+        if (on)
+        {
+            vis = false;
+            try { VsyncPump.SetWindowPos(hwnd, IntPtr.Zero, -30000, -30000, 0, 0, VsyncPump.MoveFlags); } catch { }
+        }
+    }
     public static void End(bool log)
     {
+        nestHold = false;
         if (mover != null) { VsyncPump.Remove(mover); mover = null; }
         if (win == null) return;
         int n; lock (gl) n = gaps.Count;
@@ -457,6 +477,7 @@ class DeskSel
     public const string FolderPrefix = "af:";   // selection key of an app-folder widget (desktop item keys are paths, never start with this)
     public static string FKey(string id) { return FolderPrefix + id; }
     public static bool IsFolderKey(string k) { return k != null && k.StartsWith(FolderPrefix, StringComparison.Ordinal); }
+    public static string FolderIdOf(string k) { return IsFolderKey(k) ? k.Substring(FolderPrefix.Length) : null; }
     readonly HashSet<string> keys = new HashSet<string>();
     public int Count { get { return keys.Count; } }
     public bool Contains(string k) { return k != null && keys.Contains(k); }
@@ -591,7 +612,7 @@ class DeskHost
     DispatcherTimer binT; long binLast = -2; bool binInF;
     void BinTick()
     {
-        if (!Active || GameMode.Active) return;
+        if (!Active || GameMode.Active || IdlePower.Covered) return;
         bool inF = RecycleBin.InAnyFolder(); if (inF != binInF) { binInF = inF; try { Sync(); Reflow(false); PlaceAll(); } catch { } }   // taken out of its folder: back on the desktop
         DeskWidget w; if (!items.TryGetValue(RecycleBin.Parse.ToLowerInvariant(), out w)) return;
         long n = RecycleBin.Count(); bool full = n > 0, wasFull = binLast > 0;
@@ -715,7 +736,7 @@ class DeskHost
     public bool IsOurs(IntPtr h)
     {
         foreach (var w in Wins) if (new WindowInteropHelper(w).Handle == h) return true;
-        foreach (var w in Host.Widgets) if (new WindowInteropHelper(w).Handle == h) return true;
+        foreach (var w in Host.Widgets) if (w.Hwnd == h) return true;
         if (WidgetHost.IsOurs(h)) return true;
         return false;
     }
@@ -725,7 +746,7 @@ class DeskHost
         {
             IntPtr b = Native.DesktopLayer();
             if (surface != null) { var sh = new WindowInteropHelper(surface).Handle; if (sh != IntPtr.Zero) { PlaceAbove(sh, b); b = sh; } }
-            foreach (var w in Host.Widgets) { var h = new WindowInteropHelper(w).Handle; if (h != IntPtr.Zero) PlaceAbove(h, b); }
+            foreach (var w in Host.Widgets) { var h = w.Hwnd; if (h != IntPtr.Zero) PlaceAbove(h, b); }
             foreach (var w in WidgetHost.Windows) { var h = new WindowInteropHelper(w).Handle; if (h != IntPtr.Zero) PlaceAbove(h, b); }
             foreach (var w in items.Values) { var h = new WindowInteropHelper(w).Handle; if (h != IntPtr.Zero) PlaceAbove(h, b); }
         }
@@ -1119,6 +1140,18 @@ class DeskHost
     {
         var its = DeskSel.GroupItemKeys(anchor, group).Select(k => { DeskWidget d; return items.TryGetValue(k, out d) ? d : null; }).Where(x => x != null);
         int n = MoveItemsInto(f, its);
+        foreach (var k in group ?? new List<string>())
+        {
+            if (!DeskSel.IsFolderKey(k)) continue;
+            string id = DeskSel.FolderIdOf(k);
+            var moving = Store.Load(id);
+            if (moving != null && Nest.MoveInto(moving, f)) n++;
+        }
+        if (anchor != null && DeskSel.IsFolderKey(anchor))
+        {
+            var moving = Store.Load(DeskSel.FolderIdOf(anchor));
+            if (moving != null && Nest.MoveInto(moving, f)) n++;
+        }
         ClearSel(); Sync();
         return n;
     }
@@ -1129,9 +1162,14 @@ class DeskHost
             ReadLv();
             var target = FolderUnder(anchor, grpW, want);
             if (target != null)
-            {   // dropped on another app folder: the regular items move in, every app folder of the group stays exactly where it was
+            {   // dropped on another app folder: regular items move in, and dragged app folders nest when that cannot cycle
                 int n = MoveItemsInto(target.Cfg, grpD);
-                if (n > 0) target.Flash();
+                foreach (var fw in grpW.Concat(new[] { anchor }))
+                {
+                    if (fw == null || fw.Cfg == null || fw == target) continue;
+                    if (Nest.MoveInto(fw.Cfg, target.Cfg)) n++;
+                }
+                if (n > 0) { target.Flash(); try { Host.ReloadNow(); } catch { } }
                 ClearSel(); Sync();
                 return;
             }

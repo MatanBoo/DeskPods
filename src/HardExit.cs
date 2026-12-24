@@ -68,7 +68,7 @@ static class HardExit
             {
                 foreach (var k in new[] { "clock", "timer", "perf", "calendar", "music" })
                 {
-                    var c = new WCfg { on = true }; DeskCard w = k == "clock" ? (DeskCard)new ClockWidget(c) : k == "timer" ? new TimerWidget(c) : k == "perf" ? new PerfWidget(c) : k == "calendar" ? (DeskCard)new CalendarWidget(c) : new MusicWidget(c);
+                    var c = new WCfg { on = true }; DeskCard w = WidgetHost.MakeForTest(k, c);
                     w.Apply(c); w.Left = -30000; w.Top = -30000; w.ShowActivated = false; w.Show(); w.Left = -30000; wins.Add(w);
                 }
                 try { MediaCtl.Poll(null); } catch { }

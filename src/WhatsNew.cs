@@ -38,7 +38,7 @@ static class UpdateNotice
     // v0.9.5-beta highlights (Welcome button in Settings, live refresh) + the faster startup from v0.9.4 + the always-true "featherweight" line
     // v0.9.5: type-to-search, smart sort, folder color + symbol, settings backup, smooth mixed-refresh-rate animations
     // v0.10.0: Games folder, Game Mode, All folders view, smoothness, safe folder delete, Recycle Bin
-    public static readonly string[] Highlights = Release0142.LangKeys;   // v0.14.2
+    public static readonly string[] Highlights = Release0146.LangKeys;   // v0.14.6
 
     // pure decision (self-tested):
     //  * same lastSeenVersion as this build            -> no notice
@@ -351,5 +351,56 @@ static class Release0142
         "תוקנו 9 באגים של יציבות ודליפות משאבים מאחורי הקלעים, כולל תפריטי מערכת ויעדי גרירה, ניקוי מעקב כרטיס המסך, שמירת גיבוי של הווידג'טים, ניקוי מעקב הקבצים, ועוד.",
         "עבודה קלה ומהירה יותר ברקע: גופנים והשפה נשמרים בזיכרון, פחות ציור מיותר של ווידג'טים, וקוד שלא בשימוש הוסר.",
         "אותו מראה ואותה התנהגות. הכל עובד בדיוק כמו קודם, רק נקי וקל יותר.",
+    };
+}
+
+// ---------------------------------------------------------------- v0.14.3-beta: built-in "What's new" lines (all 9 languages, self-tested)
+static class Release0143
+{
+    // the version these lines describe: the self-test fails if the app version moves on without new lines
+    public const string Version = "0.14.3-beta";
+    public static readonly string[] LangKeys = {
+        "חיפוש בתוך האפליקציה לפי הגדרות, ווידג'טים, תיקיות וחנות. התאמות לשם מופיעות קודם, ומתחתיהן התאמות בתיאור.",
+        "מסך ההגדרות ממלא את החלון, עם עץ קטגוריות שנפתח ונסגר בצד.",
+        "קטגוריה בהגדרות נפתחת בגלילה למטה ונסגרת בגלילה למעלה. לחיצה על החץ סוגרת את הקטגוריה גם כשהיא העמוד הפתוח.",
+        "חיפוש ההגדרות הוא כפתור זכוכית מגדלת ליד הכותרת הגדרות, ומחפש בכל ההגדרות.",
+        "תוקן הבאג שבו הדף קפץ חזרה לראש אחרי לחיצה, גם בהגדרות וגם בווידג'טים.",
+        "הוסר התג \"מפתח\" מווידג'ט Discord.",
+        "תוקנה הבעיה שבה שני עותקים של DeskPods יכלו לרוץ יחד.",
+    };
+}
+
+// ---------------------------------------------------------------- v0.14.4-beta: built-in "What's new" lines (all 9 languages, self-tested)
+static class Release0144
+{
+    // the version these lines describe: the self-test fails if the app version moves on without new lines
+    public const string Version = "0.14.4-beta";
+    public static readonly string[] LangKeys = {
+        "מודולים בהגדרות: אפשר לכבות, למחוק או להתקין מחדש כל אחת מ-8 התכונות בנפרד (תיקיות שולחן העבודה, ווידג'טים, תיקיית משחקים, חיפוש בתוך התוכנה, תיקיות נעולות, ווידג'טים מהקהילה, סל המיחזור ומצב משחק).",
+        "אימות ותיקון בהגדרות, בעמוד אודות: בודק את DeskPods.exe, את קובצי המודולים ואת הווידג'טים מהקהילה שמותקנים, מדווח על בעיה, ומציע תיקון בלחיצה אחת עם גיבוי קודם.",
+        "כפתורים מהירים בעמוד אודות לפתיחת תיקיית הווידג'טים ותיקיית התוכנה.",
+        "תוויות אוטומטיות על ווידג'טים רשמיים ומהקהילה, שמראות אם הם מתחברים לאינטרנט ולאילו אתרים.",
+    };
+}
+
+// ---------------------------------------------------------------- v0.14.5-beta: built-in "What's new" lines (all 9 languages, self-tested)
+static class Release0145
+{
+    // the version these lines describe: the self-test fails if the app version moves on without new lines
+    public const string Version = "0.14.5-beta";
+    public static readonly string[] LangKeys = {
+        "פיצול מודולים אמיתי: כל 8 מודולי התכונות (תיקיות שולחן העבודה, ווידג'טים, תיקיית משחקים, חיפוש בתוך התוכנה, תיקיות נעולות, ווידג'טים מהקהילה, סל המיחזור ומצב משחק) נמצאים עכשיו בקובצי DLL נפרדים בתיקייה modules, במקום בתוך DeskPods.exe. DeskPods.exe קטן מכ־5.06 MB לכ־3.91 MB.",
+        "כיבוי או מחיקה של מודול מונעים עכשיו באמת את טעינת הקוד שלו. מודול שנמחק נשאר מוסר עד שמשתמשים בתיקון או בהתקנה מ-GitHub.",
+    };
+}
+
+// ---------------------------------------------------------------- v0.14.6-beta: built-in "What's new" lines (all 9 languages, self-tested)
+static class Release0146
+{
+    // the version these lines describe: the self-test fails if the app version moves on without new lines
+    public const string Version = "0.14.6-beta";
+    public static readonly string[] LangKeys = {
+        "תיקיות בתוך תיקיות: גוררים תיקייה על תיקייה אחרת, והיא גדלה עם טבעת הדגשה ותג +, או יוצרים תיקיית משנה בתוך תיקייה פתוחה. אפשר לקנן בלי הגבלת עומק. חץ החזרה ופירורי הלחם לוקחים צעד אחורה, ולחיצה על שולחן העבודה מחזירה ישר לשולחן העבודה מכל עומק.",
+        "שימוש נמוך בהרבה בזיכרון: כ-22–37 MB במנהל המשימות במקום כ-60–70 MB, עם אריחי תיקיות מהירים וחלקים יותר על שולחן העבודה ופחות עבודה ברקע.",
     };
 }

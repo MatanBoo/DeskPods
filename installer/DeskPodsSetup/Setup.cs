@@ -199,6 +199,16 @@ static class Core
         string ico = Path.Combine(dir, "deskpods.ico");
         using (var s = Res("deskpods.ico")) using (var fs = new FileStream(ico, FileMode.Create, FileAccess.Write)) s.CopyTo(fs);
         File.WriteAllText(Path.Combine(dir, "DeskPods RESTORE desktop.bat"), "@echo off\r\n\"%~dp0DeskPods.exe\" --restore-desktop\r\n", Encoding.ASCII);
+        string modDir = Path.Combine(dir, "modules");
+        Directory.CreateDirectory(modDir);
+        foreach (var name in new[] { "DeskPods.Folders.dll", "DeskPods.Widgets.dll", "DeskPods.Games.dll", "DeskPods.Search.dll", "DeskPods.Locked.dll", "DeskPods.Community.dll", "DeskPods.Recycle.dll", "DeskPods.GameMode.dll" })
+        {
+            string dest = Path.Combine(modDir, name);
+            string tmpMod = dest + ".new";
+            using (var gzMod = new GZipStream(Res(name + ".gz"), CompressionMode.Decompress))
+            using (var fsMod = new FileStream(tmpMod, FileMode.Create, FileAccess.Write)) gzMod.CopyTo(fsMod);
+            Retry(() => { if (File.Exists(dest)) File.Delete(dest); File.Move(tmpMod, dest); }, name);
+        }
         string un = Path.Combine(dir, "Uninstall.exe");
         if (!string.Equals(Path.GetFullPath(Self), un, StringComparison.OrdinalIgnoreCase)) Retry(() => File.Copy(Self, un, true), "Uninstall.exe");
 
@@ -292,6 +302,16 @@ static class Core
             string[] files = { "DeskPods.exe", "DeskPods.exe.bak", "DeskPods.exe.new", "deskpods.ico", "DeskPods RESTORE desktop.bat" };
             foreach (var f in files) { string fp = Path.Combine(dir, f); Retry(() => { if (File.Exists(fp)) File.Delete(fp); }, f); }
             try { foreach (var f in Directory.GetFiles(dir, "deskpods-*.profile")) File.Delete(f); } catch { }
+            try
+            {
+                string md = Path.Combine(dir, "modules");
+                if (Directory.Exists(md))
+                {
+                    foreach (var f in Directory.GetFiles(md, "DeskPods.*.dll")) File.Delete(f);
+                    if (Directory.GetFileSystemEntries(md).Length == 0) Directory.Delete(md);
+                }
+            }
+            catch { }
         }
         try { if (File.Exists(StartMenuLink)) File.Delete(StartMenuLink); } catch { }
         try { if (File.Exists(DesktopLink)) File.Delete(DesktopLink); } catch { }

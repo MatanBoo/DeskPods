@@ -50,6 +50,12 @@ jobs:
           $f = Get-Item .\DeskPods.exe
           Write-Host ("Size:   {0} bytes" -f $f.Length)
           Write-Host ("SHA256: {0}" -f (Get-FileHash .\DeskPods.exe -Algorithm SHA256).Hash)
+          $mods = @('DeskPods.Folders.dll','DeskPods.Widgets.dll','DeskPods.Games.dll','DeskPods.Search.dll','DeskPods.Locked.dll','DeskPods.Community.dll','DeskPods.Recycle.dll','DeskPods.GameMode.dll')
+          foreach ($name in $mods) {
+            $mp = Join-Path .\modules $name
+            if (-not (Test-Path $mp)) { Write-Error "$name was not produced"; exit 1 }
+            Write-Host ("Module {0}: {1} bytes" -f $name, (Get-Item $mp).Length)
+          }
 
       - name: Prepare runner environment for the self-test
         shell: powershell
@@ -121,6 +127,10 @@ jobs:
           $p = Start-Process $setup -ArgumentList @('--silent','--no-launch','--dir',$q) -Wait -PassThru
           Check ($p.ExitCode -eq 0) 'install exit code 0'
           Check (Test-Path "$dir\DeskPods.exe") 'DeskPods.exe installed'
+          $modNames = @('DeskPods.Folders.dll','DeskPods.Widgets.dll','DeskPods.Games.dll','DeskPods.Search.dll','DeskPods.Locked.dll','DeskPods.Community.dll','DeskPods.Recycle.dll','DeskPods.GameMode.dll')
+          $modsOk = $true
+          foreach ($name in $modNames) { if (-not (Test-Path "$dir\modules\$name")) { $modsOk = $false } }
+          Check $modsOk 'all 8 module DLLs installed'
           Check ((Get-FileHash "$dir\DeskPods.exe" -Algorithm SHA256).Hash -eq $want) 'installed DeskPods.exe is byte-identical to the built one (SHA-256)'
           Check ((Test-Path "$dir\deskpods.ico") -and (Test-Path "$dir\Uninstall.exe") -and (Test-Path "$dir\DeskPods RESTORE desktop.bat")) 'icon, Uninstall.exe and restore .bat installed'
           Check (Test-Path $lnk) 'Start Menu shortcut created'
@@ -214,6 +224,32 @@ jobs:
         run: |
           cat SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
+
+      - name: Check Install from GitHub and Verify asset names
+        shell: powershell
+        run: |
+          # Install from GitHub downloads releases/download/v<version>/<DeskPods.*.dll>
+          # and checks the hash against SHA256SUMS.txt. Verify reads the same sums file
+          # and repairs DeskPods.exe from DeskPods-v<version>.zip.
+          $dir = Join-Path (Get-Location) 'dist-ci\release'
+          $version = '${{ steps.version.outputs.version }}'
+          $sums = Get-Content (Join-Path $dir 'SHA256SUMS.txt')
+          $zip = Join-Path $dir ("DeskPods-v$version.zip")
+          if (-not (Test-Path (Join-Path $dir 'SHA256SUMS.txt'))) { Write-Error 'SHA256SUMS.txt missing'; exit 1 }
+          if (-not (Test-Path $zip)) { Write-Error "DeskPods-v$version.zip missing"; exit 1 }
+          if (-not (Test-Path (Join-Path $dir 'DeskPods.exe'))) { Write-Error 'DeskPods.exe missing'; exit 1 }
+          $mods = @('DeskPods.Folders.dll','DeskPods.Widgets.dll','DeskPods.Games.dll','DeskPods.Search.dll','DeskPods.Locked.dll','DeskPods.Community.dll','DeskPods.Recycle.dll','DeskPods.GameMode.dll')
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z = [IO.Compression.ZipFile]::OpenRead($zip)
+          try { $inside = @($z.Entries | ForEach-Object { $_.FullName.Replace('\','/') }) } finally { $z.Dispose() }
+          foreach ($name in $mods) {
+            if (-not (Test-Path (Join-Path $dir $name))) { Write-Error "$name is not a release file"; exit 1 }
+            if (-not ($sums | Where-Object { $_ -match ('^[0-9a-f]{64}  ' + [regex]::Escape($name) + '$') })) { Write-Error "SHA256SUMS.txt has no line for $name"; exit 1 }
+            if ($inside -notcontains ("modules/$name")) { Write-Error "DeskPods-v$version.zip is missing modules/$name"; exit 1 }
+          }
+          if (-not ($sums | Where-Object { $_ -match '^[0-9a-f]{64}  DeskPods\.exe$' })) { Write-Error 'SHA256SUMS.txt has no line for DeskPods.exe'; exit 1 }
+          if (-not ($sums | Where-Object { $_ -match ('^[0-9a-f]{64}  DeskPods-v' + [regex]::Escape($version) + '\.zip$') })) { Write-Error 'SHA256SUMS.txt has no line for the portable zip'; exit 1 }
+          Write-Host 'Release asset names match Install from GitHub and Verify'
 
       - name: Upload artifact (binaries + SHA256SUMS.txt)
         uses: actions/upload-artifact@v4
@@ -365,6 +401,25 @@ jobs:
           cat SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
 
+      - name: Check signed Install from GitHub and Verify asset names
+        shell: powershell
+        run: |
+          $dir = Join-Path (Get-Location) 'dist-signed'
+          $version = $env:VERSION
+          $sums = Get-Content (Join-Path $dir 'SHA256SUMS.txt')
+          $zip = Join-Path $dir ("DeskPods-v$version.zip")
+          $mods = @('DeskPods.Folders.dll','DeskPods.Widgets.dll','DeskPods.Games.dll','DeskPods.Search.dll','DeskPods.Locked.dll','DeskPods.Community.dll','DeskPods.Recycle.dll','DeskPods.GameMode.dll')
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z = [IO.Compression.ZipFile]::OpenRead($zip)
+          try { $inside = @($z.Entries | ForEach-Object { $_.FullName.Replace('\','/') }) } finally { $z.Dispose() }
+          foreach ($name in $mods) {
+            if (-not (Test-Path (Join-Path $dir $name))) { Write-Error "$name is not a signed release file"; exit 1 }
+            if (-not ($sums | Where-Object { $_ -match ('^[0-9a-f]{64}  ' + [regex]::Escape($name) + '$') })) { Write-Error "SHA256SUMS.txt has no line for $name"; exit 1 }
+            if ($inside -notcontains ("modules/$name")) { Write-Error "signed zip is missing modules/$name"; exit 1 }
+          }
+          if (-not ($sums | Where-Object { $_ -match '^[0-9a-f]{64}  DeskPods\.exe$' })) { Write-Error 'SHA256SUMS.txt has no line for DeskPods.exe'; exit 1 }
+          Write-Host 'Signed release asset names match Install from GitHub and Verify'
+
       - name: Upload signed release files
         uses: actions/upload-artifact@v4
         with:
@@ -379,3 +434,57 @@ jobs:
             dist-signed/DeskPods.exe
             dist-signed/DeskPods-Setup.exe
             dist-signed/DeskPods-v*.zip
+
+  # On a version tag, attach the files Install from GitHub and Verify download.
+  # The release stays a draft until it is published by hand. This job does not publish it.
+  release-assets:
+    name: Attach release assets
+    needs: [build, sign]
+    if: startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' && (needs.sign.result == 'success' || needs.sign.result == 'skipped')
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download the packaged release
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.sign.result == 'success' && format('DeskPods-signed-v{0}-{1}', needs.build.outputs.version, github.sha) || format('DeskPods-windows-{0}', github.sha) }}
+          path: release
+
+      - name: Attach module DLLs, SHA256SUMS.txt, and the other release files
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if ($env:TAG -ne "v$env:VERSION") { Write-Error "Tag $env:TAG does not match version v$env:VERSION"; exit 1 }
+          $dir = Join-Path (Get-Location) 'release'
+          $files = @(
+            'DeskPods-Setup.exe',
+            "DeskPods-v$env:VERSION.zip",
+            'DeskPods.exe',
+            'SHA256SUMS.txt',
+            'DeskPods.Folders.dll',
+            'DeskPods.Widgets.dll',
+            'DeskPods.Games.dll',
+            'DeskPods.Search.dll',
+            'DeskPods.Locked.dll',
+            'DeskPods.Community.dll',
+            'DeskPods.Recycle.dll',
+            'DeskPods.GameMode.dll'
+          )
+          foreach ($name in $files) {
+            if (-not (Test-Path (Join-Path $dir $name))) { Write-Error "release file missing: $name"; exit 1 }
+          }
+          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:TAG --repo $env:GITHUB_REPOSITORY --draft --title "DeskPods $env:TAG" --notes "Draft. Release notes are added before publishing."
+            if ($LASTEXITCODE -ne 0) { Write-Error "could not create draft release $env:TAG"; exit 1 }
+          }
+          $paths = $files | ForEach-Object { Join-Path $dir $_ }
+          gh release upload $env:TAG --repo $env:GITHUB_REPOSITORY --clobber @paths
+          if ($LASTEXITCODE -ne 0) { Write-Error "could not upload release assets"; exit 1 }
+          Write-Host "Attached release assets for $env:TAG"

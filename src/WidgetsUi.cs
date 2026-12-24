@@ -70,7 +70,8 @@ partial class ManagerWindow
         var root = new StackPanel { Margin = new Thickness(36, 30, 36, 30), Tag = "widget-page:" + k };
         root.Children.Add(UI.Lbl(WidgetStore.NameOf(k), 24, true, 1));
         string desc = DescOf(k) + (k.StartsWith("cw:") ? "\n" + L.T("ווידג'ט מהקהילה: לא רשמי ולא נבדק על ידי המפתח.") : "");
-        var sub = UI.Lbl(desc, 13, false, 0.6); sub.TextWrapping = TextWrapping.Wrap; sub.Margin = new Thickness(0, 4, 0, 16); root.Children.Add(sub);
+        var sub = UI.Lbl(desc, 13, false, 0.6); sub.TextWrapping = TextWrapping.Wrap; sub.Margin = new Thickness(0, 4, 0, 4); root.Children.Add(sub);
+        var net = NetLabel(k, wcfg); net.Margin = new Thickness(0, 0, 0, 16); root.Children.Add(net);
 
         var onT = Toggle(w.on, v => Wupd(k, x => { x.on = v; if (v) x.added = true; }, false)); onT.Tag = "toggle";
         string[] stl = { L.T("זכוכית"), L.T("בהיר"), L.T("כהה"), L.T("צבע הדגשה"), L.T("שקוף") };
@@ -109,7 +110,8 @@ partial class ManagerWindow
         else if (k.StartsWith("cw:")) root.Children.Add(CommunityOptions(k.Substring(3)));
         else root.Children.Add(Card(SRow(L.T("איך זה עובד"), L.T("הווידג'ט מציג את מה שמתנגן בכל אפליקציה שמופיעה בפקדי המדיה של Windows. הסרגל משנה את עוצמת השמע של Windows, וגלגלת העכבר עליו משנה אותה בעדינות."), new Border(), true)));
         var note = UI.Lbl(L.T("טיפ: לחיצה ימנית על ווידג'ט בשולחן העבודה פותחת תפריט עם הגדרות, נעילה והסתרה."), 12.5, false, 0.5); note.Margin = new Thickness(6, 16, 0, 0); root.Children.Add(note);
-        mainHost.Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = root, Focusable = false };
+        var page = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = root };
+        SetMainScroll(page, "widget:" + (widgetPage ?? ""));
     }
 
     FrameworkElement StocksOptions(WCfg w)

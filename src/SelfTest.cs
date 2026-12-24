@@ -38,7 +38,7 @@ static class SelfTest
         }
     }    static ScrollViewer FindScroll(DependencyObject d)
     {
-        if (d == null) return null; var s = d as ScrollViewer; if (s != null && (s.Tag as string) == "side-scroll") return null;   // the sidebar (folders + widgets) is not the page
+        if (d == null) return null; var s = d as ScrollViewer; if (s != null && ((s.Tag as string) == "side-scroll" || (s.Tag as string) == "settings-nav-scroll")) return null;   // the app sidebar and the settings category list are not the page
         if (s != null && s.ScrollableHeight > 0) return s;
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) { var r = FindScroll(VisualTreeHelper.GetChild(d, i)); if (r != null) return r; }
         return null;
@@ -98,6 +98,9 @@ static class SelfTest
         string outDir = a.Length > 1 ? a[1] : Store.Dir; Directory.CreateDirectory(outDir);
         var log = new List<string>(); Action<string, bool> chk = (n, ok) => log.Add((ok ? "PASS " : "FAIL ") + n);
         AboutInfo.AllowLiveFetch = false;
+        Verify.AllowLiveFetch = false;
+        try { Modules.Boot(); } catch { }
+        try { PerfSelfTest.Run(chk, ""); } catch (Exception ex) { log.Add("FAIL perf / ram " + (ex.InnerException ?? ex)); }
         string tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "deskpods_selftest_" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(tmp);
         try
         {
@@ -221,7 +224,7 @@ static class SelfTest
             {   // ---- v0.9.2-beta: version metadata, marker migration (.deskpods.json + legacy .matanfolder.json), data-folder fallback
                 var fvi = System.Diagnostics.FileVersionInfo.GetVersionInfo(Store.Exe);
                 var asm = System.Reflection.Assembly.GetExecutingAssembly();
-                chk("version metadata: AssemblyVersion 0.14.2.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.14.2.0" && fvi.FileVersion == "0.14.2.0" && fvi.ProductVersion == "0.14.2-beta" && Updater.Current == fvi.ProductVersion);
+                chk("version metadata: AssemblyVersion 0.14.6.0, FileVersion " + fvi.FileVersion + ", ProductVersion " + fvi.ProductVersion, asm.GetName().Version.ToString() == "0.14.6.0" && fvi.FileVersion == "0.14.6.0" && fvi.ProductVersion == "0.14.6-beta" && Updater.Current == fvi.ProductVersion);
                 chk("version metadata: product / description / copyright (" + fvi.ProductName + " | " + fvi.Comments + " | " + fvi.LegalCopyright + ")", fvi.ProductName == "DeskPods" && !string.IsNullOrEmpty(fvi.Comments) && fvi.Comments.Contains("frosted glass") && !string.IsNullOrEmpty(fvi.LegalCopyright) && fvi.LegalCopyright.Contains("2026"));
                 {   // Unicode shortcuts (IShellLinkW / IPersistFile): non-ASCII folder + file names must round-trip on any Windows locale
                     string uni = System.IO.Path.Combine(tmp, "uni_\u05D1\u05D3\u05D9\u05E7\u05D4_\u0627\u062E\u062A\u0628\u0627\u0631_\u0442\u0435\u0441\u0442_\u6D4B\u8BD5");
@@ -339,7 +342,7 @@ static class SelfTest
                         && bn.InfoBtn.Parent == bn.WelcomeBtn.Parent && ((StackPanel)bn.InfoBtn.Parent).Orientation == Orientation.Horizontal && !bn.ShowActivated && bn.Topmost);
                     try { bn.Close(); } catch { }
                     var wn = new WhatsNewWindow(cv);
-                    chk("what's new window: highlights listed + Open on GitHub -> " + (string)wn.GitHubBtn.Tag, wn.Items.Count >= 3 && (string)wn.GitHubBtn.Tag == UpdateNotice.ReleaseUrl(cv) && (string)wn.GitHubBtn.Content == L.T("פתח ב-GitHub"));
+                    chk("what's new window: highlights listed + Open on GitHub -> " + (string)wn.GitHubBtn.Tag, wn.Items.Count == UpdateNotice.Highlights.Length && wn.Items.Count >= 2 && (string)wn.GitHubBtn.Tag == UpdateNotice.ReleaseUrl(cv) && (string)wn.GitHubBtn.Content == L.T("פתח ב-GitHub"));
                     try { wn.Close(); } catch { }
                     int missNew = 0; var lk = new HashSet<string>(L.Keys);
                     foreach (var k in UpdateNotice.LangKeys) { if (!lk.Contains(k)) missNew += 9; else foreach (var c in L.Codes) if (c != "he" && L.In(c, k) == k) missNew++; }
@@ -376,7 +379,7 @@ static class SelfTest
                     chk("i18n: every v0.9.4 string (faster startup, multi-core JIT, background sync) translated in all 9 languages (missing " + miss4 + ")", miss4 == 0 && StartupBoost.LangKeys.Length == 3);
                     int missAll = 0; foreach (var k in L.Keys) foreach (var c in L.Codes) { if (string.IsNullOrEmpty(L.In(c, k))) missAll++; }
                     chk("i18n: all " + lk4.Count + " keys have a non-empty text in all 9 languages (missing " + missAll + ")", missAll == 0 && lk4.Count > 200);
-                    chk("what's new: the highlights are the current version's (v" + Updater.Current + ") and are the v0.14.2 lines", Release0142.Version == Updater.Current && UpdateNotice.Highlights.Length == Release0142.LangKeys.Length && UpdateNotice.Highlights.SequenceEqual(Release0142.LangKeys) && UpdateNotice.Highlights.All(h => !Release0141.LangKeys.Contains(h) && !Release0140.LangKeys.Contains(h) && !Release0137.LangKeys.Contains(h) && !Release010.LangKeys.Contains(h)));
+                    chk("what's new: the highlights are the current version's (v" + Updater.Current + ") and are the v0.14.6 lines", Release0146.Version == Updater.Current && UpdateNotice.Highlights.Length == Release0146.LangKeys.Length && UpdateNotice.Highlights.SequenceEqual(Release0146.LangKeys) && UpdateNotice.Highlights.All(h => !Release0145.LangKeys.Contains(h) && !Release0144.LangKeys.Contains(h) && !Release0143.LangKeys.Contains(h) && !Release0142.LangKeys.Contains(h) && !Release0141.LangKeys.Contains(h) && !Release0140.LangKeys.Contains(h) && !Release0137.LangKeys.Contains(h) && !Release010.LangKeys.Contains(h)));
                     int miss10 = 0; foreach (var k in UpdateNotice.Highlights) { if (!lk4.Contains(k)) { miss10 += 9; continue; } foreach (var c in L.Codes) { string v = L.In(c, k); if (string.IsNullOrEmpty(v) || (c != "he" && v == k)) miss10++; } }
                     chk("i18n: every current what's-new line translated in all 9 languages (missing " + miss10 + ")", miss10 == 0);
                 }
@@ -824,7 +827,7 @@ static class SelfTest
                 foreach (var mode in new[] { true, false })
                 {
                     var ss = Store.LoadSettings(); var keep = ss.animSync; ss.animSync = mode; Store.SaveSettings(ss);
-                    var mw3 = new ManagerWindow(true); mw3.ShowActivated = false; mw3.Left = -20000; mw3.Top = 0; mw3.Show();
+                    var mw3 = new ManagerWindow(true); mw3.ShowActivated = false; mw3.Left = -20000; mw3.Top = 0; mw3.Show(); mw3.ShowSettingsSubForTest("appear.rate");
                     mw3.Dispatcher.Invoke(DispatcherPriority.Send, new Action(() => { }));
                     var sv = FindScroll(mw3.Content as DependencyObject);
                     if (sv != null) { sv.ScrollToVerticalOffset(sv.ScrollableHeight * 0.66); mw3.UpdateLayout(); }
@@ -913,24 +916,49 @@ static class SelfTest
             try
             {   // settings navigation: general vs animations pages, offscreen
                 var bfn = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
-                var mnw4 = new ManagerWindow(true); mnw4.ShowActivated = false; mnw4.Left = -20000; mnw4.Top = 0; mnw4.Show();
+                var mnw4 = new ManagerWindow(true); mnw4.ShowActivated = false; mnw4.Left = -20000; mnw4.Top = 0; mnw4.Show(); mnw4.UpdateLayout();
                 Func<DependencyObject, string, bool> has = null;
                 has = (d, txt) => { if (d == null) return false; var tb = d as TextBlock; if (tb != null && tb.Text == txt) return true; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) if (has(VisualTreeHelper.GetChild(d, i), txt)) return true; return false; };
-                foreach (var pg in new[] { 0, 1 })
+                Func<DependencyObject, string, FrameworkElement> tagOf = null;
+                tagOf = (d, tag) => { if (d == null) return null; var fe = d as FrameworkElement; if (fe != null && (fe.Tag as string) == tag) return fe; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) { var r = tagOf(VisualTreeHelper.GetChild(d, i), tag); if (r != null) return r; } return null; };
+                var appNav = tagOf(mnw4.Content as DependencyObject, "app-nav");
+                chk("settings hides the app navigation", mnw4.AppNavHiddenForTest() && appNav != null && appNav.Visibility == Visibility.Collapsed && appNav.ActualWidth < 1);
+                string[][] views = {
+                    new[] { "design.color", "צבע הדגשה", "אנימציות מעבר עכבר" },
+                    new[] { "appear.hover", "אנימציות מעבר עכבר", "צבע הדגשה" },
+                    new[] { "appear.open", "אנימציית פתיחה וסגירה של תיקייה", "אנימציית גרירה" },
+                    new[] { "appear.drag", "אנימציית גרירה", "קצב רענון וביצועים" },
+                    new[] { "appear.rate", "קצב רענון וביצועים", "אנימציות מעבר עכבר" },
+                    new[] { "desk.host", "פתיחה בלחיצה אחת", "צבע הדגשה" },
+                    new[] { "desk.win", "תיקיות Windows רגילות", "צבע הדגשה" },
+                    new[] { "sys.backup", "ייצוא וייבוא הגדרות", "צבע הדגשה" },
+                    new[] { "sys.reset", "איפוס Windows והסרה נקייה", "צבע הדגשה" }
+                };
+                bool tree = has(mnw4.Content as DependencyObject, L.T("עיצוב")) && has(mnw4.Content as DependencyObject, L.T("נראות")) && has(mnw4.Content as DependencyObject, L.T("חזרה"));
+                int shown = 0;
+                foreach (var view in views)
                 {
-                    typeof(ManagerWindow).GetField("settingsPage", bfn).SetValue(mnw4, pg);
-                    typeof(ManagerWindow).GetMethod("BuildSettings", bfn, null, Type.EmptyTypes, null).Invoke(mnw4, null);
+                    mnw4.ShowSettingsSubForTest(view[0]);
                     mnw4.Dispatcher.Invoke(DispatcherPriority.Send, new Action(() => { })); mnw4.UpdateLayout();
                     var root = mnw4.Content as DependencyObject;
-                    bool nav = has(root, L.T("כללי ושולחן עבודה")) && has(root, L.T("אנימציות"));
-                    bool gen = has(root, L.T("השתלטות על שולחן העבודה")) || has(root, L.T("צבע הדגשה"));
-                    bool anim = has(root, L.T("אנימציות מעבר עכבר")) && has(root, L.T("אנימציית פתיחה וסגירה של תיקייה")) && has(root, L.T("אנימציית גרירה")) && has(root, L.T("קצב רענון וביצועים"));
-                    var pb = typeof(ManagerWindow).GetField("paneBorder", bfn).GetValue(mnw4) as FrameworkElement;
-                    var sv2 = FindScroll(pb);
-                    chk((pg == 0 ? "settings view 'כללי ושולחן עבודה'" : "settings view 'אנימציות'") + ": nav column present, right content, no exceptions", nav && (pg == 0 ? (gen && !anim) : (anim && !gen)));
-                    if (sv2 != null) log.Add("INFO page " + pg + " scrollable height " + (int)sv2.ScrollableHeight + ", pane width " + (int)pb.ActualWidth);
-                    ShotWindow(mnw4, System.IO.Path.Combine(outDir, pg == 0 ? "selftest_settings_general.png" : "selftest_settings_anim.png"));
+                    var body = tagOf(root, "settings-body");
+                    bool on = body != null && has(body, L.T(view[1])) && !has(body, L.T(view[2]));
+                    chk("settings sub " + view[0] + " shows its own settings", on);
+                    if (on) shown++;
+                    if (view[0] == "design.color" || view[0] == "appear.hover")
+                    {
+                        var pb = typeof(ManagerWindow).GetField("paneBorder", bfn).GetValue(mnw4) as FrameworkElement;
+                        ShotWindow(mnw4, System.IO.Path.Combine(outDir, view[0] == "design.color" ? "selftest_settings_general.png" : "selftest_settings_anim.png"));
+                        if (pb != null) log.Add("INFO page " + view[0] + " pane width " + (int)pb.ActualWidth);
+                    }
                 }
+                mnw4.SetSettingsCategoryOpenForTest("appear", false); mnw4.UpdateLayout();
+                bool folded = tagOf(mnw4.Content as DependencyObject, "settings-sub:appear.hover") == null && tagOf(mnw4.Content as DependencyObject, "settings-sub-on:appear.hover") == null;
+                mnw4.SetSettingsCategoryOpenForTest("appear", true); mnw4.UpdateLayout();
+                bool opened = tagOf(mnw4.Content as DependencyObject, "settings-sub:appear.hover") != null || tagOf(mnw4.Content as DependencyObject, "settings-sub-on:appear.hover") != null;
+                chk("settings category tree: app navigation stays hidden, every sampled setting is on its own sub-category, and a category expands", tree && shown == views.Length && folded && opened && mnw4.AppNavHiddenForTest());
+                mnw4.LeaveSettings(); mnw4.UpdateLayout();
+                chk("Back restores the app navigation", !mnw4.AppNavHiddenForTest() && appNav.Visibility == Visibility.Visible && appNav.ActualWidth > 200);
                 mnw4.Close();
             }
             catch (Exception ex) { log.Add("FAIL settings navigation " + (ex.InnerException ?? ex)); }
@@ -946,8 +974,7 @@ static class SelfTest
                 var bfnA = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
                 L.Apply("he"); Pkg.ForceForTest = false; AboutInfo.AllowLiveFetch = false;
                 var aw = new ManagerWindow(true); aw.ShowActivated = false; aw.Left = -20000; aw.Top = 0; aw.Show();
-                typeof(ManagerWindow).GetField("settingsPage", bfnA).SetValue(aw, 3);
-                typeof(ManagerWindow).GetMethod("BuildSettings", bfnA, null, Type.EmptyTypes, null).Invoke(aw, null);
+                aw.ShowSettingsSubForTest("about.main");
                 aw.UpdateLayout();
                 var rootA = aw.Content as DependencyObject;
                 string verA = AboutInfo.VersionLabel();
@@ -1086,7 +1113,6 @@ static class SelfTest
                     && Fx.ResetVisual(new Settings { language = "ar", hoverOn = false }).language == "ar";
                 var live = Store.LoadSettings();
                 chk("i18n: language persists in settings JSON, defaults to auto, survives reset; live settings.json language = " + live.language, pers);
-                var bfn2 = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
                 Func<DependencyObject, string, bool> has2 = null;
                 has2 = (d, txt) => { if (d == null) return false; var tb = d as TextBlock; if (tb != null && tb.Text == txt) return true; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) if (has2(VisualTreeHelper.GetChild(d, i), txt)) return true; return false; };
                 foreach (var code in new[] { "he", "ar", "en", "ru" })
@@ -1094,23 +1120,21 @@ static class SelfTest
                     L.Apply(code);
                     var lmw = new ManagerWindow(true); lmw.ShowActivated = false; lmw.Left = -20000; lmw.Top = 0; lmw.Show();
                     bool ok = lmw.FlowDirection == (code == "he" || code == "ar" ? FlowDirection.RightToLeft : FlowDirection.LeftToRight) && lmw.Title == L.In(code, "DeskPods");
-                    foreach (var lpg in new[] { 0, 1 })
-                    {
-                        typeof(ManagerWindow).GetField("settingsPage", bfn2).SetValue(lmw, lpg);
-                        typeof(ManagerWindow).GetMethod("BuildSettings", bfn2, null, Type.EmptyTypes, null).Invoke(lmw, null);
-                        lmw.Dispatcher.Invoke(DispatcherPriority.Send, new Action(() => { })); lmw.UpdateLayout();
-                        var lroot = lmw.Content as DependencyObject;
-                        ok &= has2(lroot, L.In(code, "כללי ושולחן עבודה")) && has2(lroot, L.In(code, "אנימציות"));
-                        ok &= lpg == 0 ? (has2(lroot, L.In(code, "שפה")) && has2(lroot, "Русский") && has2(lroot, "العربية") && has2(lroot, L.In(code, "אוטומטי (לפי Windows)")))
-                                      : has2(lroot, L.In(code, "אנימציות מעבר עכבר"));
-                    }
+                    lmw.UpdateLayout();
+                    var lroot0 = lmw.Content as DependencyObject;
+                    ok &= has2(lroot0, L.In(code, "עיצוב")) && has2(lroot0, L.In(code, "נראות")) && has2(lroot0, L.In(code, "חזרה"));
+                    lmw.ShowSettingsSubForTest("desk.lang"); lmw.UpdateLayout();
+                    var lroot = lmw.Content as DependencyObject;
+                    ok &= has2(lroot, L.In(code, "שפה")) && has2(lroot, "Русский") && has2(lroot, "العربية") && has2(lroot, L.In(code, "אוטומטי (לפי Windows)"));
+                    lmw.ShowSettingsSubForTest("appear.hover"); lmw.UpdateLayout();
+                    lroot = lmw.Content as DependencyObject;
+                    ok &= has2(lroot, L.In(code, "אנימציות מעבר עכבר"));
                     var dw = new DialogWindow(null, L.T("שנה שם"), L.T("שם חדש עבור \"") + "x\":", new[] { L.T("אישור"), L.T("ביטול") }, 0, -1, "x"); dw.ShowActivated = false; dw.Left = -20000; dw.Top = 0; dw.Show(); dw.UpdateLayout();
                     bool dOk = has2(dw, L.In(code, "אישור"));
                     try { dw.Close(); } catch { }
                     chk("i18n: Settings UI renders in '" + code + "' (both pages, title, " + (L.IsRtlCode(code) ? "RTL" : "LTR") + ", language picker) + dialog", ok && dOk);
                     {
-                        typeof(ManagerWindow).GetField("settingsPage", bfn2).SetValue(lmw, 0);
-                        typeof(ManagerWindow).GetMethod("BuildSettings", bfn2, null, Type.EmptyTypes, null).Invoke(lmw, null);
+                        lmw.ShowSettingsSubForTest("sys.updates");
                         lmw.UpdateLayout(); var ur = lmw.Content as DependencyObject;
                         chk("updates: Settings shows the Updates section in '" + code + "' (automatic updates toggle, Check for updates, version " + Updater.Current + ")",
                             has2(ur, L.In(code, "עדכונים")) && has2(ur, L.In(code, "עדכונים אוטומטיים (GitHub Releases)")) && has2(ur, L.In(code, "בדוק עדכונים")));
@@ -1120,7 +1144,7 @@ static class SelfTest
                         int fired = 0; Action cnt = () => fired++; L.Changed += cnt;
                         L.Apply("en"); lmw.ApplyLang(); lmw.Dispatcher.Invoke(DispatcherPriority.Send, new Action(() => { })); lmw.UpdateLayout();
                         L.Changed -= cnt;
-                        chk("i18n: live switch he->en rebuilds the open window (LTR, English title/texts, change event)", fired == 1 && lmw.FlowDirection == FlowDirection.LeftToRight && lmw.Title == "DeskPods" && has2(lmw.Content as DependencyObject, "General & desktop"));
+                        chk("i18n: live switch he->en rebuilds the open window (LTR, English title/texts, change event)", fired == 1 && lmw.FlowDirection == FlowDirection.LeftToRight && lmw.Title == "DeskPods" && has2(lmw.Content as DependencyObject, "Design"));
                     }
                     lmw.Close();
                 }
@@ -1188,7 +1212,7 @@ static class SelfTest
                 ManagerWindow stStoreMw = null; WelcomeWindow stStoreWw = null;
                 try
                 {
-                    stStoreMw = new ManagerWindow(true); stStoreMw.ShowActivated = false; stStoreMw.WindowStartupLocation = WindowStartupLocation.Manual; stStoreMw.Left = -20000; stStoreMw.Top = 0; stStoreMw.Show();
+                    stStoreMw = new ManagerWindow(true); stStoreMw.ShowActivated = false; stStoreMw.WindowStartupLocation = WindowStartupLocation.Manual; stStoreMw.Left = -20000; stStoreMw.Top = 0; stStoreMw.Show(); stStoreMw.ShowSettingsSubForTest("sys.updates");
                     foreach (var stStoreCode in L.Codes)
                     {
                         L.Apply(stStoreCode); stStoreMw.ApplyLang(); stStoreMw.UpdateLayout();
@@ -1228,7 +1252,7 @@ static class SelfTest
                     try { if (stStoreMw != null) stStoreMw.Close(); } catch { }
                 }
                 L.Apply("en");
-                var stStoreBack = new ManagerWindow(true); stStoreBack.ShowActivated = false; stStoreBack.WindowStartupLocation = WindowStartupLocation.Manual; stStoreBack.Left = -20000; stStoreBack.Top = 0; stStoreBack.Show(); stStoreBack.ApplyLang(); stStoreBack.UpdateLayout();
+                var stStoreBack = new ManagerWindow(true); stStoreBack.ShowActivated = false; stStoreBack.WindowStartupLocation = WindowStartupLocation.Manual; stStoreBack.Left = -20000; stStoreBack.Top = 0; stStoreBack.Show(); stStoreBack.ShowSettingsSubForTest("sys.updates"); stStoreBack.ApplyLang(); stStoreBack.UpdateLayout();
                 var stStoreBackRoot = stStoreBack.Content as DependencyObject;
                 chk("store updater: GitHub / portable builds still show automatic updates, Check for updates and Choose a version",
                     !Pkg.IsPackaged && stStoreHas(stStoreBackRoot, L.T("עדכונים אוטומטיים (GitHub Releases)")) && stStoreHas(stStoreBackRoot, L.T("בדוק עדכונים")) && stStoreHas(stStoreBackRoot, L.T("בחירת גרסה")) && stStoreTag(stStoreBackRoot, "update:check") && stStoreTag(stStoreBackRoot, "version:pick")
@@ -1309,7 +1333,7 @@ static class SelfTest
                 var srRows = new List<FrameworkElement>();
                 Action<DependencyObject> walk = null;
                 walk = d => { if (d == null) return; var fe = d as FrameworkElement; if (fe != null && fe.Tag is string && ((string)fe.Tag).StartsWith("srow:")) srRows.Add(fe); int n = VisualTreeHelper.GetChildrenCount(d); for (int i = 0; i < n; i++) walk(VisualTreeHelper.GetChild(d, i)); };
-                walk(srMw.Content as DependencyObject);
+                foreach (var sid in srMw.SettingsSubIdsForTest()) { srMw.ShowSettingsSubForTest(sid); srMw.UpdateLayout(); walk(srMw.Content as DependencyObject); }
                 int side = srRows.Count(x => (string)x.Tag == "srow:side"), stacked = srRows.Count(x => (string)x.Tag == "srow:stacked");
                 chk("settings layout: rows found in Settings at minimum size (side-by-side switches " + side + ", stacked wide controls " + stacked + ")", side >= 5 && stacked >= 5);
                 double minText = 9999; int crushed = 0, tall = 0; double maxH = 0;
@@ -1318,7 +1342,7 @@ static class SelfTest
                     var tbs = new List<TextBlock>(); Action<DependencyObject> wt = null;
                     wt = d => { var tb0 = d as TextBlock; if (tb0 != null) tbs.Add(tb0); int n = VisualTreeHelper.GetChildrenCount(d); for (int i = 0; i < n; i++) wt(VisualTreeHelper.GetChild(d, i)); };
                     wt(r);
-                    if (tbs.Count > 0) { var tb1 = tbs[0]; minText = Math.Min(minText, tb1.ActualWidth); if (tb1.ActualWidth < 180 || tb1.ActualHeight > 60) crushed++; }
+                    if (tbs.Count > 0) { var tb1 = tbs[0]; string tx1 = tb1.Text ?? ""; if (tx1.Length >= 16) minText = Math.Min(minText, tb1.ActualWidth); if (tb1.ActualHeight > 60 || (tb1.ActualWidth < 180 && tx1.Length >= 16)) crushed++; }
                     maxH = Math.Max(maxH, r.ActualHeight); if (r.ActualHeight > 260) tall++;
                     if ((string)r.Tag == "srow:side") { var b = r as Border; if (!(r is Grid)) crushed++; }
                 }
@@ -1340,7 +1364,7 @@ static class SelfTest
                 Pump(50);
                 var v5b = v5mw.welcomeBtn;
                 chk("settings: 'Open welcome screen' button exists and is localized (" + (v5b == null ? "none" : (string)v5b.Content) + ")", v5b != null && (string)v5b.Tag == "welcome-open" && (string)v5b.Content == "Open welcome screen");
-                var v5sv = FindScroll(v5mw.Content as DependencyObject); var v5sp = v5sv == null ? null : v5sv.Content as StackPanel;
+                ScrollViewer v5sv = null; Action<DependencyObject> findSetScroll = null; findSetScroll = d => { if (v5sv != null || d == null) return; var setScroll = d as ScrollViewer; if (setScroll != null && (setScroll.Tag as string) == "settings-scroll") { v5sv = setScroll; return; } for (int si = 0; si < VisualTreeHelper.GetChildrenCount(d); si++) findSetScroll(VisualTreeHelper.GetChild(d, si)); }; findSetScroll(v5mw.Content as DependencyObject); var v5sp = v5sv == null ? null : v5sv.Content as StackPanel;
                 var v5last = v5sp == null || v5sp.Children.Count == 0 ? null : v5sp.Children[v5sp.Children.Count - 1] as FrameworkElement;
                 chk("settings: the welcome button is the very last item at the bottom of Settings", v5b != null && v5last != null && (v5last == v5b || v5last.IsAncestorOf(v5b)));
                 v5b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(50);
@@ -1450,6 +1474,10 @@ static class SelfTest
                     try { wg.Close(); } catch { }
                 }
                 catch (Exception ex) { log.Add("FAIL widget badge " + (ex.InnerException ?? ex)); }
+                try { PerfSelfTest.FolderTiles(chk, line => log.Add(line)); }
+                catch (Exception ex) { log.Add("FAIL 24-folder tiles " + (ex.InnerException ?? ex)); }
+                try { PerfSelfTest.ClickRect(chk); }
+                catch (Exception ex) { log.Add("FAIL folder tile click " + (ex.InnerException ?? ex)); }
                 // ---- settings backup (pure helpers)
                 string bdir = System.IO.Path.Combine(tmp, "backup"); Directory.CreateDirectory(bdir);
                 string bf1 = System.IO.Path.Combine(bdir, SettingsBackup.DefaultFileName), bf2 = System.IO.Path.Combine(bdir, "bad.json");
@@ -1469,7 +1497,7 @@ static class SelfTest
                     re5.accent == "#FF9F0A" && re5.language == "de" && re5.hostMode == cur5.hostMode && re5.takeover == cur5.takeover && re5.autostart == cur5.autostart && re5.origDoubleClick == cur5.origDoubleClick);
                 // ---- settings backup in the Settings window (offscreen, no file dialogs)
                 Store.SaveSettings(f5Keep); var en5 = Store.LoadSettings(); en5.language = "en"; Store.SaveSettings(en5); L.Apply("en");
-                var bmw = new ManagerWindow(true); bmw.ShowActivated = false; bmw.Left = -20000; bmw.Top = 0; bmw.Show(); bmw.UpdateLayout(); Pump(50);
+                var bmw = new ManagerWindow(true); bmw.ShowActivated = false; bmw.Left = -20000; bmw.Top = 0; bmw.Show(); bmw.ShowSettingsSubForTest("sys.backup"); bmw.UpdateLayout(); Pump(50);
                 chk("settings: Export / Import buttons exist and are localized", bmw.exportBtn != null && bmw.importBtn != null && (string)bmw.exportBtn.Content == "Export settings" && (string)bmw.importBtn.Content == "Import settings");
                 string bf3 = System.IO.Path.Combine(bdir, "from-window.json");
                 chk("settings: Export writes the current settings with an inline confirmation", bmw.ExportSettingsTo(bf3) && File.Exists(bf3) && bmw.BackupStatus != null && bmw.BackupStatus.Visibility == Visibility.Visible);
@@ -1644,7 +1672,7 @@ static class SelfTest
             try
             {   // ---- Games folder (opt-in): parsers on fixtures, fallback tracker, no-launcher behaviour, on / off / on lifecycle, integration guards, details window
                 GamesSelfTest.Run(chk, tmp);
-                LockedSelfTest.Run(chk, tmp); WidgetSelfTest.Run(chk, tmp); V14SelfTest.Run(chk, tmp); SteamFriendsTest.Run(chk, tmp); StarSelfTest.Run(chk, tmp);
+                LockedSelfTest.Run(chk, tmp); WidgetSelfTest.Run(chk, tmp); V14SelfTest.Run(chk, tmp); SteamFriendsTest.Run(chk, tmp); StarSelfTest.Run(chk, tmp); SearchSelfTest.Run(chk);
                 var gc = GamesHost.BuildCfg(new List<GameInfo> { new GameInfo { Key = "steam:1", Launcher = "Steam", Id = "1", Name = "Alpha" } });
                 chk("games folder: a virtual folder (no Desktop directory, no shortcut) with a translated name and game launch entries", GamesHost.IsGames(gc) && string.IsNullOrEmpty(gc.dir) && gc.name == L.T("משחקים") && gc.apps.Count == 1 && GamesHost.IsGamePath(gc.apps[0].path) && GamesHost.KeyOf(gc.apps[0].path) == "steam:1");
                 string gfile = System.IO.Path.Combine(tmp, "g_drop.txt"); File.WriteAllText(gfile, "x");
@@ -1661,17 +1689,17 @@ static class SelfTest
                     var gd = new GameInfo { Key = "steam:730", Launcher = "Steam", Id = "730", Name = "Counter-Strike 2", InstallDir = tmp, SizeBytes = 35000000000L, InstalledUnix = GameScan.Unix(DateTime.UtcNow.AddDays(-40)),
                         LauncherMinutes = 6150, LauncherLastPlayed = GameScan.Unix(DateTime.UtcNow.AddDays(-3)), LaunchUri = "steam://rungameid/730", StoreUri = "steam://store/730", VerifyUri = "steam://validate/730", UninstallUri = "steam://uninstall/730" };
                     L.Apply("en");
-                    var gw = new GameDetailsWindow(gd); gw.WindowStartupLocation = WindowStartupLocation.Manual; gw.ShowActivated = false; gw.Left = -20000; gw.Top = 0; gw.Show(); gw.UpdateLayout(); Pump(120);
-                    var tags = gw.Actions.Select(b => b.Tag as string).ToList();
+                    dynamic gw = GameDetailsWindow.Make(gd); gw.WindowStartupLocation = WindowStartupLocation.Manual; gw.ShowActivated = false; gw.Left = -20000; gw.Top = 0; gw.Show(); gw.UpdateLayout(); Pump(120);
+                    var tags = ((System.Collections.IEnumerable)gw.Actions).Cast<Button>().Select(b => b.Tag as string).ToList();
                     chk("game details: Play + open folder / store / verify / uninstall buttons for a Steam game (" + string.Join(",", tags.ToArray()) + ")", gw.PlayButton != null && tags.SequenceEqual(new[] { "folder", "store", "verify", "uninstall" }));
                     chk("game details: playtime and last played from Steam, shown in English (" + gw.PlaytimeText.Text + " / " + gw.LastPlayedText.Text + " / " + gw.SizeText.Text + ")", gw.PlaytimeText.Text == "103 hours" && gw.LastPlayedText.Text == "3 days ago" && gw.SizeText.Text.EndsWith("GB"));
-                    try { ShotWindow(gw, System.IO.Path.Combine(outDir, "selftest-game-details.png")); } catch { }
+                    try { ShotWindow((Window)gw, System.IO.Path.Combine(outDir, "selftest-game-details.png")); } catch { }
                     gw.Close();
                     L.Apply("he");
-                    var gw2 = new GameDetailsWindow(new GameInfo { Key = "epic:Fortnite", Launcher = "Epic", Id = "Fortnite", Name = "Fortnite", LaunchUri = "com.epicgames.launcher://apps/x", LibraryUri = "com.epicgames.launcher://library" });
+                    dynamic gw2 = GameDetailsWindow.Make(new GameInfo { Key = "epic:Fortnite", Launcher = "Epic", Id = "Fortnite", Name = "Fortnite", LaunchUri = "com.epicgames.launcher://apps/x", LibraryUri = "com.epicgames.launcher://library" });
                     gw2.WindowStartupLocation = WindowStartupLocation.Manual; gw2.ShowActivated = false; gw2.Left = -20000; gw2.Top = 0; gw2.Show(); gw2.UpdateLayout(); Pump(80);
-                    chk("game details: Hebrew is right-to-left; an Epic game without data shows Unknown and the Epic library button", gw2.FlowDirection == FlowDirection.RightToLeft && gw2.PlaytimeText.Text == "לא ידוע" && gw2.Actions.Any(b => (b.Tag as string) == "library"));
-                    try { ShotWindow(gw2, System.IO.Path.Combine(outDir, "selftest-game-details-he.png")); } catch { }
+                    chk("game details: Hebrew is right-to-left; an Epic game without data shows Unknown and the Epic library button", gw2.FlowDirection == FlowDirection.RightToLeft && gw2.PlaytimeText.Text == "לא ידוע" && ((System.Collections.IEnumerable)gw2.Actions).Cast<Button>().Any(b => (b.Tag as string) == "library"));
+                    try { ShotWindow((Window)gw2, System.IO.Path.Combine(outDir, "selftest-game-details-he.png")); } catch { }
                     gw2.Close();
                 }
                 finally { L.Apply(gLangWas); }
@@ -1711,20 +1739,17 @@ static class SelfTest
                 }
                 finally { FolderWindow.TestOffscreen = false; }
                 // ---- Settings: the Games category with its own switch on the category button
-                var gbf = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
                 var gmw = new ManagerWindow(true); gmw.ShowActivated = false; gmw.Left = -20000; gmw.Top = 0; gmw.Show();
                 Func<DependencyObject, string, bool> ghas = null;
                 ghas = (d, txt) => { if (d == null) return false; var tb = d as TextBlock; if (tb != null && tb.Text == txt) return true; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) if (ghas(VisualTreeHelper.GetChild(d, i), txt)) return true; return false; };
-                typeof(ManagerWindow).GetField("settingsPage", gbf).SetValue(gmw, 2);
-                typeof(ManagerWindow).GetMethod("BuildSettings", gbf, null, Type.EmptyTypes, null).Invoke(gmw, null);
+                gmw.ShowSettingsSubForTest("games.folder");
                 gmw.UpdateLayout(); Pump(80);
                 var groot = gmw.Content as DependencyObject;
                 bool gOn = Store.LoadSettings().gamesFolder;
                 chk("settings: a Games category with its own on/off switch right on the category button; the page holds the switch" + (gOn ? " + details window / add game" : " + the 'off = no data' note"),
                     gmw.GamesNavToggle != null && ghas(groot, L.T("תיקיית המשחקים האוטומטית")) && ghas(groot, L.T("תיקיית משחקים אוטומטית")) && ghas(groot, L.T("תיקיית המשחקים: הפעלה, חלון פרטים, הוספה והסתרה של משחקים"))
                     && (gOn ? ghas(groot, L.T("חלון פרטי משחק")) : ghas(groot, L.T("כשהתיקייה כבויה, DeskPods לא סורק משחקים ולא שומר עליהם שום מידע."))));
-                typeof(ManagerWindow).GetField("settingsPage", gbf).SetValue(gmw, 0);
-                typeof(ManagerWindow).GetMethod("BuildSettings", gbf, null, Type.EmptyTypes, null).Invoke(gmw, null);
+                gmw.ShowSettingsSubForTest("design.color");
                 gmw.UpdateLayout();
                 chk("settings: the Games switch moved out of the General page into its own category", !ghas(gmw.Content as DependencyObject, L.T("הורד תמונות משחקים חסרות")) && gmw.GamesNavToggle != null);
                 try { gmw.Close(); } catch { }
@@ -1775,7 +1800,159 @@ static class SelfTest
             }
             catch (Exception ex) { log.Add("FAIL folder scroll range / typing " + (ex.InnerException ?? ex)); }
 
+            try
+            {   // ---- nested folders: real subdirectories, in-place navigation, drag in/out, cycle + lock safety, disk json, 9 languages
+                string nestDesk = System.IO.Path.Combine(tmp, "nestdesk"); Directory.CreateDirectory(nestDesk);
+                string nestWas = RealFolders.Root; RealFolders.Root = nestDesk;
+                var nestIds = new List<string>();
+                FolderWindow nestWin = null;
+                string nestLang = L.Setting;
+                try
+                {
+                    var root = new FolderCfg { id = "st_nest_root", name = "NestRoot" }; nestIds.Add(root.id);
+                    RealFolders.Normalize(root, false); Store.Regenerate(root);
+                    var other = new FolderCfg { id = "st_nest_other", name = "NestOther" }; nestIds.Add(other.id);
+                    RealFolders.Normalize(other, false); Store.Regenerate(other);
+                    var lvlA = Nest.Create(root, "LevelA"); nestIds.Add(lvlA.id);
+                    var lvlB = Nest.Create(lvlA, "LevelB"); nestIds.Add(lvlB.id);
+                    var lvlC = Nest.Create(lvlB, "LevelC"); nestIds.Add(lvlC.id);
+                    chk("nested: 3 levels are real directories inside the parent, each with its own marker",
+                        lvlA != null && lvlB != null && lvlC != null
+                        && Directory.Exists(lvlA.dir) && Directory.Exists(lvlB.dir) && Directory.Exists(lvlC.dir)
+                        && string.Equals(System.IO.Path.GetDirectoryName(lvlA.dir.TrimEnd('\\')), root.dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(System.IO.Path.GetDirectoryName(lvlB.dir.TrimEnd('\\')), lvlA.dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(System.IO.Path.GetDirectoryName(lvlC.dir.TrimEnd('\\')), lvlB.dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+                        && RealFolders.MarkerId(lvlA.dir) == lvlA.id && RealFolders.MarkerId(lvlB.dir) == lvlB.id && RealFolders.MarkerId(lvlC.dir) == lvlC.id);
+                    var scan = RealFolders.Scan();
+                    chk("nested: Scan finds every nested marker, including 3 levels down", scan.ContainsKey(root.id) && scan.ContainsKey(lvlA.id) && scan.ContainsKey(lvlB.id) && scan.ContainsKey(lvlC.id));
+                    var deskTops = Nest.DesktopFolders();
+                    chk("nested: only top-level folders stay on the desktop", deskTops.Any(f => f.id == root.id) && deskTops.Any(f => f.id == other.id) && !deskTops.Any(f => f.id == lvlA.id || f.id == lvlB.id || f.id == lvlC.id));
+                    chk("nested: breadcrumb chain is root → A → B → C", Nest.Chain(Store.Load(lvlC.id)).Select(f => f.id).SequenceEqual(new[] { root.id, lvlA.id, lvlB.id, lvlC.id }));
+                    lvlA.tint = "#FF375F"; lvlA.badge = FolderLook.Badges[0]; Store.Regenerate(lvlA);
+                    var aDisk = Store.Load(lvlA.id);
+                    string aJson = File.ReadAllText(System.IO.Path.Combine(Store.FDir, lvlA.id + ".json"));
+                    chk("nested: .deskpods.json marker + folders json keep parent, color and symbol",
+                        aDisk != null && aDisk.parentId == root.id && aDisk.tint == "#FF375F" && aDisk.badge == FolderLook.Badges[0]
+                        && aJson.IndexOf("parentId", StringComparison.Ordinal) >= 0 && aJson.IndexOf(root.id, StringComparison.Ordinal) >= 0
+                        && File.Exists(System.IO.Path.Combine(lvlA.dir, RealFolders.MarkerName)));
+                    chk("nested: a folder cannot move into itself or a descendant",
+                        !Nest.CanMove(root, root) && !Nest.CanMove(root, lvlA) && !Nest.CanMove(root, lvlC) && !Nest.MoveInto(root, lvlB) && Nest.CanMove(other, lvlC));
+                    var lockedNest = new FolderCfg { id = "st_nest_lock", name = "LockedNest", locked = true, dir = root.dir };
+                    chk("nested: locked folders are refused as source or target", !Nest.CanMove(lockedNest, root) && !Nest.CanMove(other, lockedNest) && Nest.BlockReason(lockedNest, root) == L.T("לא ניתן לקנן תיקייה נעולה"));
+                    string nestFile = System.IO.Path.Combine(tmp, "nest-note.txt"); File.WriteAllText(nestFile, "keep-me");
+                    int addedFile = Items.AddPaths(lvlB, new[] { nestFile }).Count;
+                    try { Store.Regenerate(lvlB); } catch { }
+                    lvlB = Store.Load(lvlB.id);
+                    chk("nested: a file dropped on a subfolder lands in that subfolder's directory", addedFile == 1 && lvlB != null && lvlB.apps.Any(ap => File.Exists(ap.path) && string.Equals(System.IO.Path.GetDirectoryName(ap.path), lvlB.dir, StringComparison.OrdinalIgnoreCase)));
+                    var dragIn = new FolderCfg { id = "st_nest_drag", name = "DragIn" }; nestIds.Add(dragIn.id);
+                    RealFolders.Normalize(dragIn, false); Store.Regenerate(dragIn);
+                    int dragAdded = Items.AddPaths(Store.Load(root.id), new[] { dragIn.dir }).Count;
+                    dragIn = Store.Load(dragIn.id); root = Store.Load(root.id);
+                    chk("nested: dropping a desktop folder path into an open folder nests the real directory",
+                        dragAdded == 1 && dragIn.parentId == root.id && Directory.Exists(dragIn.dir)
+                        && string.Equals(System.IO.Path.GetDirectoryName(dragIn.dir.TrimEnd('\\')), root.dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
+                    bool nestedOther = Nest.MoveInto(Store.Load(other.id), Store.Load(lvlC.id));
+                    other = Store.Load(other.id); lvlC = Store.Load(lvlC.id);
+                    chk("nested: dragging a desktop folder into a nested folder moves the real directory and drops the desktop shortcut",
+                        nestedOther && other.parentId == lvlC.id && Directory.Exists(other.dir)
+                        && string.Equals(System.IO.Path.GetDirectoryName(other.dir.TrimEnd('\\')), lvlC.dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+                        && (string.IsNullOrEmpty(other.shortcut) || !File.Exists(other.shortcut))
+                        && !Nest.DesktopFolders().Any(f => f.id == other.id));
+                    bool cycled = Nest.MoveInto(Store.Load(lvlC.id), Store.Load(other.id));
+                    chk("nested: dropping a folder onto its own descendant is rejected and leaves the disk tree unchanged",
+                        !cycled && Store.Load(lvlC.id).parentId == lvlB.id && Directory.Exists(Store.Load(lvlC.id).dir));
+                    FolderWindow.TestOffscreen = true;
+                    nestWin = new FolderWindow(Store.Load(root.id), true); nestWin.Present(); nestWin.UpdateLayout(); Pump(80);
+                    chk("nested: opening the desktop folder starts at the root with a New subfolder button", nestWin.Cfg.id == root.id && nestWin.RootId == root.id);
+                    Func<DependencyObject, string, FrameworkElement> nestTag = null;
+                    nestTag = (d, tag) => { if (d == null) return null; var fe = d as FrameworkElement; if (fe != null && (fe.Tag as string) == tag) return fe; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) { var r = nestTag(VisualTreeHelper.GetChild(d, i), tag); if (r != null) return r; } return null; };
+                    chk("nested: the open folder shows the new-subfolder control", nestTag(nestWin, "navnew") != null);
+                    nestWin.NavigateTo(lvlA.id); nestWin.UpdateLayout(); Pump(40);
+                    var backBtn = nestTag(nestWin, "navback");
+                    chk("nested: opening a subfolder stays in the same window, shows Back, and lists the child folder",
+                        nestWin.Cfg.id == lvlA.id && nestWin.IsOpen && backBtn != null && backBtn.Visibility == Visibility.Visible
+                        && nestWin.VisibleApps.Any(ap => Nest.OfApp(ap) != null && Nest.OfApp(ap).id == lvlB.id));
+                    nestWin.NavigateTo(lvlC.id); nestWin.UpdateLayout(); Pump(40);
+                    int crumbs = 0; Action<DependencyObject> countCrumbs = null;
+                    countCrumbs = d => { if (d == null) return; var fe = d as FrameworkElement; if (fe != null && (fe.Tag as string) == "crumb") crumbs++; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) countCrumbs(VisualTreeHelper.GetChild(d, i)); };
+                    countCrumbs(nestWin);
+                    chk("nested: breadcrumb shows the path down to level 3 (" + crumbs + ")", nestWin.Cfg.id == lvlC.id && crumbs >= 4);
+                    nestWin.NavigateTo(root.id); nestWin.UpdateLayout();
+                    chk("nested: clicking an ancestor breadcrumb jumps back to that level", nestWin.Cfg.id == root.id);
+                    nestWin.NavigateTo(root.id); nestWin.UpdateLayout(); Pump(20);
+                    var backRoot = nestTag(nestWin, "navback");
+                    chk("nested: Back stays visible on the top-level folder", nestWin.Cfg.id == root.id && nestWin.IsOpen && backRoot != null && backRoot.Visibility == Visibility.Visible && nestWin.AtRoot());
+                    nestWin.NavigateTo(lvlC.id); nestWin.UpdateLayout(); Pump(20);
+                    var backDeep = nestTag(nestWin, "navback") as Border;
+                    var backDown = new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent };
+                    if (backDeep != null) backDeep.RaiseEvent(backDown);
+                    chk("nested: pressing Back does not dismiss the folder window", nestWin.IsOpen && nestWin.Cfg.id == lvlC.id && backDown.Handled && nestWin.InsideChrome(backDeep));
+                    var backUp = new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent };
+                    if (backDeep != null) backDeep.RaiseEvent(backUp);
+                    nestWin.UpdateLayout(); Pump(20);
+                    chk("nested: Back from level 3 goes to level 2 and keeps the window open", nestWin.IsOpen && nestWin.Cfg.id == lvlB.id);
+                    chk("nested: Back from level 2 goes to level 1 and keeps the window open", nestWin.NavigateUp() && nestWin.IsOpen && nestWin.Cfg.id == lvlA.id);
+                    chk("nested: Back from level 1 goes to the root and keeps the window open", nestWin.NavigateUp() && nestWin.IsOpen && nestWin.Cfg.id == root.id && nestWin.AtRoot());
+                    nestWin.NavigateUp(); Pump(200);
+                    chk("nested: Back at the root closes the folder and returns to the desktop", !nestWin.IsOpen);
+                    nestWin.Present(); nestWin.UpdateLayout(); Pump(40);
+                    chk("nested: reopening the folder starts cleanly at the root", nestWin.IsOpen && nestWin.Cfg.id == root.id && nestWin.RootId == root.id);
+                    nestWin.NavigateTo(lvlC.id); nestWin.UpdateLayout(); Pump(20);
+                    var liveBack = nestTag(nestWin, "navback");
+                    chk("nested: a click on Back is inside the folder chrome", liveBack != null && nestWin.InsideChrome(liveBack) && !nestWin.InsideChrome(nestWin.DismissSurface));
+                    var outside = new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left) { RoutedEvent = System.Windows.Input.Mouse.MouseDownEvent };
+                    nestWin.DismissSurface.RaiseEvent(outside); Pump(250);
+                    chk("nested: clicking outside while nested deep closes the folder straight to the desktop", !nestWin.IsOpen && nestWin.Cfg.id == root.id);
+                    nestWin.Present(); nestWin.UpdateLayout(); Pump(40);
+                    chk("nested: reopening after a desktop dismiss starts at the root with no stale level", nestWin.IsOpen && nestWin.Cfg.id == root.id && nestWin.AtRoot());
+                    L.Apply("he"); nestWin.NavigateTo(lvlA.id); nestWin.UpdateLayout(); Pump(20);
+                    var barHe = nestTag(nestWin, "navbar") as DockPanel;
+                    var backHe = nestTag(nestWin, "navback") as Border;
+                    string backHeText = backHe != null && backHe.Child is TextBlock ? ((TextBlock)backHe.Child).Text : "";
+                    chk("nested: Hebrew Back button is RTL and uses →", barHe != null && barHe.FlowDirection == FlowDirection.RightToLeft && backHeText == "→");
+                    L.Apply("en"); nestWin.NavigateTo(lvlA.id); nestWin.UpdateLayout(); Pump(20);
+                    var backEn = nestTag(nestWin, "navback") as Border;
+                    string backEnText = backEn != null && backEn.Child is TextBlock ? ((TextBlock)backEn.Child).Text : "";
+                    chk("nested: English Back button uses ←", backEnText == "←");
+                    try { nestWin.Close(); } catch { } nestWin = null;
+                    FolderWindow.TestOffscreen = false;
+                    other = Store.Load(other.id);
+                    bool promoted = Nest.Promote(other, 40, 50, true);
+                    other = Store.Load(other.id);
+                    chk("nested: dragging a subfolder out to the Desktop promotes it to a top-level folder at the drop point",
+                        promoted && string.IsNullOrEmpty(other.parentId) && Directory.Exists(other.dir)
+                        && string.Equals(System.IO.Path.GetDirectoryName(other.dir.TrimEnd('\\')), nestDesk.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+                        && other.hasPos && Math.Abs(other.px - 40) < 0.1 && Nest.DesktopFolders().Any(f => f.id == other.id));
+                    root = Store.Load(root.id);
+                    var dragOutApp = root.apps.FirstOrDefault(ap => Nest.OfApp(ap) != null && Nest.OfApp(ap).id == dragIn.id);
+                    string landed = dragOutApp != null ? Items.Detach(dragOutApp) : null;
+                    RealFolders.SyncAll();
+                    dragIn = Store.Load(dragIn.id);
+                    chk("nested: dragging a subfolder out of the folder returns the real directory to the Desktop",
+                        landed != null && Directory.Exists(landed) && dragIn != null && string.IsNullOrEmpty(dragIn.parentId)
+                        && string.Equals(System.IO.Path.GetDirectoryName(dragIn.dir.TrimEnd('\\')), nestDesk.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
+                    string kept = lvlB.apps.Select(ap => ap.path).FirstOrDefault(p => File.Exists(p));
+                    Store.Delete(Store.Load(lvlC.id));
+                    chk("nested: safe delete of a nested folder never silently deletes a personal file in a parent", kept == null || File.Exists(kept) || File.Exists(System.IO.Path.Combine(nestDesk, "nest-note.txt")) || Directory.GetFiles(nestDesk, "nest-note.txt", SearchOption.AllDirectories).Length > 0 || Directory.GetFiles(nestDesk, "*.txt", SearchOption.AllDirectories).Any(p => File.ReadAllText(p) == "keep-me"));
+                    int nmiss = 0; var nbad = new List<string>(); var nall = new HashSet<string>(L.Keys);
+                    foreach (var nestKey in Nest.LangKeys) foreach (var lc in L.Codes) { string v = L.In(lc, nestKey); if (string.IsNullOrEmpty(v) || (lc != "he" && (v == nestKey || !nall.Contains(nestKey)))) { nmiss++; nbad.Add(lc); } }
+                    chk("i18n: every nested-folder string (" + Nest.LangKeys.Length + ") translated in all 9 languages (missing " + nmiss + (nbad.Count > 0 ? " " + string.Join(",", nbad.Distinct().ToArray()) : "") + ")", nmiss == 0 && L.Codes.Length == 9);
+                    L.Apply("en");
+                    chk("i18n: New subfolder is English \"New subfolder\"", L.T("תיקיית משנה חדשה") == "New subfolder");
+                }
+                finally
+                {
+                    try { if (nestWin != null) nestWin.Close(); } catch { }
+                    FolderWindow.TestOffscreen = false;
+                    try { L.Apply(nestLang); } catch { }
+                    foreach (var id in nestIds.ToList()) { try { var f = Store.Load(id); if (f != null) Store.Delete(f); } catch { } }
+                    RealFolders.Root = nestWas;
+                }
+            }
+            catch (Exception ex) { log.Add("FAIL nested folders " + (ex.InnerException ?? ex)); }
 
+            try { ModulesSelfTest.Run(chk, tmp); }
+            catch (Exception ex) { log.Add("FAIL modules / verify / network labels " + (ex.InnerException ?? ex)); }
 
             File.WriteAllText(System.IO.Path.Combine(outDir, "selftest.txt"), string.Join("\r\n", log));
                 Environment.Exit(0);

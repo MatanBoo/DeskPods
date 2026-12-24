@@ -36,6 +36,12 @@ try {
   foreach ($f in @('deskpods.ico', 'README.md', 'LICENSE', 'SECURITY.md', 'CODE_SIGNING_POLICY.md', 'DeskPods RESTORE desktop.bat')) {
     Copy-Item -LiteralPath (Join-Path $root $f) -Destination $stage
   }
+  $modSrc = Join-Path $root 'modules'
+  if (Test-Path $modSrc) {
+    $modDst = Join-Path $stage 'modules'
+    New-Item -ItemType Directory -Force -Path $modDst | Out-Null
+    Get-ChildItem $modSrc -Filter 'DeskPods.*.dll' | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $modDst }
+  }
   $zipName = "DeskPods-v$Version.zip"
   $zip = Join-Path $OutDir $zipName
   Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Force
@@ -47,8 +53,31 @@ try {
   Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-$names = @('DeskPods-Setup.exe', $zipName, 'DeskPods.exe')
-$lines = foreach ($n in $names) { '{0}  {1}' -f (Get-FileHash (Join-Path $OutDir $n) -Algorithm SHA256).Hash.ToLowerInvariant(), $n }
+# Install from GitHub and Verify download these exact release asset names:
+#   SHA256SUMS.txt
+#   DeskPods.Folders.dll DeskPods.Widgets.dll DeskPods.Games.dll DeskPods.Search.dll
+#   DeskPods.Locked.dll DeskPods.Community.dll DeskPods.Recycle.dll DeskPods.GameMode.dll
+# Repair of DeskPods.exe downloads DeskPods-v<version>.zip. The DLL names are the bare file names, not a modules/ path.
+$wantMods = @(
+  'DeskPods.Folders.dll', 'DeskPods.Widgets.dll', 'DeskPods.Games.dll', 'DeskPods.Search.dll',
+  'DeskPods.Locked.dll', 'DeskPods.Community.dll', 'DeskPods.Recycle.dll', 'DeskPods.GameMode.dll'
+)
+$modOut = Join-Path $OutDir 'modules'
+New-Item -ItemType Directory -Force -Path $modOut | Out-Null
+$modNames = @()
+foreach ($n in $wantMods) {
+  $src = Join-Path (Join-Path $root 'modules') $n
+  if (-not (Test-Path $src)) { throw "missing module $n (run build.ps1 first)" }
+  Copy-Item -LiteralPath $src -Destination $modOut
+  Copy-Item -LiteralPath $src -Destination $OutDir
+  $modNames += $n
+}
+$names = @('DeskPods-Setup.exe', $zipName, 'DeskPods.exe') + $modNames
+$lines = foreach ($n in $names) {
+  $p = Join-Path $OutDir $n
+  if (-not (Test-Path $p)) { $p = Join-Path $modOut $n }
+  '{0}  {1}' -f (Get-FileHash $p -Algorithm SHA256).Hash.ToLowerInvariant(), $n
+}
 [IO.File]::WriteAllText((Join-Path $OutDir 'SHA256SUMS.txt'), (($lines -join "`n") + "`n"), [Text.Encoding]::ASCII)
 
 Write-Host "Packaged DeskPods v$Version into $OutDir"
