@@ -19,49 +19,26 @@ using ComIDataObject = System.Runtime.InteropServices.ComTypes.IDataObject;
 // closed tile holds no persistent GDI objects, pixel buffers, or WPF D3D surface. FolderWindow still opens on click.
 static class TilePainter
 {
-    static HwndSource src;
-    static Canvas root;
     static DispatcherTimer pump;
     static readonly HashSet<Widget> live = new HashSet<Widget>();
+    static bool rendering;
 
-    public static void Ensure()
+    // Tile visuals stay detached. A timer advances hover/press tweens and repaints only while they run.
+    public static void Watch(Widget w)
     {
-        if (src != null) return;
-        var p = new HwndSourceParameters("DeskPodsTilePainter")
+        if (w == null) return;
+        if (pump == null)
         {
-            Width = 8,
-            Height = 8,
-            PositionX = -32000,
-            PositionY = -32000,
-            WindowStyle = unchecked((int)0x80000000),
-            ExtendedWindowStyle = 0x80 | 0x08000000 | 0x20 | 0x80000,
-            UsesPerPixelOpacity = true
-        };
-        src = new HwndSource(p);
-        try { if (src.CompositionTarget != null) src.CompositionTarget.RenderMode = RenderMode.SoftwareOnly; } catch { }
-        root = new Canvas { Width = 8, Height = 8, Background = Brushes.Transparent };
-        src.RootVisual = root;
-        pump = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-        pump.Tick += (s, e) => Tick();
-    }
-
-    public static void Attach(Widget w, FrameworkElement vis)
-    {
-        if (w == null || vis == null) return;
-        Ensure();
-        try
-        {
-            if (vis.Parent == null) root.Children.Add(vis);
-            live.Add(w);
-            if (pump != null && !pump.IsEnabled) pump.Start();
+            pump = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+            pump.Tick += (s, e) => Tick();
         }
-        catch { }
+        live.Add(w);
+        if (!pump.IsEnabled) pump.Start();
     }
 
-    public static void Detach(Widget w, FrameworkElement vis)
+    public static void Unwatch(Widget w)
     {
         live.Remove(w);
-        try { if (vis != null && vis.Parent == root) root.Children.Remove(vis); } catch { }
         if (live.Count == 0 && pump != null) pump.Stop();
     }
 
@@ -70,10 +47,11 @@ static class TilePainter
         bool any = false;
         foreach (var w in new List<Widget>(live))
         {
-            if (w == null || !w.IsVisible) continue;
+            if (w == null || !w.IsVisible) { live.Remove(w); continue; }
+            w.StepAnim();
             w.Paint();
             if (w.Animating) any = true;
-            else { Detach(w, w.VisualRoot); w.ReleaseIdleLook(); }
+            else { live.Remove(w); w.ReleaseIdleLook(); }
         }
         if (!any && pump != null) pump.Stop();
     }
@@ -87,9 +65,13 @@ static class TilePainter
     public static bool Render(FrameworkElement vis, double dipW, double dipH, double dpi, out int pw, out int ph, out byte[] bits, out int stride)
     {
         pw = ph = stride = 0; bits = null;
-        if (vis == null) return false;
+        if (vis == null || rendering) return false;
+        rendering = true;
+        try
+        {
         pw = Math.Max(1, (int)Math.Round(dipW * dpi));
         ph = Math.Max(1, (int)Math.Round(dipH * dpi));
+        // The tile visual stays detached, so RenderTargetBitmap.Render has no parent offset and cannot re-enter layout.
         vis.Measure(new Size(dipW, dipH));
         vis.Arrange(new Rect(0, 0, dipW, dipH));
         vis.UpdateLayout();
@@ -97,30 +79,15 @@ static class TilePainter
         // surface from the previous tile would otherwise show through transparent pixels.
         scratchRtb = new RenderTargetBitmap(pw, ph, 96.0 * dpi, 96.0 * dpi, PixelFormats.Pbgra32);
         scratchW = pw; scratchH = ph;
-        // RenderTargetBitmap.Render(vis) applies parent offsets once the tile visual is attached to the
-        // animation HwndSource. Detach for the paint so the bitmap stays put, then put the visual back.
-        // A VisualBrush of this detached tree can come out fully transparent on real Windows 11 DWM.
-        var hostPanel = vis.Parent as Panel;
-        int hostIndex = hostPanel != null ? hostPanel.Children.IndexOf(vis) : -1;
-        if (hostPanel != null && hostIndex >= 0) hostPanel.Children.Remove(vis);
-        try
-        {
-            vis.Measure(new Size(dipW, dipH));
-            vis.Arrange(new Rect(0, 0, dipW, dipH));
-            vis.UpdateLayout();
-            scratchRtb.Render(vis);
-        }
-        finally
-        {
-            if (hostPanel != null && hostIndex >= 0 && vis.Parent == null)
-                hostPanel.Children.Insert(Math.Min(hostIndex, hostPanel.Children.Count), vis);
-        }
+        scratchRtb.Render(vis);
         stride = pw * 4;
         int need = stride * ph;
         if (scratchBits == null || scratchBits.Length < need) scratchBits = new byte[need];
         scratchRtb.CopyPixels(scratchBits, stride, 0);
         bits = scratchBits;
         return true;
+        }
+        finally { rendering = false; }
     }
 
     // One DC + DIB for every tile blit. UpdateLayeredWindow copies the pixels, so the scratch can be reused immediately.
@@ -228,14 +195,17 @@ class Widget
     public FolderCfg Cfg; readonly HostApp host;
     readonly System.Windows.Controls.Image img; readonly TextBlock lbl; readonly Border hover, dropHalo, selB; readonly Grid grid;
     readonly ScaleTransform sc = new ScaleTransform(1, 1); readonly TranslateTransform lift = new TranslateTransform(); readonly TranslateTransform slide = new TranslateTransform();
-    bool down, moved, glow, ctrlDown, tracking; Native.POINT sp; double sl, sTop; double dpi = 1; public double curL, curT;
+    bool down, moved, glow, ctrlDown, tracking, hovered; Native.POINT sp; double sl, sTop; double dpi = 1; public double curL, curT;
+    static Widget hoveredTile;
+    readonly List<TileTween> tweens = new List<TileTween>();
+    Border flashBadge; ScaleTransform flashScale; DateTime flashUntil = DateTime.MinValue;
     public static double WW = 108, WH = 124; StackPanel stp;
     readonly TextBlock badgeTb; readonly StackPanel nameRow;
     public TextBlock BadgeLabel { get { return badgeTb; } }
     string lookKey;
     readonly Grid wrap;
     public FrameworkElement VisualRoot { get { return wrap; } }
-    IntPtr hwnd; bool shown; double opacity = 1; DateTime animUntil = DateTime.MinValue;
+    IntPtr hwnd; bool shown; double opacity = 1;
     public IntPtr Hwnd { get { return hwnd; } }
     public bool IsVisible { get { return shown && hwnd != IntPtr.Zero && IsWindowVisible(hwnd); } }
     public Visibility Visibility
@@ -257,7 +227,8 @@ class Widget
         get { return opacity; }
         set { opacity = Math.Max(0, Math.Min(1, value)); Paint(); }
     }
-    public bool Animating { get { return DateTime.UtcNow < animUntil; } }
+    public bool IsHovered { get { return hovered; } }
+    public bool Animating { get { return tweens.Count > 0 || DateTime.UtcNow < flashUntil; } }
 
     static string LookKey(FolderCfg c, string accent)
     {
@@ -319,7 +290,7 @@ class Widget
         nameRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, FlowDirection = L.Flow };
         nameRow.Children.Add(badgeTb); nameRow.Children.Add(lbl);
         st.Children.Add(img); st.Children.Add(nameRow); grid.Children.Add(st);
-        wrap = new Grid { Width = WW, Height = WH, RenderTransform = slide }; wrap.Children.Add(grid);
+        wrap = new Grid { Width = WW, Height = WH, RenderTransform = slide, RenderTransformOrigin = new Point(0.5, 0.5) }; wrap.Children.Add(grid);
         TextOptions.SetTextFormattingMode(wrap, TextFormattingMode.Display);
         Refresh(cfg); ApplyMetrics();
 
@@ -344,7 +315,8 @@ class Widget
     public void Close()
     {
         shown = false;
-        TilePainter.Detach(this, wrap);
+        ClearHover();
+        TilePainter.Unwatch(this);
         if (hwnd != IntPtr.Zero)
         {
             try { RevokeDragDrop(hwnd); } catch { }
@@ -367,22 +339,78 @@ class Widget
         try { img.Source = null; } catch { }
     }
 
-    void KickAnim(int ms)
+    void KickAnim()
     {
-        animUntil = DateTime.UtcNow.AddMilliseconds(Math.Max(80, ms) + 40);
-        TilePainter.Attach(this, wrap);
+        TilePainter.Watch(this);
         Paint();
+    }
+    void Tween(string key, Func<double> get, Action<double> set, double dest, int ms, IEasingFunction ease)
+    {
+        tweens.RemoveAll(t => t.Key == key);
+        double from = dest;
+        try { from = get(); } catch { }
+        if (Motion.Dormant) ms = 1;
+        if (ms <= 1 || Math.Abs(from - dest) < 0.001) { set(dest); return; }
+        tweens.Add(new TileTween { Key = key, Get = get, Set = set, From = from, To = dest, Ms = ms, Ease = ease, Start = DateTime.UtcNow });
+    }
+    internal void StepAnim()
+    {
+        var now = DateTime.UtcNow;
+        for (int i = tweens.Count - 1; i >= 0; i--)
+        {
+            var tw = tweens[i];
+            double u = Math.Max(0, Math.Min(1, (now - tw.Start).TotalMilliseconds / Math.Max(1, tw.Ms)));
+            double e = tw.Ease != null ? tw.Ease.Ease(u) : u;
+            try { tw.Set(tw.From + (tw.To - tw.From) * e); } catch { }
+            if (u >= 1) { try { tw.Set(tw.To); } catch { } tweens.RemoveAt(i); }
+        }
+        if (flashBadge != null)
+        {
+            double age = (flashUntil - now).TotalMilliseconds;
+            if (age <= 0) { try { grid.Children.Remove(flashBadge); } catch { } flashBadge = null; flashScale = null; }
+            else if (flashScale != null)
+            {
+                double born = 1400 - age;
+                double s = born < 450 ? 0.1 + 0.9 * Math.Min(1, born / 450) : 1;
+                flashScale.ScaleX = flashScale.ScaleY = s;
+                flashBadge.Opacity = age < 350 ? Math.Max(0, age / 350) : 1;
+            }
+        }
     }
     void Zoom(double to, int ms)
     {
-        KickAnim(ms);
-        Motion.To(sc, ScaleTransform.ScaleXProperty, to, ms, Motion.Out);
-        Motion.To(sc, ScaleTransform.ScaleYProperty, to, ms, Motion.Out);
+        Tween("sx", () => sc.ScaleX, v => sc.ScaleX = v, to, ms, Motion.Out);
+        Tween("sy", () => sc.ScaleY, v => sc.ScaleY = v, to, ms, Motion.Out);
+        KickAnim();
+    }
+    internal void ClearHover()
+    {
+        tracking = false;
+        if (hoveredTile == this) hoveredTile = null;
+        if (hovered) Hov(false);
     }
     void Hov(bool on)
     {
-        KickAnim(420);
-        DeskHov(host.Settings, on, hover, sc, lift);
+        hovered = on;
+        var s = host.Settings;
+        string style = Fx.Hover(s, false);
+        double gi = style == "off" ? 0.35 : 0.35 + 0.65 * Fx.Glow(s);
+        Tween("hover", () => hover.Opacity, v => hover.Opacity = v, on ? gi : 0, Fx.HMs(s, on ? 140 : 180), Motion.Out);
+        if (style == "off")
+        {
+            Tween("sx", () => sc.ScaleX, v => sc.ScaleX = v, 1, 120, Motion.Out);
+            Tween("sy", () => sc.ScaleY, v => sc.ScaleY = v, 1, 120, Motion.Out);
+        }
+        else
+        {
+            double g = Fx.Grow(s, style);
+            var ease = style == "bounce" && on ? Motion.Spring : Motion.Out;
+            int ms = style == "bounce" ? Fx.HMs(s, on ? 380 : 220) : Fx.HMs(s, on ? 220 : 180);
+            Tween("sx", () => sc.ScaleX, v => sc.ScaleX = v, on ? g : 1, ms, ease);
+            Tween("sy", () => sc.ScaleY, v => sc.ScaleY = v, on ? g : 1, ms, ease);
+            if (style == "bounce") Tween("lift", () => lift.Y, v => lift.Y = v, on ? -4 * (g - 1) / 0.12 : 0, Fx.HMs(s, 240), Motion.Out);
+        }
+        KickAnim();
     }
     public static void DeskHov(Settings s, bool on, UIElement hover, ScaleTransform sc, TranslateTransform lift)
     {
@@ -406,9 +434,13 @@ class Widget
     void Glow(bool on)
     {
         if (glow == on) return; glow = on;
-        KickAnim(400);
-        Motion.To(dropHalo, UIElement.OpacityProperty, on ? 1 : 0, 160, Motion.Out);
-        if (on) { Motion.To(sc, ScaleTransform.ScaleXProperty, 1.12, 380, Motion.Spring); Motion.To(sc, ScaleTransform.ScaleYProperty, 1.12, 380, Motion.Spring); }
+        Tween("halo", () => dropHalo.Opacity, v => dropHalo.Opacity = v, on ? 1 : 0, 160, Motion.Out);
+        if (on)
+        {
+            Tween("sx", () => sc.ScaleX, v => sc.ScaleX = v, 1.12, 380, Motion.Spring);
+            Tween("sy", () => sc.ScaleY, v => sc.ScaleY = v, 1.12, 380, Motion.Spring);
+            KickAnim();
+        }
         else Zoom(1.0, 180);
     }
     bool CanDrop(IDataObject data)
@@ -422,7 +454,7 @@ class Widget
     public bool Selected
     {
         get { return selOn; }
-        set { if (selOn == value) return; selOn = value; KickAnim(160); Motion.To(selB, UIElement.OpacityProperty, value ? 1 : 0, value ? 90 : 150, Motion.Out); }
+        set { if (selOn == value) return; selOn = value; Tween("sel", () => selB.Opacity, v => selB.Opacity = v, value ? 1 : 0, value ? 90 : 150, Motion.Out); KickAnim(); }
     }
     public void Refresh(FolderCfg c)
     {
@@ -491,9 +523,10 @@ class Widget
         SetPos(t.X, t.Y); Cfg.hasPos = true; Cfg.px = t.X; Cfg.py = t.Y; try { Store.SaveJson(Cfg); } catch { }
         if (host.Settings.dragSettle)
         {
-            KickAnim(420);
-            Motion.From(sc, ScaleTransform.ScaleXProperty, 1.16, 1, 400, Motion.Spring);
-            Motion.From(sc, ScaleTransform.ScaleYProperty, 1.16, 1, 400, Motion.Spring);
+            sc.ScaleX = sc.ScaleY = 1.16;
+            Tween("sx", () => sc.ScaleX, v => sc.ScaleX = v, 1, 400, Motion.Spring);
+            Tween("sy", () => sc.ScaleY, v => sc.ScaleY = v, 1, 400, Motion.Spring);
+            KickAnim();
         }
     }
     public void SetPos(double l, double t) { curL = l; curT = t; Apply(); }
@@ -503,11 +536,10 @@ class Widget
         double dx = curL - l, dy = curT - t;
         curL = l; curT = t;
         Apply();
-        slide.BeginAnimation(TranslateTransform.XProperty, null); slide.BeginAnimation(TranslateTransform.YProperty, null);
         slide.X = dx; slide.Y = dy;
-        KickAnim(300);
-        Motion.To(slide, TranslateTransform.XProperty, 0, 280, Motion.Out);
-        Motion.To(slide, TranslateTransform.YProperty, 0, 280, Motion.Out);
+        Tween("slideX", () => slide.X, v => slide.X = v, 0, 280, Motion.Out);
+        Tween("slideY", () => slide.Y, v => slide.Y = v, 0, 280, Motion.Out);
+        KickAnim();
     }
     public void ApplyMetrics()
     {
@@ -535,18 +567,15 @@ class Widget
             Effect = new DropShadowEffect { Color = acc, BlurRadius = 14, ShadowDepth = 0, Opacity = 0.9 },
             Child = new TextBlock { Text = "＋", Foreground = Brushes.White, FontSize = 17, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         var s2 = new ScaleTransform(0.1, 0.1); badge.RenderTransform = s2; grid.Children.Add(badge);
-        KickAnim(1400);
-        var sp2 = new ElasticEase { Oscillations = 1, Springiness = 4, EasingMode = EasingMode.EaseOut };
-        s2.BeginAnimation(ScaleTransform.ScaleXProperty, Motion.P(new DoubleAnimation(0.1, 1, TimeSpan.FromMilliseconds(450)) { EasingFunction = sp2 }));
-        s2.BeginAnimation(ScaleTransform.ScaleYProperty, Motion.P(new DoubleAnimation(0.1, 1, TimeSpan.FromMilliseconds(450)) { EasingFunction = sp2 }));
-        var fade = Motion.P(new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(350)) { BeginTime = TimeSpan.FromMilliseconds(1000) });
-        fade.Completed += (a, b) => { try { grid.Children.Remove(badge); } catch { } Paint(); };
-        badge.BeginAnimation(UIElement.OpacityProperty, fade);
+        flashBadge = badge; flashScale = s2; flashUntil = DateTime.UtcNow.AddMilliseconds(1400);
+        KickAnim();
     }
 
+    bool painting;
     public void Paint()
     {
-        if (hwnd == IntPtr.Zero || !shown) return;
+        if (painting || hwnd == IntPtr.Zero || !shown) return;
+        painting = true;
         try
         {
             EnsureLook();
@@ -558,6 +587,7 @@ class Widget
             TilePainter.DropPaintRtb();
         }
         catch (Exception ex) { Crash.Log("folder-tile paint", ex); }
+        finally { painting = false; }
     }
 
     // ---- HWND
@@ -607,13 +637,25 @@ class Widget
         {
             var p = (WPOS)Marshal.PtrToStructure(lp, typeof(WPOS)); p.flags |= 0x4; Marshal.StructureToPtr(p, lp, false);
         }
-        if (msg == 0x2A2) { tracking = false; if (!down) Hov(false); return IntPtr.Zero; }   // WM_MOUSELEAVE
+        // TrackMouseEvent(TME_LEAVE) posts WM_MOUSELEAVE (0x2A3). 0x2A2 is WM_NCMOUSELEAVE and never arrives for a client hover.
+        if (msg == 0x2A3 || msg == 0x2A2)
+        {
+            tracking = false;
+            if (hoveredTile == this) hoveredTile = null;
+            if (!down) Hov(false);
+            return IntPtr.Zero;
+        }
         if (msg == 0x200)
         {
             if (!tracking)
             {
                 var tm = new TRACKMOUSEEVENT { cb = Marshal.SizeOf(typeof(TRACKMOUSEEVENT)), flags = 2, hwnd = h, hover = 0 };
-                TrackMouseEvent(ref tm); tracking = true;
+                tracking = TrackMouseEvent(ref tm);
+            }
+            if (!hovered)
+            {
+                if (hoveredTile != null && hoveredTile != this) hoveredTile.ClearHover();
+                hoveredTile = this;
                 if (!down && !host.Desk.Banding) Hov(true);
             }
             if (down)
@@ -621,7 +663,7 @@ class Widget
                 Native.POINT p; Native.GetCursorPos(out p);
                 double dx = (p.x - sp.x) / dpi, dy = (p.y - sp.y) / dpi;
                 // A click often jitters 1-2 px. Do not move or start a drag until the pointer clears the threshold.
-                if (!ctrlDown && !moved && (Math.Abs(dx) > 5 || Math.Abs(dy) > 5)) { moved = true; Zoom(1.0, 60); FolderWindow.DropPrefetch(); BeginFolderDrag(); }
+                if (!ctrlDown && !moved && (Math.Abs(dx) > 5 || Math.Abs(dy) > 5)) { moved = true; ClearHover(); Zoom(1.0, 60); FolderWindow.DropPrefetch(); BeginFolderDrag(); }
             }
             return IntPtr.Zero;
         }
@@ -637,7 +679,7 @@ class Widget
             if (!down) return IntPtr.Zero;
             down = false; ReleaseCapture(); Zoom(1.0, 120);
             if (ctrlDown) { ctrlDown = false; if (!moved) host.Desk.ToggleFolderSel(this); }
-            else if (!moved) { host.Desk.ClearSel(); host.Open(Cfg.id); }
+            else if (!moved) { ClearHover(); host.Desk.ClearSel(); host.Open(Cfg.id); }
             else EndFolderDrag();
             return IntPtr.Zero;
         }
@@ -686,6 +728,16 @@ class Widget
 
     [StructLayout(LayoutKind.Sequential)] struct WPOS { public IntPtr hwnd, after; public int x, y, cx, cy; public uint flags; }
     [StructLayout(LayoutKind.Sequential)] struct TRACKMOUSEEVENT { public int cb, flags; public IntPtr hwnd; public int hover; }
+
+    sealed class TileTween
+    {
+        public string Key;
+        public Action<double> Set;
+        public double From, To;
+        public int Ms;
+        public IEasingFunction Ease;
+        public DateTime Start;
+    }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct WNDCLASSEX
     {

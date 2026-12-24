@@ -322,8 +322,9 @@ static class PerfSelfTest
                 chk("folder tile click: layered HWND stays put (no HWND)", false);
                 return;
             }
-            SendMessage(tile.Hwnd, 0x200, IntPtr.Zero, ClientLp(20, 20));   // WM_MOUSEMOVE: hover attaches the animation visual
+            SendMessage(tile.Hwnd, 0x200, IntPtr.Zero, ClientLp(20, 20));   // WM_MOUSEMOVE
             Pump(80);
+            chk("folder tile paint: hover UpdateLayeredWindow returns true and the DIB has visible alpha (" + TilePainter.LastVisiblePixels + " px)", TilePainter.LastBlitOk && TilePainter.LastVisiblePixels > 0 && tile.IsHovered);
             Native.GetWindowRect(tile.Hwnd, out afterHover);
             SendMessage(tile.Hwnd, 0x201, (IntPtr)1, ClientLp(20, 20));   // WM_LBUTTONDOWN
             Pump(80);
@@ -338,6 +339,21 @@ static class PerfSelfTest
             chk("folder tile click: HWND RECT stays identical on hover / down / 2px jitter / up (" + RectText(before) + " -> " + RectText(afterUp) + ")", same);
             tile.Paint();
             chk("folder tile paint: click repaint UpdateLayeredWindow returns true and the DIB has visible alpha (" + TilePainter.LastVisiblePixels + " px)", TilePainter.LastBlitOk && TilePainter.LastVisiblePixels > 0);
+
+            var cfgB = new FolderCfg { id = "bench_hover_b", name = "HoverB", hasPos = true, px = -19800, py = 40 };
+            var tileB = new Widget(host, cfgB, 1);
+            tileB.ShowActivated = false; tileB.Left = -19800; tileB.Top = 40;
+            tileB.Show();
+            Pump(20);
+            SendMessage(tile.Hwnd, 0x200, IntPtr.Zero, ClientLp(20, 20));
+            Pump(20);
+            SendMessage(tileB.Hwnd, 0x200, IntPtr.Zero, ClientLp(20, 20));
+            Pump(20);
+            chk("folder tile hover: moving to tile B clears tile A (" + tile.IsHovered + " / " + tileB.IsHovered + ")", !tile.IsHovered && tileB.IsHovered);
+            SendMessage(tileB.Hwnd, 0x2A3, IntPtr.Zero, IntPtr.Zero);   // WM_MOUSELEAVE
+            Pump(20);
+            chk("folder tile hover: WM_MOUSELEAVE clears tile B", !tileB.IsHovered);
+            try { tileB.Close(); } catch { }
         }
         catch (Exception ex) { chk("folder tile click: RECT " + (ex.InnerException ?? ex), false); }
         finally

@@ -137,15 +137,18 @@ static class RealFolders
     }
 
     // ---- the directory of a folder: find (by marker, survives renames in Explorer), create, or rename to the folder's name
-    public static string EnsureDir(FolderCfg f)
+    public static string EnsureDir(FolderCfg f) { return EnsureDir(f, new HashSet<string>(StringComparer.OrdinalIgnoreCase)); }
+    static string EnsureDir(FolderCfg f, HashSet<string> seen)
     {
+        if (f == null) return null;
+        if (!string.IsNullOrEmpty(f.id) && !seen.Add(f.id)) return f.dir;
         string want = Store.SafeName(f.name ?? "תיקייה");
         Nest.SyncParent(f);
         string home = DeskDir;
         if (!string.IsNullOrEmpty(f.parentId))
         {
             var parent = Store.Load(f.parentId);
-            if (parent != null) { EnsureDir(parent); if (!string.IsNullOrEmpty(parent.dir)) home = parent.dir; }
+            if (parent != null) { EnsureDir(parent, seen); if (!string.IsNullOrEmpty(parent.dir)) home = parent.dir; }
         }
         if (string.IsNullOrEmpty(f.dir) || !Directory.Exists(f.dir) || MarkerId(f.dir) != f.id)
         {
