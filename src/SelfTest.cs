@@ -1474,7 +1474,7 @@ static class SelfTest
                     try { wg.Close(); } catch { }
                 }
                 catch (Exception ex) { log.Add("FAIL widget badge " + (ex.InnerException ?? ex)); }
-                try { PerfSelfTest.FolderTiles(chk, s => log.Add(s)); }
+                try { PerfSelfTest.FolderTiles(chk, line => log.Add(line)); }
                 catch (Exception ex) { log.Add("FAIL 24-folder tiles " + (ex.InnerException ?? ex)); }
                 // ---- settings backup (pure helpers)
                 string bdir = System.IO.Path.Combine(tmp, "backup"); Directory.CreateDirectory(bdir);
