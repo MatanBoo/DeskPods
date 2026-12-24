@@ -759,7 +759,8 @@ static class FolderCover
         emoji = ThemePack.NormEmoji(emoji);
         if (emoji.Length == 0 || size < 8) return null;
         BitmapSource color = null;
-        try { color = ColorEmoji.Render(emoji, size); } catch { }
+        try { color = ColorEmoji.Render(emoji, size); }
+        catch (Exception ex) { ColorEmoji.LastError = ex.GetType().Name + ": " + ex.Message; }
         if (color != null && ColorfulPixels(color) > 0) return color;
         BitmapSource wpf = RenderEmojiWpf(emoji, size);
         if (wpf != null && (color == null || ColorfulPixels(wpf) >= ColorfulPixels(color))) return wpf;

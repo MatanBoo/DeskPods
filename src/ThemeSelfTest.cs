@@ -138,7 +138,7 @@ static class ThemeSelfTest
             bmpE != null && visE > 40);
         var bmpGame = FolderCover.RenderEmoji("\U0001F3AE", 64);
         int visG = FolderCover.VisiblePixels(bmpGame), colG = FolderCover.ColorfulPixels(bmpGame);
-        chk("cover: color emoji renders Windows color glyphs (" + visG + " px, colorful " + colG + ")",
+        chk("cover: color emoji renders Windows color glyphs (" + visG + " px, colorful " + colG + (colG > 0 || string.IsNullOrEmpty(ColorEmoji.LastError) ? "" : "; " + ColorEmoji.LastError) + ")",
             bmpGame != null && visG > 40 && colG > 0);
         var bmpTileE = FolderLook.Render(96, emo, "#0A84FF");
         chk("cover: emoji tile render has visible alpha (" + FolderCover.VisiblePixels(bmpTileE) + ")", FolderCover.VisiblePixels(bmpTileE) > 200);
