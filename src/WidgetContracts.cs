@@ -173,6 +173,7 @@ public abstract class DeskCard : Window
         {
             var h = new WindowInteropHelper(this).Handle;
             int ex = Native.GetWindowLong(h, -20); Native.SetWindowLong(h, -20, ex | 0x80 | 0x08000000);   // TOOLWINDOW | NOACTIVATE
+            Native.SoftRender(this);
             ZGuard.Attach(this);
         };
         Loaded += (s, e) => { Place(true); };

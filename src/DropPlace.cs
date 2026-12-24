@@ -67,7 +67,13 @@ static class DropPlace
     public static bool WindowBox(System.Windows.Window w, string id, out Box b)
     {
         b = new Box { Id = id };
-        try { var h = new System.Windows.Interop.WindowInteropHelper(w).Handle; RECT r; if (h == IntPtr.Zero || !GetWindowRect(h, out r)) return false; b.L = r.l; b.T = r.t; b.R = r.r; b.B = r.b; return r.r > r.l && r.b > r.t; }
+        try { var h = new System.Windows.Interop.WindowInteropHelper(w).Handle; return HwndBox(h, id, out b); }
+        catch { b = new Box { Id = id }; return false; }
+    }
+    public static bool HwndBox(IntPtr h, string id, out Box b)
+    {
+        b = new Box { Id = id };
+        try { RECT r; if (h == IntPtr.Zero || !GetWindowRect(h, out r)) return false; b.L = r.l; b.T = r.t; b.R = r.r; b.B = r.b; return r.r > r.l && r.b > r.t; }
         catch { return false; }
     }
     public static string HitFolder(int x, int y, System.Collections.Generic.IList<Box> boxes, string excludeId)

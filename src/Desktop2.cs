@@ -80,6 +80,7 @@ class DeskWidget : Window
         {
             var h = new WindowInteropHelper(this).Handle;
             int ex = Native.GetWindowLong(h, -20); Native.SetWindowLong(h, -20, ex | 0x80 | 0x08000000);
+            Native.SoftRender(this);
             ZGuard.Attach(this);
         };
         MouseEnter += (s, e) => { if (!dragging && !dh.Banding) Hov(true); };
@@ -111,7 +112,8 @@ class DeskWidget : Window
     public Rect CellRect { get { return new Rect(CurL, CurT, Metrics.M.CellW, Metrics.M.CellH); } }
     public void LoadIcon()
     {
-        img.Source = Item.Special ? Native.GetIcon(Item.Parse, 256) : IconCache.Get(Item.Path);
+        int px = 48; try { px = Math.Max(16, (int)Math.Ceiling(Metrics.M.Icon * Math.Max(1, Glass.Dpi()))); } catch { }
+        img.Source = Item.Special ? Native.GetIcon(Item.Parse, px) : IconCache.Get(Item.Path, px);
     }
     public void SetName(string n) { Item.Name = n; lbl.Text = n; Title = n; }
     public void ApplyMetrics()
@@ -715,7 +717,7 @@ class DeskHost
     public bool IsOurs(IntPtr h)
     {
         foreach (var w in Wins) if (new WindowInteropHelper(w).Handle == h) return true;
-        foreach (var w in Host.Widgets) if (new WindowInteropHelper(w).Handle == h) return true;
+        foreach (var w in Host.Widgets) if (w.Hwnd == h) return true;
         if (WidgetHost.IsOurs(h)) return true;
         return false;
     }
@@ -725,7 +727,7 @@ class DeskHost
         {
             IntPtr b = Native.DesktopLayer();
             if (surface != null) { var sh = new WindowInteropHelper(surface).Handle; if (sh != IntPtr.Zero) { PlaceAbove(sh, b); b = sh; } }
-            foreach (var w in Host.Widgets) { var h = new WindowInteropHelper(w).Handle; if (h != IntPtr.Zero) PlaceAbove(h, b); }
+            foreach (var w in Host.Widgets) { var h = w.Hwnd; if (h != IntPtr.Zero) PlaceAbove(h, b); }
             foreach (var w in WidgetHost.Windows) { var h = new WindowInteropHelper(w).Handle; if (h != IntPtr.Zero) PlaceAbove(h, b); }
             foreach (var w in items.Values) { var h = new WindowInteropHelper(w).Handle; if (h != IntPtr.Zero) PlaceAbove(h, b); }
         }

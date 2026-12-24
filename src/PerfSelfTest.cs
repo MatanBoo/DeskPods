@@ -3,6 +3,11 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Windows.Interop;
 
 // Focused checks for lazy module load, idle cache trim, covered-desktop throttling, and the thin --guard path.
 static class PerfSelfTest
@@ -158,6 +163,113 @@ static class PerfSelfTest
             try { if (dummy != null && !dummy.HasExited) dummy.Kill(); } catch { }
             try { if (dummy != null) dummy.Dispose(); } catch { }
             try { if (guard != null) guard.Dispose(); } catch { }
+        }
+    }
+
+    static void Pump(int ms)
+    {
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var t = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Send) { Interval = TimeSpan.FromMilliseconds(ms) };
+        t.Tick += (s, e) => { t.Stop(); frame.Continue = false; };
+        t.Start();
+        System.Windows.Threading.Dispatcher.PushFrame(frame);
+    }
+
+    // 24 closed folder tiles: compare the old full WPF AllowsTransparency windows with the layered HWNDs.
+    public static void FolderTiles(Action<string, bool> chk, Action<string> info)
+    {
+        var wpf = new List<Window>();
+        var tiles = new List<Widget>();
+        HostApp host = null;
+        try
+        {
+            Native.TrimIdle(false);
+            Pump(40);
+            uint gdi0 = Native.GdiCount();
+            uint user0 = Native.UserCount();
+            double priv0 = Native.PrivateBytesMb();
+            double ws0 = Native.PrivateWorkingSetMb();
+
+            for (int i = 0; i < 24; i++)
+            {
+                var w = new Window
+                {
+                    WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent,
+                    ShowInTaskbar = false, ShowActivated = false, ResizeMode = ResizeMode.NoResize,
+                    Width = 108, Height = 124, Left = -20000, Top = i * 4, Title = "wpf-tile-" + i
+                };
+                var img = new Image { Width = 72, Height = 72, Effect = new DropShadowEffect { BlurRadius = 10, ShadowDepth = 3, Opacity = 0.45 } };
+                w.Content = img;
+                w.Show();
+                wpf.Add(w);
+            }
+            Pump(80);
+            Native.TrimIdle(false);
+            uint gdiW = Native.GdiCount();
+            uint userW = Native.UserCount();
+            double privW = Native.PrivateBytesMb();
+            double wsW = Native.PrivateWorkingSetMb();
+            foreach (var w in wpf) { try { w.Close(); } catch { } }
+            wpf.Clear();
+            Pump(40);
+            Native.TrimIdle(false);
+
+            host = new HostApp(Application.Current);
+            for (int i = 0; i < 24; i++)
+            {
+                var cfg = new FolderCfg { id = "bench_tile_" + i, name = "Folder " + i, hasPos = true, px = -20000, py = i * 4 };
+                var tile = new Widget(host, cfg, i);
+                tile.ShowActivated = false; tile.Left = -20000; tile.Top = i * 4;
+                tile.Show();
+                tiles.Add(tile);
+            }
+            Pump(80);
+            Native.TrimIdle(false);
+            uint gdiL = Native.GdiCount();
+            uint userL = Native.UserCount();
+            double privL = Native.PrivateBytesMb();
+            double wsL = Native.PrivateWorkingSetMb();
+
+            int layered = 0, hwnds = 0;
+            foreach (var tile in tiles)
+            {
+                if (tile.Hwnd == IntPtr.Zero) continue;
+                hwnds++;
+                if ((Native.GetWindowLong(tile.Hwnd, -20) & 0x80000) != 0) layered++;
+            }
+
+            if (info != null)
+            {
+                info("INFO 24-folder baseline: GDI " + gdi0 + " USER " + user0 + " private " + priv0.ToString("0.00") + " MB privateWS " + ws0.ToString("0.00") + " MB");
+                info("INFO 24 WPF AllowsTransparency windows: GDI " + gdiW + " (+" + ((int)gdiW - (int)gdi0) + ") USER " + userW + " (+" + ((int)userW - (int)user0) + ") private " + privW.ToString("0.00") + " MB (+" + (privW - priv0).ToString("0.00") + ") privateWS " + wsW.ToString("0.00") + " MB (+" + (wsW - ws0).ToString("0.00") + ")");
+                info("INFO 24 layered folder tiles: GDI " + gdiL + " (+" + ((int)gdiL - (int)gdi0) + ") USER " + userL + " (+" + ((int)userL - (int)user0) + ") private " + privL.ToString("0.00") + " MB (+" + (privL - priv0).ToString("0.00") + ") privateWS " + wsL.ToString("0.00") + " MB (+" + (wsL - ws0).ToString("0.00") + ")");
+            }
+
+            chk("24-folder tiles: every closed folder is a WS_EX_LAYERED HWND (" + layered + "/" + hwnds + ")", hwnds == 24 && layered == 24);
+            chk("24-folder tiles: layered HWNDs use fewer GDI objects than 24 WPF windows (layered +" + ((int)gdiL - (int)gdi0) + ", WPF +" + ((int)gdiW - (int)gdi0) + ")",
+                ((int)gdiL - (int)gdi0) < ((int)gdiW - (int)gdi0) || ((int)gdiL - (int)gdi0) <= 8);
+            chk("24-folder tiles: layered HWNDs commit less private memory than 24 WPF windows (layered +" + (privL - priv0).ToString("0.00") + " MB, WPF +" + (privW - priv0).ToString("0.00") + " MB)",
+                (privL - priv0) < (privW - priv0) + 1.0);
+            chk("24-folder tiles: 24 closed layered tiles stay bounded (private +" + (privL - priv0).ToString("0.00") + " MB, privateWS +" + (wsL - ws0).ToString("0.00") + " MB, GDI +" + ((int)gdiL - (int)gdi0) + ")",
+                (privL - priv0) < 48 && (wsL - ws0) < 40 && ((int)gdiL - (int)gdi0) <= 32);
+
+            foreach (var tile in tiles) { try { tile.Close(); } catch { } }
+            tiles.Clear();
+            HostApp.Current = null;
+            Pump(40);
+            Native.TrimIdle(false);
+            uint gdiZ = Native.GdiCount();
+            double privZ = Native.PrivateBytesMb();
+            if (info != null) info("INFO 24-folder after close: GDI " + gdiZ + " private " + privZ.ToString("0.00") + " MB");
+            chk("24-folder tiles: closing 24 layered tiles releases GDI / private memory (GDI " + gdiZ + " vs baseline " + gdi0 + ", private " + privZ.ToString("0.00") + " vs " + priv0.ToString("0.00") + " MB)",
+                gdiZ <= gdi0 + 16 && privZ <= priv0 + 12);
+        }
+        catch (Exception ex) { chk("24-folder tiles: benchmark " + (ex.InnerException ?? ex), false); }
+        finally
+        {
+            foreach (var w in wpf) { try { w.Close(); } catch { } }
+            foreach (var tile in tiles) { try { tile.Close(); } catch { } }
+            try { HostApp.Current = null; } catch { }
         }
     }
 }

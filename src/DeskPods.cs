@@ -243,6 +243,39 @@ static class Native
     [DllImport("user32.dll")] public static extern uint GetGuiResources(IntPtr hProcess, uint uiFlags);
     public static uint GdiCount() { try { return GetGuiResources(Process.GetCurrentProcess().Handle, 0); } catch { return 0; } }
     public static uint UserCount() { try { return GetGuiResources(Process.GetCurrentProcess().Handle, 1); } catch { return 0; } }
+    public static void SoftRender(System.Windows.Window w)
+    {
+        try
+        {
+            var h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+            var src = System.Windows.Interop.HwndSource.FromHwnd(h);
+            if (src != null && src.CompositionTarget != null) src.CompositionTarget.RenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+        }
+        catch { }
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MEMEX2
+    {
+        public uint cb, PageFaultCount;
+        public UIntPtr PeakWorkingSetSize, WorkingSetSize, QuotaPeakPagedPoolUsage, QuotaPagedPoolUsage, QuotaPeakNonPagedPoolUsage, QuotaNonPagedPoolUsage, PagefileUsage, PeakPagefileUsage, PrivateUsage, PrivateWorkingSetSize;
+        public ulong SharedCommitUsage;
+    }
+    [DllImport("psapi.dll", SetLastError = true)] static extern bool GetProcessMemoryInfo(IntPtr h, out MEMEX2 c, int cb);
+    public static double PrivateWorkingSetMb()
+    {
+        try
+        {
+            var c = new MEMEX2(); c.cb = (uint)Marshal.SizeOf(typeof(MEMEX2));
+            if (GetProcessMemoryInfo(Process.GetCurrentProcess().Handle, out c, (int)c.cb) && c.PrivateWorkingSetSize.ToUInt64() > 0)
+                return c.PrivateWorkingSetSize.ToUInt64() / 1048576.0;
+        }
+        catch { }
+        try { return Process.GetCurrentProcess().WorkingSet64 / 1048576.0; } catch { return 0; }
+    }
+    public static double PrivateBytesMb()
+    {
+        try { return Process.GetCurrentProcess().PrivateMemorySize64 / 1048576.0; } catch { return 0; }
+    }
 
     public static bool IsDoubleClick()
     {
@@ -2249,274 +2282,8 @@ class ToastWindow : Window
 }
 
 // ---------------------------------------------------------------- resident host: desktop widgets
-class Widget : Window
-{
-    public FolderCfg Cfg; readonly HostApp host;
-    readonly System.Windows.Controls.Image img; readonly TextBlock lbl; readonly Border hover, dropHalo, selB; readonly Grid grid;
-    readonly ScaleTransform sc = new ScaleTransform(1, 1); readonly TranslateTransform lift = new TranslateTransform(); readonly TranslateTransform slide = new TranslateTransform();
-    bool down, moved, glow, ctrlDown; Native.POINT sp; double sl, sTop; double dpi = 1; public double curL, curT;
-    public static double WW = 108, WH = 124; StackPanel stp;
-    readonly TextBlock badgeTb; readonly StackPanel nameRow;
-    public TextBlock BadgeLabel { get { return badgeTb; } }
-    string lookKey;
-    static string LookKey(FolderCfg c, string accent)
-    {
-        if (c == null) return "";
-        var sb = new StringBuilder();
-        sb.Append(c.name).Append('|').Append(c.tint).Append('|').Append(c.badge).Append('|').Append(c.locked).Append('|').Append(accent ?? "");
-        if (c.apps != null)
-        {
-            int n = 0;
-            foreach (var a in c.apps)
-            {
-                if (a == null) continue;
-                sb.Append('|').Append(a.path).Append('|').Append(a.icon);
-                if (RecycleBin.IsShortcut(a.path)) sb.Append('|').Append(RecycleBin.Count() > 0 ? "full" : "empty");
-                if (++n >= 9) break;
-            }
-        }
-        return sb.ToString();
-    }
-    void ApplyBadge(FolderCfg c)
-    {
-        string b = FolderLook.NormBadge(c == null ? "" : c.badge);
-        badgeTb.Text = b; badgeTb.Visibility = b.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        var col = FolderLook.HasTint(c) ? FolderLook.TintOr(c, Colors.White) : Colors.White;
-        badgeTb.Foreground = new SolidColorBrush(FolderLook.HasTint(c) ? FolderLook.Mix(col, Colors.White, 0.25) : Colors.White);
-    }
+// Closed folder tiles live in FolderTile.cs (layered HWND, not a WPF Window).
 
-    public Widget(HostApp host, FolderCfg cfg, int index)
-    {
-        PreviewTextInput += (s, e) => { var fw = FolderWindow.Visible; if (fw != null && fw.ForwardText(e.Text)) e.Handled = true; };   // first letter typed before the folder had the focus
-        this.host = host; Cfg = cfg;
-        WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false; ResizeMode = ResizeMode.NoResize;
-        Width = WW; Height = WH; ShowActivated = false; Topmost = false; AllowDrop = true; Title = cfg.name; UseLayoutRounding = true;
-        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
-        using (var g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero)) dpi = g.DpiX / 96.0;
-        var acc = Gfx.Parse(host.Settings.accent);
-        grid = new Grid { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) };
-        hover = new Border { CornerRadius = new CornerRadius(8), Margin = new Thickness(2), Opacity = 0, IsHitTestVisible = false,
-            Background = new SolidColorBrush(Color.FromArgb(0x30, 255, 255, 255)), BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 255, 255, 255)), BorderThickness = new Thickness(1) };
-        dropHalo = new Border { CornerRadius = new CornerRadius(16), Margin = new Thickness(5), Opacity = 0, IsHitTestVisible = false,
-            Background = new SolidColorBrush(Color.FromArgb(0x55, acc.R, acc.G, acc.B)), BorderBrush = new SolidColorBrush(acc), BorderThickness = new Thickness(2),
-            Effect = new DropShadowEffect { Color = acc, BlurRadius = 26, ShadowDepth = 0, Opacity = 0.95 } };
-        // rubber-band / Ctrl+click selection: the same clear accent glass as desktop icons
-        var accS = Gfx.Parse(host.Settings.accent);
-        selB = new Border { CornerRadius = new CornerRadius(7), Margin = new Thickness(1), Opacity = 0, IsHitTestVisible = false, BorderThickness = new Thickness(1.2),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0xC0, accS.R, accS.G, accS.B)),
-            Background = new LinearGradientBrush(Color.FromArgb(0x5A, accS.R, accS.G, accS.B), Color.FromArgb(0x30, accS.R, accS.G, accS.B), 90) };
-        grid.Children.Add(hover); grid.Children.Add(selB); grid.Children.Add(dropHalo);
-        var st = stp = new StackPanel { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 8, 0, 0), IsHitTestVisible = false };
-        var tg = new TransformGroup(); tg.Children.Add(sc); tg.Children.Add(lift);
-        img = new System.Windows.Controls.Image { Width = 72, Height = 72, HorizontalAlignment = HorizontalAlignment.Center, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = tg,
-            Effect = new DropShadowEffect { BlurRadius = 10, ShadowDepth = 3, Direction = 270, Opacity = 0.45 } };
-        Motion.Cache(img);
-        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-        lbl = new TextBlock { Foreground = Brushes.White, FontFamily = Glass.Face("Segoe UI"), FontSize = 12.5, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
-            MaxHeight = 36, Margin = new Thickness(4, 6, 4, 0), TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center,
-            Effect = new DropShadowEffect { BlurRadius = 5, ShadowDepth = 1, Direction = 270, Opacity = 0.95 } };
-        badgeTb = new TextBlock { FontFamily = FolderLook.Symbols, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 5, 5, 0), Visibility = Visibility.Collapsed, Tag = "widget-badge" };
-        TextOptions.SetTextRenderingMode(badgeTb, TextRenderingMode.Grayscale);
-        nameRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, FlowDirection = L.Flow };
-        nameRow.Children.Add(badgeTb); nameRow.Children.Add(lbl);
-        st.Children.Add(img); st.Children.Add(nameRow); grid.Children.Add(st);
-        var wrap = new Grid { RenderTransform = slide }; wrap.Children.Add(grid); Content = wrap;
-        Refresh(cfg); ApplyMetrics();
-
-        if (cfg.hasPos) { curL = cfg.px; curT = cfg.py; }
-        else
-        {
-            var wa = SystemParameters.WorkArea; int perCol = Math.Max(1, (int)((wa.Height - 24) / (WH + 8)));
-            curL = wa.Left + 24 + (index / perCol) * (WW + 8); curT = wa.Top + 24 + (index % perCol) * (WH + 8);
-        }
-        Left = curL; Top = curT;
-        SourceInitialized += (s, e) =>
-        {
-            var h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-            int ex = Native.GetWindowLong(h, -20); Native.SetWindowLong(h, -20, ex | 0x80 | 0x08000000);  // TOOLWINDOW | NOACTIVATE
-            ZGuard.Attach(this);
-        };
-        MouseEnter += (s, e) => { if (!down && !host.Desk.Banding) Hov(true); };
-        MouseLeave += (s, e) => { if (!down) Hov(false); };
-        MouseLeftButtonDown += (s, e) =>
-        {
-            down = true; moved = false; ctrlDown = DeskSel.CtrlDown(); Native.GetCursorPos(out sp); sl = curL; sTop = curT; CaptureMouse();
-            if (!ctrlDown) { FolderWindow.PrefetchBackdrop(); DesktopSurface.Warm(); }   // v0.9.5: screenshot + blur in the background while the button is still down
-            Zoom(0.93, 70);
-        };
-        MouseMove += (s, e) =>
-        {
-            if (!down) return;
-            Native.POINT p; Native.GetCursorPos(out p);
-            double dx = (p.x - sp.x) / dpi, dy = (p.y - sp.y) / dpi;
-            if (ctrlDown) return;   // Ctrl+press toggles the selection on release; it never starts a drag
-            if (!moved && (Math.Abs(dx) > 5 || Math.Abs(dy) > 5)) { moved = true; Zoom(1.0, 60); FolderWindow.DropPrefetch(); BeginFolderDrag(); }
-        };
-        MouseLeftButtonUp += (s, e) =>
-        {
-            if (!down) return; down = false; ReleaseMouseCapture(); if (Mouse.Captured != null) Mouse.Capture(null); Zoom(1.0, 120);
-            if (ctrlDown) { ctrlDown = false; Zoom(1.0, 120); if (!moved) host.Desk.ToggleFolderSel(this); }
-            else if (!moved) { host.Desk.ClearSel(); host.Open(Cfg.id); }   // a plain click opens right away, like before
-            else EndFolderDrag();
-        };
-        DragEnter += OnDrag; DragOver += OnDrag; DragLeave += (s, e) => Glow(false);
-        Drop += (s, e) => { Glow(false); e.Handled = true; host.DropOn(this, e); };
-        LostMouseCapture += (s, e) => { if (ghost != null) { down = false; EndFolderDrag(); } };
-        MouseRightButtonUp += (s, e) => { e.Handled = true; if (!down) { if (host.Desk.FolderSelMenu(this)) return; host.WidgetMenu(this); } };
-        MouseWheel += (s, e) => { if ((Keyboard.Modifiers & ModifierKeys.Control) != 0) { e.Handled = true; host.Desk.Zoom(e.Delta); } };
-    }
-    void Zoom(double to, int ms)
-    {
-        Motion.To(sc, ScaleTransform.ScaleXProperty, to, ms, Motion.Out);
-        Motion.To(sc, ScaleTransform.ScaleYProperty, to, ms, Motion.Out);
-    }
-    void Hov(bool on)
-    {
-        DeskHov(host.Settings, on, hover, sc, lift);
-    }
-    // shared by folder widgets and desktop icons (DeskWidget)
-    public static void DeskHov(Settings s, bool on, UIElement hover, ScaleTransform sc, TranslateTransform lift)
-    {
-        string style = Fx.Hover(s, false);
-        double gi = style == "off" ? 0.35 : 0.35 + 0.65 * Fx.Glow(s);
-        Motion.To(hover, UIElement.OpacityProperty, on ? gi : 0, Fx.HMs(s, on ? 140 : 180), Motion.Out);
-        if (style == "off") { Motion.To(sc, ScaleTransform.ScaleXProperty, 1, 120, Motion.Out); Motion.To(sc, ScaleTransform.ScaleYProperty, 1, 120, Motion.Out); return; }
-        double g = Fx.Grow(s, style);
-        if (style == "bounce")
-        {
-            Motion.To(sc, ScaleTransform.ScaleXProperty, on ? g : 1, Fx.HMs(s, on ? 380 : 220), on ? Motion.Spring : Motion.Out);
-            Motion.To(sc, ScaleTransform.ScaleYProperty, on ? g : 1, Fx.HMs(s, on ? 380 : 220), on ? Motion.Spring : Motion.Out);
-            Motion.To(lift, TranslateTransform.YProperty, on ? -4 * (g - 1) / 0.12 : 0, Fx.HMs(s, 240), Motion.Out);
-        }
-        else
-        {
-            Motion.To(sc, ScaleTransform.ScaleXProperty, on ? g : 1, Fx.HMs(s, on ? 220 : 180), Motion.Out);
-            Motion.To(sc, ScaleTransform.ScaleYProperty, on ? g : 1, Fx.HMs(s, on ? 220 : 180), Motion.Out);
-        }
-    }
-    void Glow(bool on)
-    {
-        if (glow == on) return; glow = on;
-        Motion.To(dropHalo, UIElement.OpacityProperty, on ? 1 : 0, 160, Motion.Out);
-        if (on) { Motion.To(sc, ScaleTransform.ScaleXProperty, 1.12, 380, Motion.Spring); Motion.To(sc, ScaleTransform.ScaleYProperty, 1.12, 380, Motion.Spring); }
-        else Zoom(1.0, 180);
-    }
-    void OnDrag(object s, DragEventArgs e)
-    {
-        bool ok = (Items.HasItem(e.Data) || Items.HasFiles(e.Data)) && !GamesHost.IsGames(Cfg);
-        if (Items.HasItem(e.Data)) { string sid; Items.ParseItem(e.Data, out sid); if (sid == Cfg.id) ok = false; }
-        e.Effects = ok ? (Items.HasItem(e.Data) ? DragDropEffects.Move : DragDropEffects.Copy) : DragDropEffects.None;
-        Glow(ok); e.Handled = true;
-    }
-    bool selOn;
-    public bool Selected
-    {
-        get { return selOn; }
-        set { if (selOn == value) return; selOn = value; Motion.To(selB, UIElement.OpacityProperty, value ? 1 : 0, value ? 90 : 150, Motion.Out); }
-    }
-    public void Refresh(FolderCfg c)
-    {
-        Cfg = c; lbl.Text = c.name; Title = c.name;
-        string key = LookKey(c, host.Settings.accent);
-        if (key != lookKey || img.Source == null)
-        {
-            lookKey = key;
-            img.Source = FolderLook.Render(160, c, host.Settings.accent);   // v0.9.5: tint (the symbol sits next to the name)
-        }
-        ApplyBadge(c);
-    }
-    void Apply() { Native.MoveTo(this, curL, curT); }
-    DragGhost ghost;
-    Rect WantRect()
-    {
-        Native.POINT p; Native.GetCursorPos(out p);
-        return new Rect(p.x / dpi - Width / 2, p.y / dpi - Height / 2, Width, Height);
-    }
-    // same drag visual as apps: big icon with shadow/tilt follows the cursor, faded placeholder stays, a preview frame shows the grid cell it will land in
-    void BeginFolderDrag()
-    {
-        try
-        {
-            host.Desk.ReadLv();
-            ghost = new DragGhost(img.Source, Math.Max(72, Math.Min(120, Metrics.M.Icon * 1.35)));
-            grpW = host.Desk.FolderDragGroup(this); grpD = host.Desk.FolderDragItems(this);
-            ghost.ShowCount(1 + grpW.Count + grpD.Count);
-            ghost.Begin(); ghost.SetEffect(DragDropEffects.Move);
-            Opacity = 0.35; foreach (var g in grpW) g.Opacity = 0.35; foreach (var g in grpD) g.Opacity = 0.35;
-            // the grid + who sits where are read ONCE here; every mouse move only picks a cell from that snapshot (no rescans on the drag path)
-            var pick = host.Desk.SnapPicker(this); snap = new DragSnap((x, y) => { var pt = pick(new Rect(x, y, Width, Height)); return new[] { pt.X, pt.Y }; });
-            DeskDropPreview.Begin(new[] { this }.Concat(grpW), grpD, "folder drag", true);
-        }
-        catch { }
-    }
-    DragSnap snap;
-    // the blue target frame follows the folder on every mouse move: the cell comes from the drag-start snapshot and the frame is moved
-    // with one native window move (fixed size, no WPF layout / re-render), only when the target cell actually changes
-    List<Widget> grpW = new List<Widget>(); List<DeskWidget> grpD = new List<DeskWidget>();
-    public void SetGroupOpacity(double o) { Opacity = o; }
-    void EndFolderDrag()
-    {
-        if (ghost == null) { Opacity = 1; return; }
-        Rect want = WantRect();
-        try { ghost.End(); } catch { }
-        ghost = null;
-        DeskDropPreview.End(true);
-        snap = null;
-        Opacity = 1; foreach (var g in grpW) g.Opacity = 1; foreach (var g in grpD) g.Opacity = 1;
-        if (grpW.Count + grpD.Count > 0)
-        {   // a multi-selection that includes this app folder: the whole group moves together (or its regular items go into a target app folder)
-            host.Desk.EndFolderGroupDrag(this, want, grpW, grpD);
-            grpW = new List<Widget>(); grpD = new List<DeskWidget>();
-            return;
-        }
-        Point t = host.Desk.PickFor(this, want, true);   // never nests: dropping on another folder just lands in the nearest free cell
-        SetPos(t.X, t.Y); Cfg.hasPos = true; Cfg.px = t.X; Cfg.py = t.Y; try { Store.SaveJson(Cfg); } catch { }
-        if (host.Settings.dragSettle)
-        {
-            Motion.From(sc, ScaleTransform.ScaleXProperty, 1.16, 1, 400, Motion.Spring);
-            Motion.From(sc, ScaleTransform.ScaleYProperty, 1.16, 1, 400, Motion.Spring);
-        }
-    }
-    public void SetPos(double l, double t) { curL = l; curT = t; Apply(); }
-    public Point CenterPx() { double d = Glass.Dpi(); return new Point(curL + Width * d / 2, curT + Height * d / 2); }
-    public void SmoothTo(double l, double t)
-    {
-        double dx = curL - l, dy = curT - t;
-        curL = l; curT = t;
-        BeginAnimation(LeftProperty, null); BeginAnimation(TopProperty, null);
-        Native.MoveTo(this, l, t);
-        slide.BeginAnimation(TranslateTransform.XProperty, null); slide.BeginAnimation(TranslateTransform.YProperty, null);
-        slide.X = dx; slide.Y = dy;
-        Motion.To(slide, TranslateTransform.XProperty, 0, 280, Motion.Out);
-        Motion.To(slide, TranslateTransform.YProperty, 0, 280, Motion.Out);
-    }
-    public void ApplyMetrics()
-    {
-        var m = Metrics.M; Width = m.CellW; Height = m.CellH;
-        img.Width = m.Icon; img.Height = m.Icon; stp.Margin = new Thickness(0, m.IconTop, 0, 0);
-        lbl.FontFamily = Glass.Face(m.Face); lbl.FontSize = m.FontSize; lbl.FontWeight = m.Bold ? FontWeights.Bold : FontWeights.Normal;
-        badgeTb.FontSize = Math.Max(9, m.FontSize);
-        lbl.MaxWidth = Math.Max(30, m.CellW - 6 - (badgeTb.Visibility == Visibility.Visible ? m.FontSize + 6 : 0)); lbl.MaxHeight = m.FontSize * 1.4 * 2 + 2; lbl.Margin = new Thickness(0, 5, 0, 0);
-        lbl.Effect = m.Shadow ? new DropShadowEffect { BlurRadius = 3, ShadowDepth = 1, Direction = 315, Opacity = 0.95, Color = Colors.Black } : null;
-        hover.CornerRadius = new CornerRadius(6); hover.Margin = new Thickness(1);
-        Apply();
-    }
-        public void Flash()
-    {
-        var acc = Gfx.Parse(host.Settings.accent);
-        var badge = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(15), Background = new SolidColorBrush(acc), HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 8, 0), IsHitTestVisible = false, RenderTransformOrigin = new Point(0.5, 0.5),
-            Effect = new DropShadowEffect { Color = acc, BlurRadius = 14, ShadowDepth = 0, Opacity = 0.9 },
-            Child = new TextBlock { Text = "＋", Foreground = Brushes.White, FontSize = 17, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
-        var s2 = new ScaleTransform(0.1, 0.1); badge.RenderTransform = s2; grid.Children.Add(badge);
-        var sp2 = new ElasticEase { Oscillations = 1, Springiness = 4, EasingMode = EasingMode.EaseOut };
-        s2.BeginAnimation(ScaleTransform.ScaleXProperty, Motion.P(new DoubleAnimation(0.1, 1, TimeSpan.FromMilliseconds(450)) { EasingFunction = sp2 }));
-        s2.BeginAnimation(ScaleTransform.ScaleYProperty, Motion.P(new DoubleAnimation(0.1, 1, TimeSpan.FromMilliseconds(450)) { EasingFunction = sp2 }));
-        var fade = Motion.P(new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(350)) { BeginTime = TimeSpan.FromMilliseconds(1000) });
-        fade.Completed += (a, b) => grid.Children.Remove(badge);
-        badge.BeginAnimation(OpacityProperty, fade);
-    }
-}
 
 // ---------------------------------------------------------------- v0.9.4-beta: faster cold start
 // (1) multi-core JIT: .NET records which methods the start needed and compiles them in parallel on the next start
@@ -2743,7 +2510,18 @@ class HostApp
             while (k < ids.Count)
             {
                 string id = ids[k++]; if (!widgets.ContainsKey(id)) continue;
-                try { var p = EnsurePopup(id); if (p != null && !p.IsVisible && warmed.Add(id)) p.Warm(); } catch (Exception ex) { Crash.Log("popup warm-up", ex); }
+                try
+                {
+                    var p = EnsurePopup(id);
+                    if (p != null && !p.IsVisible && warmed.Add(id))
+                    {
+                        p.Warm();
+                        // JIT is done; do not keep the warmed FolderWindow (and its surfaces) resident.
+                        try { p.ShowActivated = false; p.Left = -20000; p.Show(); p.Close(); } catch { try { p.Close(); } catch { } }
+                        popups.Remove(id); warmed.Remove(id);
+                    }
+                }
+                catch (Exception ex) { Crash.Log("popup warm-up", ex); }
                 break;
             }
             if (k < ids.Count) App.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, step);
@@ -2783,10 +2561,10 @@ class HostApp
             var fw = FolderWindow.Visible; if (fw != null && fw.IsOpen) return;
             if (GameMode.Active) return;
             IconCache.TrimIdle();
-            // Collect every idle heartbeat. GDI / handle deltas miss managed growth (folder tiles,
-            // widget polls, WinRT media objects), which is what kept Private WS climbing after the
-            // one-shot 20 s trim. Working-set trim stays on the 20 s settle path only.
-            Native.TrimIdle(false);
+            uint gdi = Native.GdiCount(); int handles = Process.GetCurrentProcess().HandleCount;
+            // Full collect every 45 s touched live pages and Private WS climbed after the 20 s trim.
+            // Collect only when GDI / handles grew; otherwise leave the settled working set alone.
+            if (gdi > lastGdi + 8 || handles > lastHandles + 16) Native.TrimIdle(false);
             SampleIdle();
         }
         catch { }
@@ -3022,7 +2800,7 @@ class HostApp
         if (it == null) return false;
         Native.POINT cp; Native.GetCursorPos(out cp);
         var boxes = new List<DropPlace.Box>();
-        foreach (var w in widgets.Values) { if (!w.IsVisible) continue; DropPlace.Box b; if (DropPlace.WindowBox(w, w.Cfg.id, out b)) boxes.Add(b); }
+        foreach (var w in widgets.Values) { if (!w.IsVisible) continue; DropPlace.Box b; if (DropPlace.HwndBox(w.Hwnd, w.Cfg.id, out b)) boxes.Add(b); }
         string hit = DropPlace.HitFolder(cp.x, cp.y, boxes, srcId);
         Widget tw; if (hit == null || hit == GamesHost.Id || !widgets.TryGetValue(hit, out tw)) return false;
         var f = Store.Load(hit) ?? tw.Cfg;
@@ -3037,42 +2815,46 @@ class HostApp
     }
     public void DropOn(Widget w, DragEventArgs e)
     {
+        e.Effects = DropOnData(w, e.Data);
+    }
+    public DragDropEffects DropOnData(Widget w, IDataObject data)
+    {
+        if (w == null || data == null) return DragDropEffects.None;
         var f = w.Cfg; int added = 0;
-        if (GamesHost.IsGames(f)) { e.Effects = DragDropEffects.None; return; }
+        if (GamesHost.IsGames(f)) return DragDropEffects.None;
         if (f.locked)
         {   // v0.11.1: files dropped on a locked folder's icon are encrypted (password / Windows Hello first when it is locked), in the background
-            if (Items.HasItem(e.Data)) Items.Mark("keep");
-            var lp = Items.Paths(e.Data);
+            if (Items.HasItem(data)) Items.Mark("keep");
+            var lp = Items.Paths(data);
             Crash.Note("[locked] drop on icon: " + lp.Length + " path(s), unlocked=" + LockedVault.IsUnlocked(f.id));
-            if (lp.Length == 0) { e.Effects = DragDropEffects.None; return; }
-            e.Effects = DragDropEffects.Copy; string lid = f.id;
+            if (lp.Length == 0) return DragDropEffects.None;
+            string lid = f.id;
             App.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => LockedDesk.EncryptInto(null, lid, lp, L.T("גררת קבצים לתיקייה נעולה. הקלד את הסיסמה כדי להצפין אותם."), null)));
-            return;
+            return DragDropEffects.Copy;
         }
-        var grp = DeskSel.GroupOf(e.Data);
-        if (grp.Count > 1 && e.Data.GetDataPresent("DeskPodsDeskItem"))
+        var grp = DeskSel.GroupOf(data);
+        if (grp.Count > 1 && data.GetDataPresent("DeskPodsDeskItem"))
         {   // a desktop multi-selection dropped on an app folder: the regular items move in; app folders in the selection are never nested and stay put
-            int n = Desk.DropGroupOnFolder(f, (string)e.Data.GetData("DeskPodsDeskItem"), grp);
-            e.Effects = n > 0 ? DragDropEffects.Move : DragDropEffects.None;
+            int n = Desk.DropGroupOnFolder(f, (string)data.GetData("DeskPodsDeskItem"), grp);
             if (n > 0) App.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => { try { Store.Regenerate(f); } catch { } w.Refresh(f); w.Flash(); FolderWindow p; if (popups.TryGetValue(f.id, out p)) p.Cfg = f; }));
-            return;
+            return n > 0 ? DragDropEffects.Move : DragDropEffects.None;
         }
-        if (Items.HasItem(e.Data))
+        if (Items.HasItem(data))
         {
-            string sid; var it = Items.ParseItem(e.Data, out sid);
-            if (it == null || sid == f.id) { Items.Mark("keep"); return; }
+            string sid; var it = Items.ParseItem(data, out sid);
+            if (it == null || sid == f.id) { Items.Mark("keep"); return DragDropEffects.None; }
             if (Items.Adopt(f, it)) added = 1;
             Items.Mark("move");
         }
-        else added = Items.AddPaths(f, Items.Paths(e.Data)).Count;
-        if (added == 0) return;
-        e.Effects = Items.HasItem(e.Data) ? DragDropEffects.Move : DragDropEffects.Copy;
+        else added = Items.AddPaths(f, Items.Paths(data)).Count;
+        if (added == 0) return DragDropEffects.None;
         App.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
         {
             try { Store.Regenerate(f); } catch { }
             w.Refresh(f); w.Flash();
             FolderWindow p; if (popups.TryGetValue(f.id, out p)) p.Cfg = f;
         }));
+        return Items.HasItem(data) ? DragDropEffects.Move : DragDropEffects.Copy;
     }
 
     void OnForeground(IntPtr hk, uint ev, IntPtr hwnd, int idObj, int idChild, uint thread, uint time)
