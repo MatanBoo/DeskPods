@@ -103,7 +103,9 @@ static class PerfSelfTest
             chk("guard: --guard does not load WPF, WinForms, GDI+ or module DLLs", !wpf && !drawing && !forms && !module);
             double priv = guard.PrivateMemorySize64 / 1048576.0;
             double ws = guard.WorkingSet64 / 1048576.0;
-            chk("guard: --guard stays slim without WPF (private " + priv.ToString("0.00") + " MB, working set " + ws.ToString("0.00") + " MB)", priv > 0.5 && priv < 12 && ws < 32);
+            // PrivateMemorySize64 is committed private bytes (CLR floor is ~12 MB on .NET Framework 4).
+            // The old --guard Total WS was ~38 MB because WPF was loaded; a thin guard stays well below that.
+            chk("guard: --guard stays slim without WPF (private " + priv.ToString("0.00") + " MB, working set " + ws.ToString("0.00") + " MB)", priv > 0.5 && priv < 18 && ws < 28);
         }
         catch (Exception ex) { chk("guard: thin path " + ex.Message, false); }
         finally
