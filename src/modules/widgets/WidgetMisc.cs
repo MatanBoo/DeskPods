@@ -53,38 +53,34 @@ static class MediaCtl
     {
         var s = Session(); if (s == null) return;
         var p = W(s.TryGetMediaPropertiesAsync(), 3000);
-        try
+        r.Has = true; r.App = s.SourceAppUserModelId ?? "";
+        r.Title = p.Title ?? ""; r.Artist = p.Artist ?? ""; r.Album = p.AlbumTitle ?? "";
+        r.Key = r.App + "|" + r.Title + "|" + r.Artist + "|" + r.Album + "|" + (p.Thumbnail != null);
+        var pi = s.GetPlaybackInfo(); r.Playing = pi != null && pi.PlaybackStatus == Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+        if (r.Key != lastKey)
         {
-            r.Has = true; r.App = s.SourceAppUserModelId ?? "";
-            r.Title = p.Title ?? ""; r.Artist = p.Artist ?? ""; r.Album = p.AlbumTitle ?? "";
-            r.Key = r.App + "|" + r.Title + "|" + r.Artist + "|" + r.Album + "|" + (p.Thumbnail != null);
-            var pi = s.GetPlaybackInfo(); r.Playing = pi != null && pi.PlaybackStatus == Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-            if (r.Key != lastKey)
+            r.ArtChanged = true;
+            if (p.Thumbnail != null)
             {
-                r.ArtChanged = true;
-                if (p.Thumbnail != null)
+                Windows.Storage.Streams.IRandomAccessStreamWithContentType st = null;
+                Windows.Storage.Streams.DataReader dr = null;
+                try
                 {
-                    Windows.Storage.Streams.IRandomAccessStreamWithContentType st = null;
-                    Windows.Storage.Streams.DataReader dr = null;
-                    try
+                    st = W(p.Thumbnail.OpenReadAsync(), 3000);
+                    ulong size = st.Size; if (size > 0 && size < 8 * 1024 * 1024)
                     {
-                        st = W(p.Thumbnail.OpenReadAsync(), 3000);
-                        ulong size = st.Size; if (size > 0 && size < 8 * 1024 * 1024)
-                        {
-                            dr = new Windows.Storage.Streams.DataReader(st); uint n = W(dr.LoadAsync((uint)size), 3000);
-                            var b = new byte[n]; dr.ReadBytes(b); r.Art = b;
-                        }
+                        dr = new Windows.Storage.Streams.DataReader(st); uint n = W(dr.LoadAsync((uint)size), 3000);
+                        var b = new byte[n]; dr.ReadBytes(b); r.Art = b;
                     }
-                    catch { }
-                    finally
-                    {
-                        if (dr != null) try { dr.Dispose(); } catch { }
-                        if (st != null) try { st.Dispose(); } catch { }
-                    }
+                }
+                catch { }
+                finally
+                {
+                    if (dr != null) try { dr.Dispose(); } catch { }
+                    if (st != null) try { st.Dispose(); } catch { }
                 }
             }
         }
-        finally { var dp = p as IDisposable; if (dp != null) try { dp.Dispose(); } catch { } }
     }
     // 0 = previous, 1 = play/pause, 2 = next (pool thread)
     public static void Cmd(int c)
