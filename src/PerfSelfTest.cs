@@ -324,7 +324,7 @@ static class PerfSelfTest
             }
             SendMessage(tile.Hwnd, 0x200, IntPtr.Zero, ClientLp(20, 20));   // WM_MOUSEMOVE
             Pump(80);
-            chk("folder tile paint: hover UpdateLayeredWindow returns true and the DIB has visible alpha (" + TilePainter.LastVisiblePixels + " px)", TilePainter.LastBlitOk && TilePainter.LastVisiblePixels > 0 && tile.IsHovered);
+            chk("folder tile paint: hover UpdateLayeredWindow returns true and the DIB has visible alpha (" + TilePainter.LastVisiblePixels + " px, blit " + TilePainter.LastBlitOk + ", hovered " + tile.IsHovered + ")", TilePainter.LastBlitOk && TilePainter.LastVisiblePixels > 0 && tile.IsHovered);
             Native.GetWindowRect(tile.Hwnd, out afterHover);
             SendMessage(tile.Hwnd, 0x201, (IntPtr)1, ClientLp(20, 20));   // WM_LBUTTONDOWN
             Pump(80);

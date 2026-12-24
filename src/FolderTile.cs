@@ -659,8 +659,14 @@ class Widget
         {
             if (!tracking)
             {
-                var tm = new TRACKMOUSEEVENT { cb = Marshal.SizeOf(typeof(TRACKMOUSEEVENT)), flags = 2, hwnd = h, hover = 0 };
-                tracking = TrackMouseEvent(ref tm);
+                // Arm leave tracking only while the cursor is actually over this tile. A synthetic WM_MOUSEMOVE
+                // with the cursor elsewhere would otherwise get an immediate WM_MOUSELEAVE and drop the hover.
+                Native.POINT cur; Native.RECT box;
+                if (Native.GetCursorPos(out cur) && Native.GetWindowRect(h, out box) && cur.x >= box.l && cur.x < box.r && cur.y >= box.t && cur.y < box.b)
+                {
+                    var tm = new TRACKMOUSEEVENT { cb = Marshal.SizeOf(typeof(TRACKMOUSEEVENT)), flags = 2, hwnd = h, hover = 0 };
+                    tracking = TrackMouseEvent(ref tm);
+                }
             }
             if (!hovered)
             {
