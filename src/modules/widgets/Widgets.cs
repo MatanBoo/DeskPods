@@ -265,7 +265,9 @@ static class WidgetHost
             fw.Changed += h; fw.Created += h; fw.Renamed += (s, e) => h(s, null);
         }
         catch (Exception ex) { Crash.Log("widgets-watch", ex); }
-        if (Modules.Active(Modules.Community))
+        bool wantCommunity = false;
+        try { var peek = WidgetStore.Load(); wantCommunity = peek.community != null && peek.community.Any(x => x != null && x.on); } catch { }
+        if (wantCommunity && Modules.Active(Modules.Community))
         {
             try
             {   // v0.13.5 a community widget that was updated (here or from the store window) is rebuilt with its new package
@@ -295,6 +297,11 @@ static class WidgetHost
             catch (Exception ex) { Crash.Log("community-updates", ex); }
             finally { checking = false; }
         });
+    }
+    public static void SetQuiet(bool on)
+    {
+        DeskCard.Quiet = on;
+        try { if (upd != null) { if (on) upd.Stop(); else if (running) upd.Start(); } } catch { }
     }
     public static void Stop()
     {

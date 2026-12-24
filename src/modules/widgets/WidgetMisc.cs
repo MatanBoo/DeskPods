@@ -19,17 +19,22 @@ static class MediaCtl
 {
     static object mgr;   // GlobalSystemMediaTransportControlsSessionManager (kept as object so a Windows without it never loads the type)
     public static bool Broken;
-    static T W<T>(Windows.Foundation.IAsyncOperation<T> op, int ms)
+    static T W<T>(Windows.Foundation.IAsyncOperation<T> op, int ms) { return W(op, ms, true); }
+    static T W<T>(Windows.Foundation.IAsyncOperation<T> op, int ms, bool close)
     {
-        var t0 = Environment.TickCount;
-        while (op.Status == Windows.Foundation.AsyncStatus.Started) { System.Threading.Thread.Sleep(4); if (Environment.TickCount - t0 > ms) throw new TimeoutException(); }
-        if (op.Status != Windows.Foundation.AsyncStatus.Completed) throw new InvalidOperationException("media " + op.Status);
-        return op.GetResults();
+        try
+        {
+            var t0 = Environment.TickCount;
+            while (op.Status == Windows.Foundation.AsyncStatus.Started) { System.Threading.Thread.Sleep(4); if (Environment.TickCount - t0 > ms) throw new TimeoutException(); }
+            if (op.Status != Windows.Foundation.AsyncStatus.Completed) throw new InvalidOperationException("media " + op.Status);
+            return op.GetResults();
+        }
+        finally { if (close) try { ((Windows.Foundation.IAsyncInfo)op).Close(); } catch { } }
     }
     [MethodImpl(MethodImplOptions.NoInlining)]
     static Windows.Media.Control.GlobalSystemMediaTransportControlsSession Session()
     {
-        if (mgr == null) mgr = W(Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync(), 4000);
+        if (mgr == null) mgr = W(Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync(), 4000, false);
         return ((Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager)mgr).GetCurrentSession();
     }
     // pool thread
@@ -57,16 +62,23 @@ static class MediaCtl
             r.ArtChanged = true;
             if (p.Thumbnail != null)
             {
+                Windows.Storage.Streams.IRandomAccessStreamWithContentType st = null;
+                Windows.Storage.Streams.DataReader dr = null;
                 try
                 {
-                    var st = W(p.Thumbnail.OpenReadAsync(), 3000);
+                    st = W(p.Thumbnail.OpenReadAsync(), 3000);
                     ulong size = st.Size; if (size > 0 && size < 8 * 1024 * 1024)
                     {
-                        var dr = new Windows.Storage.Streams.DataReader(st); uint n = W(dr.LoadAsync((uint)size), 3000);
+                        dr = new Windows.Storage.Streams.DataReader(st); uint n = W(dr.LoadAsync((uint)size), 3000);
                         var b = new byte[n]; dr.ReadBytes(b); r.Art = b;
                     }
                 }
                 catch { }
+                finally
+                {
+                    if (dr != null) try { dr.Dispose(); } catch { }
+                    if (st != null) try { st.Dispose(); } catch { }
+                }
             }
         }
     }
@@ -101,19 +113,27 @@ static class MasterVolume
         [PreserveSig] int GetChannelVolumeLevel(uint ch, out float l); [PreserveSig] int GetChannelVolumeLevelScalar(uint ch, out float l);
         [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool m, ref Guid ctx); [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool m);
     }
+    static IMMDeviceEnumerator en;
+    static IMMDevice dev;
     static IAudioEndpointVolume ep; static DateTime epAt;
+    static void ReleaseEp()
+    {
+        if (ep != null) { try { Marshal.ReleaseComObject(ep); } catch { } ep = null; }
+        if (dev != null) { try { Marshal.ReleaseComObject(dev); } catch { } dev = null; }
+    }
     static IAudioEndpointVolume Ep()
     {
         if (ep != null && (DateTime.UtcNow - epAt).TotalSeconds < 20) return ep;   // re-read now and then: the default device may change
         try
         {
-            var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo(); IMMDevice d;
-            if (en.GetDefaultAudioEndpoint(0, 1, out d) != 0 || d == null) return null;
+            ReleaseEp();
+            if (en == null) en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
+            if (en.GetDefaultAudioEndpoint(0, 1, out dev) != 0 || dev == null) return null;
             var iid = typeof(IAudioEndpointVolume).GUID; object o;
-            if (d.Activate(ref iid, 23, IntPtr.Zero, out o) != 0) return null;
+            if (dev.Activate(ref iid, 23, IntPtr.Zero, out o) != 0) return null;
             ep = (IAudioEndpointVolume)o; epAt = DateTime.UtcNow; return ep;
         }
-        catch { return null; }
+        catch { ReleaseEp(); en = null; return null; }
     }
     public static double Get() { try { var e = Ep(); float v; if (e != null && e.GetMasterVolumeLevelScalar(out v) == 0) return v; } catch { ep = null; } return double.NaN; }
     public static bool Muted() { try { var e = Ep(); bool m; if (e != null && e.GetMute(out m) == 0) return m; } catch { ep = null; } return false; }
@@ -128,7 +148,7 @@ class MusicWidget : DeskCard
     public MusicWidget(WCfg c) : base("music", c)
     {
         t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(1200) };
-        t.Tick += (s, e) => PollNow(); t.Start();
+        t.Tick += (s, e) => { if (DeskCard.Quiet) return; PollNow(); }; t.Start();
         Loaded += (s, e) => PollNow();
     }
     public static MediaSnap DemoSnap;   // --officialshots
@@ -136,7 +156,7 @@ class MusicWidget : DeskCard
     void PollNow()
     {
         if (DemoSnap != null) { snap = DemoSnap; Show(); return; }
-        tick++; if (GameMode.Lite && tick % 5 != 0) return;
+        tick++; if ((GameMode.Lite || DeskCard.Quiet) && tick % 5 != 0) return;
         if (busy) return; busy = true; string lk = lastKey;
         WNet.Async(Dispatcher, () => MediaCtl.Poll(lk), s =>
         {
@@ -149,7 +169,7 @@ class MusicWidget : DeskCard
     static BitmapSource Decode(byte[] b)
     {
         if (b == null || b.Length == 0) return null;
-        try { var bi = new BitmapImage(); bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 300; bi.StreamSource = new MemoryStream(b); bi.EndInit(); bi.Freeze(); return bi; } catch { return null; }
+        try { var bi = new BitmapImage(); bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 300; using (var ms = new MemoryStream(b)) { bi.StreamSource = ms; bi.EndInit(); } bi.Freeze(); return bi; } catch { return null; }
     }
     void Cmd(int c)
     {
@@ -211,8 +231,12 @@ class MusicWidget : DeskCard
         if (!snap.Has || (snap.Title == "" && snap.Artist == "")) { title.Text = MediaCtl.Broken ? L.T("לא נתמך בגרסת Windows הזו") : L.T("שום דבר לא מתנגן"); sub.Text = L.T("הפעל מוזיקה בכל נגן"); }
         else { title.Text = snap.Title; sub.Text = string.Join(" · ", new[] { snap.Artist, snap.Album }.Where(x => !string.IsNullOrEmpty(x))); }
         playIc.Text = snap.Playing ? "\uE769" : "\uE768";
-        if (art != null) artB.Child = new Image { Source = art, Stretch = Stretch.UniformToFill };
-        else { var ic = Icon("\uE8D6", artB.Width * 0.38, 0.5); ic.HorizontalAlignment = HorizontalAlignment.Center; ic.VerticalAlignment = VerticalAlignment.Center; artB.Child = ic; }
+        if (art != null)
+        {
+            var im = artB.Child as Image;
+            if (im == null || im.Source != art) artB.Child = new Image { Source = art, Stretch = Stretch.UniformToFill };
+        }
+        else if (!(artB.Child is TextBlock)) { var ic = Icon("\uE8D6", artB.Width * 0.38, 0.5); ic.HorizontalAlignment = HorizontalAlignment.Center; ic.VerticalAlignment = VerticalAlignment.Center; artB.Child = ic; }
     }
 }
 
@@ -223,7 +247,7 @@ class ClockWidget : DeskCard
     public ClockWidget(WCfg c) : base("clock", c)
     {
         t = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromSeconds(1) };
-        t.Tick += (s, e) => { if (upd != null) upd(); Retime(); };
+        t.Tick += (s, e) => { if (DeskCard.Quiet) return; if (upd != null) upd(); Retime(); };
         t.Start();
     }
     public override void Stop() { t.Stop(); }
@@ -509,7 +533,7 @@ class WeatherWidget : DeskCard
     public WeatherWidget(WCfg c) : base("weather", c)
     {
         t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(20) };
-        t.Tick += (s, e) => Fetch(); t.Start();
+        t.Tick += (s, e) => { if (DeskCard.Quiet) return; Fetch(); }; t.Start();
         Loaded += (s, e) => Fetch();
     }
     public override void Stop() { t.Stop(); }
@@ -518,7 +542,7 @@ class WeatherWidget : DeskCard
     void Fetch()
     {
         if (DemoData != null) { data = DemoData; failed = false; loadedFor = Key; Build(); return; }
-        if (busy) return; if (GameMode.Lite && data != null) return;
+        if (busy) return; if ((GameMode.Lite || DeskCard.Quiet) && data != null) return;
         busy = true; var c = C.Clone(); string k = Key;
         WNet.Async(Dispatcher, () => Weather.Load(c), d => { busy = false; data = d; failed = false; loadedFor = k; t.Interval = TimeSpan.FromMinutes(20); Build(); },
             ex => { busy = false; failed = data == null; t.Interval = TimeSpan.FromMinutes(3); Build(); });

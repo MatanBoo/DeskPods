@@ -236,7 +236,7 @@ class SteamWidget : DeskCard
     public SteamWidget(WCfg c) : base("steam", c)
     {
         t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(60) };
-        t.Tick += (s, e) => Refresh(false);
+        t.Tick += (s, e) => { if (DeskCard.Quiet) return; Refresh(false); };
         if (!Demo) { t.Start(); Loaded += (s, e) => Refresh(false); }
     }
     public override void Stop() { t.Stop(); }

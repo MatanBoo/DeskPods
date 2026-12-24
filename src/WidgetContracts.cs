@@ -154,6 +154,7 @@ public abstract class DeskCard : Window
     Action onLang;
     public static bool NoPlace;      // selftest: never touch the real desktop z-order
     public static bool Demo;         // --officialshots: demo data only, nothing live
+    public static volatile bool Quiet;   // desktop covered or Game Mode: skip visual refreshes
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] public struct RECT { public int l, t, r, b; }
@@ -172,6 +173,7 @@ public abstract class DeskCard : Window
         {
             var h = new WindowInteropHelper(this).Handle;
             int ex = Native.GetWindowLong(h, -20); Native.SetWindowLong(h, -20, ex | 0x80 | 0x08000000);   // TOOLWINDOW | NOACTIVATE
+            Native.SoftRender(this);
             ZGuard.Attach(this);
         };
         Loaded += (s, e) => { Place(true); };

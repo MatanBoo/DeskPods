@@ -130,8 +130,44 @@ static class Modules
                 }
                 if (dirty) WriteState(state);
             }
-            foreach (var id in Ids) TryLoad(id);
+            // DLLs stay on disk until a feature actually needs them (lazy load).
         }
+        try { L.AddModuleLangs(); } catch { }
+    }
+
+    public static bool IsLoaded(string id)
+    {
+        if (!Known(id)) return false;
+        lock (Gate) return Loaded.ContainsKey(id);
+    }
+    public static int LoadedCount
+    {
+        get { lock (Gate) return Loaded.Count; }
+    }
+    public static string[] LoadedIds()
+    {
+        lock (Gate)
+        {
+            var l = new List<string>();
+            foreach (var id in Ids) if (Loaded.ContainsKey(id)) l.Add(id);
+            return l.ToArray();
+        }
+    }
+    // Load one module now. Returns false when the file is missing, disabled, or deleted.
+    public static bool Ensure(string id)
+    {
+        if (!Known(id)) return false;
+        Boot();
+        lock (Gate)
+        {
+            TryLoad(id);
+            return Loaded.ContainsKey(id);
+        }
+    }
+    public static void EnsureAll()
+    {
+        Boot();
+        lock (Gate) { foreach (var id in Ids) TryLoad(id); }
         try { L.AddModuleLangs(); } catch { }
     }
 
@@ -141,6 +177,8 @@ static class Modules
         lock (Gate)
         {
             Assembly a;
+            if (Loaded.TryGetValue(id, out a)) return a;
+            TryLoad(id);
             return Loaded.TryGetValue(id, out a) ? a : null;
         }
     }
@@ -211,8 +249,7 @@ static class Modules
         if (!Known(id)) return true;
         Boot();
         if (!Present(id) || !Enabled(id)) return false;
-        if (SkipLoadForTest) return true;
-        lock (Gate) return Loaded.ContainsKey(id);
+        return true;   // available: the DLL loads on first use, not at Boot
     }
     public static bool GitHubInstallAllowed { get { return !Pkg.IsPackaged; } }
 
@@ -410,6 +447,7 @@ static class Modules
             if (f == null || !string.Equals(f.GetValue(null) as string, id, StringComparison.Ordinal)) return;
             if (FindType(asm, ImplOf(id)) == null) return;
             Loaded[id] = asm;
+            try { L.AddModuleLangs(); } catch { }
         }
         catch { Loaded.Remove(id); }
     }

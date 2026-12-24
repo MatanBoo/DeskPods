@@ -116,6 +116,22 @@ static class FolderLook
         return Color.FromArgb(a.A, (byte)Math.Round(a.R + (b.R - a.R) * t), (byte)Math.Round(a.G + (b.G - a.G) * t), (byte)Math.Round(a.B + (b.B - a.B) * t));
     }
     public static List<BitmapSource> Icons(FolderCfg c) { return c == null || c.apps == null || c.locked ? new List<BitmapSource>() : c.apps.Take(9).Select(a => IconCache.ForApp(a)).ToList(); }
+    // Closed tiles paint a 3x3 mosaic inside a ~48-72 px icon; decode those thumbs at display size, not 256 px.
+    public static List<BitmapSource> IconsForTile(FolderCfg c)
+    {
+        if (c == null || c.apps == null || c.locked) return new List<BitmapSource>();
+        int px = 32;
+        try { px = Math.Max(16, (int)Math.Ceiling(Math.Max(16, Metrics.M.Icon / 3.0) * Math.Max(1, Glass.Dpi()))); } catch { }
+        var list = new List<BitmapSource>();
+        foreach (var a in c.apps.Take(9))
+        {
+            if (a == null) { list.Add(null); continue; }
+            if (!string.IsNullOrEmpty(a.icon) && File.Exists(a.icon)) { var custom = IconCache.Custom(a.icon); list.Add(custom); continue; }
+            if (LockedVault.IsVaultPath(a.path)) { list.Add(LockedVault.IconFor(a)); continue; }
+            list.Add(IconCache.Get(a.path, px));
+        }
+        return list;
+    }
     public static BitmapSource Render(int s, FolderCfg c, string accent) { return Render(s, Icons(c), c, accent); }
     public static BitmapSource Render(int s, List<BitmapSource> icons, FolderCfg c, string accent)
     {

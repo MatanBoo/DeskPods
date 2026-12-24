@@ -211,7 +211,7 @@ class CamMicWidget : DeskCard
     {
         t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(1500) };
         if (Demo) { muted = false; micApps = new List<string> { "Discord" }; camApps = new List<string>(); }
-        else { muted = MicMute.Muted(); t.Tick += (s, e) => Poll(); t.Start(); Loaded += (s, e) => Poll(); }
+        else { muted = MicMute.Muted(); t.Tick += (s, e) => { if (DeskCard.Quiet) return; Poll(); }; t.Start(); Loaded += (s, e) => Poll(); }
     }
     public override void Stop() { t.Stop(); }
     // selftest: read everything now (same code as the timer, but in one go)
