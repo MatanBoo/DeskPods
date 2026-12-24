@@ -219,8 +219,13 @@ static class Nest
 
     static void Rebase(FolderCfg f, string oldDir, string newDir)
     {
-        if (f.apps == null) return;
-        foreach (var a in f.apps)
+        Rebase(f, oldDir, newDir, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+    }
+
+    static void Rebase(FolderCfg f, string oldDir, string newDir, HashSet<string> seen)
+    {
+        if (f == null || string.IsNullOrEmpty(f.id) || !seen.Add(f.id)) return;
+        if (f.apps != null) foreach (var a in f.apps)
         {
             if (a == null || a.path == null) continue;
             if (a.path.StartsWith(oldDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
@@ -228,10 +233,11 @@ static class Nest
         }
         foreach (var child in Store.LoadAll())
         {
-            if (child == null || string.IsNullOrEmpty(child.dir)) continue;
-            if (!child.dir.StartsWith(oldDir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) && !Same(child.dir, oldDir)) continue;
+            // LoadAll includes this folder while its dir is still the old path. Recursing into it never ends.
+            if (child == null || string.IsNullOrEmpty(child.dir) || string.Equals(child.id, f.id, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!child.dir.StartsWith(oldDir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) continue;
             string nd = newDir.TrimEnd('\\') + child.dir.Substring(oldDir.TrimEnd('\\').Length);
-            Rebase(child, child.dir, nd);
+            Rebase(child, child.dir, nd, seen);
             child.dir = nd;
             Store.SaveJson(child);
         }

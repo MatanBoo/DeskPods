@@ -91,7 +91,15 @@ static class TilePainter
     }
 
     // One DC + DIB for every tile blit. UpdateLayeredWindow copies the pixels, so the scratch can be reused immediately.
+    static bool blitting;
     public static bool Blit(IntPtr hwnd, int x, int y, int pw, int ph, byte[] bits, int stride, byte alpha)
+    {
+        if (blitting || hwnd == IntPtr.Zero || bits == null || pw < 1 || ph < 1) return false;
+        blitting = true;
+        try { return BlitCore(hwnd, x, y, pw, ph, bits, stride, alpha); }
+        finally { blitting = false; }
+    }
+    static bool BlitCore(IntPtr hwnd, int x, int y, int pw, int ph, byte[] bits, int stride, byte alpha)
     {
         if (hwnd == IntPtr.Zero || bits == null || pw < 1 || ph < 1) return false;
         EnsureDib(pw, ph);
@@ -637,6 +645,8 @@ class Widget
         {
             var p = (WPOS)Marshal.PtrToStructure(lp, typeof(WPOS)); p.flags |= 0x4; Marshal.StructureToPtr(p, lp, false);
         }
+        // UpdateLayeredWindow can deliver WM_WINDOWPOSCHANGED / WM_MOVE / WM_SIZE on this stack. Do not repaint from them.
+        if (msg == 0x47 || msg == 0x03 || msg == 0x05) return DefWindowProc(h, msg, wp, lp);
         // TrackMouseEvent(TME_LEAVE) posts WM_MOUSELEAVE (0x2A3). 0x2A2 is WM_NCMOUSELEAVE and never arrives for a client hover.
         if (msg == 0x2A3 || msg == 0x2A2)
         {
