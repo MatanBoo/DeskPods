@@ -353,11 +353,43 @@ static class PerfSelfTest
             SendMessage(tileB.Hwnd, 0x2A3, IntPtr.Zero, IntPtr.Zero);   // WM_MOUSELEAVE
             Pump(20);
             chk("folder tile hover: WM_MOUSELEAVE clears tile B", !tileB.IsHovered);
+
+            tileB.SetDropTarget(true);
+            Pump(220);
+            chk("folder tile drop target: valid nest hover sets IsDropTarget, UpdateLayeredWindow returns true, and the DIB has visible alpha (" + TilePainter.LastVisiblePixels + " px, blit " + TilePainter.LastBlitOk + ", drop " + tileB.IsDropTarget + ")",
+                tileB.IsDropTarget && TilePainter.LastBlitOk && TilePainter.LastVisiblePixels > 0);
+            tileB.SetDropTarget(false);
+            Pump(220);
+            chk("folder tile drop target: clearing the nest hover turns IsDropTarget off (" + tileB.IsDropTarget + ")", !tileB.IsDropTarget);
+
+            var locked = new FolderCfg { id = "bench_hover_lock", name = "Locked", locked = true };
+            chk("folder tile drop target: a locked folder, the dragged folder, and a cycle are not valid nest targets",
+                HostApp.ValidNestTarget(tile.Cfg, tileB.Cfg) && !HostApp.ValidNestTarget(tile.Cfg, tile.Cfg) && !HostApp.ValidNestTarget(tile.Cfg, locked));
+
+            DeskDropPreview.AllowInactiveForTest = true;
+            Native.POINT snapAt = new Native.POINT { x = 80, y = 80 };
+            DeskDropPreview.Begin(null, null, "nest snap", true, () => snapAt, false);
+            Pump(160);
+            Native.RECT snapShown = new Native.RECT();
+            bool snapUp = DeskDropPreview.Hwnd != IntPtr.Zero && Native.GetWindowRect(DeskDropPreview.Hwnd, out snapShown) && snapShown.l > -10000;
+            DeskDropPreview.SetNestHold(true);
+            Pump(40);
+            Native.RECT snapHeld = new Native.RECT();
+            bool snapHidden = DeskDropPreview.NestHold && DeskDropPreview.Hwnd != IntPtr.Zero && Native.GetWindowRect(DeskDropPreview.Hwnd, out snapHeld) && snapHeld.l < -10000;
+            DeskDropPreview.SetNestHold(false);
+            Pump(120);
+            Native.RECT snapBack = new Native.RECT();
+            bool snapResumed = !DeskDropPreview.NestHold && DeskDropPreview.Hwnd != IntPtr.Zero && Native.GetWindowRect(DeskDropPreview.Hwnd, out snapBack) && snapBack.l > -10000;
+            chk("folder tile drop target: desktop snap preview is suppressed while hovering a valid nest target and resumes on empty desktop (" + snapUp + " / " + snapHidden + " / " + snapResumed + ")",
+                snapUp && snapHidden && snapResumed);
+            DeskDropPreview.End(false);
+            DeskDropPreview.AllowInactiveForTest = false;
             try { tileB.Close(); } catch { }
         }
         catch (Exception ex) { chk("folder tile click: RECT " + (ex.InnerException ?? ex), false); }
         finally
         {
+            try { DeskDropPreview.End(false); DeskDropPreview.AllowInactiveForTest = false; } catch { }
             try { if (tile != null) tile.Close(); } catch { }
             try { HostApp.Current = null; } catch { }
             host = null;

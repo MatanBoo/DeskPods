@@ -1147,8 +1147,10 @@ class FolderWindow : Window
     public event Action Hidden;
 
     readonly List<Action<bool>> hl = new List<Action<bool>>();
+    readonly List<Action<bool>> dropHl = new List<Action<bool>>();
     readonly List<Action> pressAnim = new List<Action>();
     readonly List<FrameworkElement> cellEls = new List<FrameworkElement>();
+    int dropCell = -1;
     public ScrollViewer AppsScroll; public SmoothScroll Scroller;
     public static FolderWindow Visible;
     public bool IsOpen { get { return visibleNow; } }   // the folder that is open right now (typing that lands on the desktop / a folder icon is passed to it)
@@ -1206,7 +1208,7 @@ class FolderWindow : Window
         Activated += (s, e) => wasActive = true;
         Deactivated += (s, e) => { if (wasActive && !dragging && !menuOpen && busy == 0) Quit(); };
         root.DragEnter += OnDrag; root.DragOver += OnDrag;
-        root.DragLeave += (s, e) => SetGlow(false);
+        root.DragLeave += (s, e) => { SetGlow(false); SetDropCell(-1); };
         root.Drop += OnDrop;
     }
 
@@ -1346,7 +1348,7 @@ class FolderWindow : Window
 
     void BuildContent(int newIdx)
     {
-        hl.Clear(); pressAnim.Clear(); cellEls.Clear(); active = -1; editing = false;
+        hl.Clear(); dropHl.Clear(); pressAnim.Clear(); cellEls.Clear(); active = -1; dropCell = -1; editing = false;
         var accent = Gfx.Parse(st.accent);
         double iconSz = Math.Max(48, Math.Min(128, st.iconSize));
         double cellW = iconSz + 48, cellH = iconSz + (st.showNames ? 54 : 28);
@@ -1693,6 +1695,23 @@ class FolderWindow : Window
                 TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = cellW - 16
             };
         if (st.showNames) sp.Children.Add(nameTb);
+        var dropRing = new Border
+        {
+            CornerRadius = new CornerRadius(16), Margin = new Thickness(2), Opacity = 0, IsHitTestVisible = false,
+            BorderBrush = new SolidColorBrush(accent), BorderThickness = new Thickness(2),
+            Background = new SolidColorBrush(Color.FromArgb(0x33, accent.R, accent.G, accent.B)),
+            Effect = new DropShadowEffect { Color = accent, BlurRadius = 18, ShadowDepth = 0, Opacity = 0.9 }
+        };
+        var plusScale = new ScaleTransform(0.6, 0.6);
+        var dropPlus = new Border
+        {
+            Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Opacity = 0, IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 4, 0),
+            Background = new SolidColorBrush(accent), BorderBrush = new SolidColorBrush(Color.FromArgb(0xE0, 255, 255, 255)), BorderThickness = new Thickness(1.2),
+            RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = plusScale,
+            Child = new TextBlock { Text = "+", Foreground = Brushes.White, FontSize = 15, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+        };
+        host.Children.Add(dropRing); host.Children.Add(dropPlus);
         host.Children.Add(sp); host.Tag = new object[] { sp, nameTb };
 
         IEasingFunction spring = Motion.Spring;
@@ -1729,6 +1748,16 @@ class FolderWindow : Window
             A(haloScale, ScaleTransform.ScaleYProperty, 0.96, 60, smooth, anim);
         };
         hl.Add(set); pressAnim.Add(press); cellEls.Add(host);
+        dropHl.Add(on =>
+        {
+            A(dropRing, UIElement.OpacityProperty, on ? 1 : 0, on ? 150 : 180, smooth, anim);
+            A(dropPlus, UIElement.OpacityProperty, on ? 1 : 0, on ? 140 : 160, smooth, anim);
+            A(plusScale, ScaleTransform.ScaleXProperty, on ? 1 : 0.6, on ? 220 : 160, on ? spring : smooth, anim);
+            A(plusScale, ScaleTransform.ScaleYProperty, on ? 1 : 0.6, on ? 220 : 160, on ? spring : smooth, anim);
+            A(scale, ScaleTransform.ScaleXProperty, on ? 1.08 : 1, on ? 220 : 180, on ? spring : smooth, anim);
+            A(scale, ScaleTransform.ScaleYProperty, on ? 1.08 : 1, on ? 220 : 180, on ? spring : smooth, anim);
+            if (!on && active >= 0 && active < hl.Count && cellEls.IndexOf(host) == active) hl[active](true);
+        });
         bool pressed = false; Point origin = new Point();
         host.MouseEnter += (s, a) => SetActive(idx);
         host.MouseLeave += (s, a) => { if (!dragging) pressed = false; if (active == idx) SetActive(-1); };
@@ -2141,14 +2170,69 @@ class FolderWindow : Window
         if (item) e.Effects = DragDropEffects.Move;
         else if (files && (inPanel || Cfg.locked)) e.Effects = DragDropEffects.Copy;   // v0.11.1: a locked folder takes files dropped anywhere on it
         else e.Effects = DragDropEffects.None;
-        SetGlow(inPanel && e.Effects != DragDropEffects.None && !(item && IsSelfItem(e.Data)));
+        int dropIdx = -1;
+        if (inPanel && e.Effects != DragDropEffects.None)
+        {
+            int ci = CellIndexOf(e.OriginalSource as DependencyObject);
+            if (ci >= 0 && ci < view.Count && CanDropIntoChild(Nest.OfApp(view[ci]), e.Data)) dropIdx = ci;
+        }
+        SetDropCell(dropIdx);
+        SetGlow(dropIdx < 0 && inPanel && e.Effects != DragDropEffects.None && !(item && IsSelfItem(e.Data)));
         e.Handled = true;
+    }
+    bool CanDropIntoChild(FolderCfg child, IDataObject data)
+    {
+        if (child == null || child.locked || Cfg == null || Cfg.locked || data == null) return false;
+        if (Items.HasItem(data))
+        {
+            string sid; var item = Items.ParseItem(data, out sid);
+            if (item == null || string.Equals(item.path, child.dir, StringComparison.OrdinalIgnoreCase)) return false;
+            var moving = Nest.OfApp(item);
+            if (moving != null) return Nest.CanMove(moving, child);
+            return true;
+        }
+        return Items.HasFiles(data);
+    }
+    void SetDropCell(int i)
+    {
+        if (dropCell == i) return;
+        if (dropCell >= 0 && dropCell < dropHl.Count) dropHl[dropCell](false);
+        dropCell = i;
+        if (dropCell >= 0 && dropCell < dropHl.Count) dropHl[dropCell](true);
+    }
+    public bool NestScreenTarget(FolderCfg moving, out int cell)
+    {
+        cell = -1;
+        if (moving == null || Cfg == null || !visibleNow || !Nest.CanMove(moving, Cfg)) { ClearExternalNestDrop(); return false; }
+        try
+        {
+            Native.POINT cp; Native.GetCursorPos(out cp);
+            var pt = PointFromScreen(new Point(cp.x, cp.y));
+            var hit = InputHitTest(pt) as DependencyObject;
+            if (panelHost == null || !IsInside(hit, panelHost)) { ClearExternalNestDrop(); return false; }
+            // A desktop folder dropped on the open window nests into this folder, so the window itself is the target.
+            SetExternalNestDrop(true, -1);
+            return true;
+        }
+        catch { return false; }
+    }
+    public void SetExternalNestDrop(bool on, int cell)
+    {
+        if (!on) { ClearExternalNestDrop(); return; }
+        SetDropCell(cell);
+        SetGlow(cell < 0);
+    }
+    public void ClearExternalNestDrop()
+    {
+        SetDropCell(-1);
+        SetGlow(false);
     }
     bool IsSelfItem(IDataObject d) { string sid; Items.ParseItem(d, out sid); return sid == Cfg.id; }
 
     void OnDrop(object sender, DragEventArgs e)
     {
         SetGlow(false);
+        SetDropCell(-1);
         if (GamesHost.IsGames(Cfg)) { e.Effects = DragDropEffects.None; e.Handled = true; return; }
         bool inPanel = IsInside(e.OriginalSource as DependencyObject, panelHost);
         int ci = CellIndexOf(e.OriginalSource as DependencyObject);
@@ -2576,6 +2660,35 @@ class HostApp
         }
         catch (Exception ex) { Crash.Log("nest drag", ex); }
         return false;
+    }
+    public static bool ValidNestTarget(FolderCfg moving, FolderCfg target)
+    {
+        return moving != null && target != null && Nest.CanMove(moving, target);
+    }
+    public Widget NestTargetUnderCursor(Widget dragged)
+    {
+        if (dragged == null || dragged.Cfg == null) return null;
+        Native.POINT cp; Native.GetCursorPos(out cp);
+        foreach (var o in widgets.Values)
+        {
+            if (o == null || o == dragged || o.Cfg == null || !o.IsVisible) continue;
+            DropPlace.Box b; if (!DropPlace.HwndBox(o.Hwnd, o.Cfg.id, out b)) continue;
+            if (cp.x < b.L || cp.x > b.R || cp.y < b.T || cp.y > b.B) continue;
+            return ValidNestTarget(dragged.Cfg, o.Cfg) ? o : null;
+        }
+        return null;
+    }
+    public bool NestWindowUnderCursor(Widget dragged)
+    {
+        if (dragged == null || dragged.Cfg == null) return false;
+        try
+        {
+            var fw = FolderWindow.Visible;
+            if (fw == null || !fw.IsOpen || !fw.ContainsScreenDrop()) return false;
+            int cell;
+            return fw.NestScreenTarget(dragged.Cfg, out cell);
+        }
+        catch { return false; }
     }
     // v0.9.5 polish: the settings window lives in the host process, so its folder-json writes count as "self writes" and the
     // folder watcher ignores them. Refresh the desktop widget + popup directly so color / symbol / sort / rename show up at once.

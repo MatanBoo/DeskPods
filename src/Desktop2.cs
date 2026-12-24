@@ -347,7 +347,11 @@ class DesktopSurface : Window
 static class DeskDropPreview
 {
     public static long LastOverDesk;   // last DragOver on the bare desktop (an OLE drag over another target hides the frame)
-    static SnapPreview win; static IntPtr hwnd; static DragSnap snap; static bool always, hidden, vis; static Func<Native.POINT> cursor; static string what;
+    static SnapPreview win; static IntPtr hwnd; static DragSnap snap; static bool always, hidden, vis, nestHold; static Func<Native.POINT> cursor; static string what;
+    public static bool AllowInactiveForTest;
+    public static bool NestHold { get { return nestHold; } }
+    public static IntPtr Hwnd { get { return hwnd; } }
+    public static bool PreviewVisible { get { return vis && !nestHold && hwnd != IntPtr.Zero; } }
     static double dpi, cw, ch; static Action mover;
     static readonly List<double> gaps = new List<double>(); static long lastTs; static int moves; static readonly object gl = new object();
     public static bool Active { get { return win != null; } }
@@ -356,13 +360,15 @@ static class DeskDropPreview
         End(false);
         try
         {
-            var dh = DeskHost.Instance; if (dh == null || !dh.Active || (!dh.Host.Settings.snapPreview && cur == null)) return;
-            if (GameMode.Lite && cur == null) return;   // Game Mode lite: no landing frame (the drop still snaps to the grid)
+            var dh = DeskHost.Instance; if (dh == null || (!dh.Active && !AllowInactiveForTest) || (!AllowInactiveForTest && !dh.Host.Settings.snapPreview && cur == null)) return;
+            if (!AllowInactiveForTest && GameMode.Lite && cur == null) return;   // Game Mode lite: no landing frame (the drop still snaps to the grid)
             var m = Metrics.M; cw = m.CellW; ch = m.CellH; dpi = Glass.Dpi();
-            var pick = dh.SnapPickerFor(skipW, skipD);   // grid + occupied cells: one snapshot at drag start, read-only afterwards
+            Func<Rect, Point> pick = AllowInactiveForTest && !dh.Active
+                ? (Func<Rect, Point>)(want => new Point(want.X, want.Y))
+                : dh.SnapPickerFor(skipW, skipD);   // grid + occupied cells: one snapshot at drag start, read-only afterwards
             snap = new DragSnap((x, y) => { var p = pick(new Rect(x, y, cw, ch)); return new[] { p.X, p.Y }; });
             win = new SnapPreview(Gfx.Parse(dh.Host.Settings.accent)); win.Width = cw; win.Height = ch; win.Left = -20000;
-            always = alwaysShow; hidden = hide; cursor = cur; what = label; lock (gl) { gaps.Clear(); lastTs = 0; moves = 0; } vis = false;
+            always = alwaysShow; hidden = hide; nestHold = false; cursor = cur; what = label; lock (gl) { gaps.Clear(); lastTs = 0; moves = 0; } vis = false;
             if (hide) win.Opacity = 0;
             win.Show(); hwnd = new WindowInteropHelper(win).Handle;
             var myWin = win; mover = () => Frame(myWin); VsyncPump.Add(mover);
@@ -376,7 +382,7 @@ static class DeskDropPreview
         long now = Stopwatch.GetTimestamp();
         lock (gl) { if (lastTs != 0) gaps.Add((now - lastTs) * 1000.0 / Stopwatch.Frequency); lastTs = now; }
         Native.POINT p; var c = cursor; if (c != null) p = c(); else Native.GetCursorPos(out p);
-        bool show = always || (now - LastOverDesk) * 1000.0 / Stopwatch.Frequency < 250;
+        bool show = !nestHold && (always || (now - LastOverDesk) * 1000.0 / Stopwatch.Frequency < 250);
         double[] t; bool moved = snap.Update(p.x / dpi - cw / 2, p.y / dpi - ch / 2, out t);
         if (moved) lock (gl) moves++;
         if (t == null) return;
@@ -396,8 +402,20 @@ static class DeskDropPreview
             return string.Format("{0}: frame updates={1} median={2:0.0}ms (~{3:0}/s) p95={4:0.0}ms max={5:0.0}ms cell moves={6} (moved on the same refresh the cursor enters a new cell)", what, gaps.Count, med, 1000 / med, p95, o[o.Count - 1], moves);
         }
     }
+    // Hide the landing frame while a dragged folder is over a valid nest target, then let it resume on empty desktop.
+    public static void SetNestHold(bool on)
+    {
+        nestHold = on;
+        if (hwnd == IntPtr.Zero) return;
+        if (on)
+        {
+            vis = false;
+            try { VsyncPump.SetWindowPos(hwnd, IntPtr.Zero, -30000, -30000, 0, 0, VsyncPump.MoveFlags); } catch { }
+        }
+    }
     public static void End(bool log)
     {
+        nestHold = false;
         if (mover != null) { VsyncPump.Remove(mover); mover = null; }
         if (win == null) return;
         int n; lock (gl) n = gaps.Count;

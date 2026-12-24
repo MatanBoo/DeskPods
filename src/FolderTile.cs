@@ -201,9 +201,11 @@ static class TilePainter
 class Widget
 {
     public FolderCfg Cfg; readonly HostApp host;
-    readonly System.Windows.Controls.Image img; readonly TextBlock lbl; readonly Border hover, dropHalo, selB; readonly Grid grid;
+    readonly System.Windows.Controls.Image img; readonly TextBlock lbl; readonly Border hover, dropHalo, dropPlus, selB; readonly Grid grid;
     readonly ScaleTransform sc = new ScaleTransform(1, 1); readonly TranslateTransform lift = new TranslateTransform(); readonly TranslateTransform slide = new TranslateTransform();
-    bool down, moved, glow, ctrlDown, tracking, hovered; Native.POINT sp; double sl, sTop; double dpi = 1; public double curL, curT;
+    readonly ScaleTransform dropPlusScale = new ScaleTransform(0.6, 0.6);
+    bool down, moved, glow, dropTarget, ctrlDown, tracking, hovered; Native.POINT sp; double sl, sTop; double dpi = 1; public double curL, curT;
+    Widget nestOver;
     static Widget hoveredTile;
     readonly List<TileTween> tweens = new List<TileTween>();
     Border flashBadge; ScaleTransform flashScale; DateTime flashUntil = DateTime.MinValue;
@@ -236,6 +238,7 @@ class Widget
         set { opacity = Math.Max(0, Math.Min(1, value)); Paint(); }
     }
     public bool IsHovered { get { return hovered; } }
+    public bool IsDropTarget { get { return dropTarget; } }
     public bool Animating { get { return tweens.Count > 0 || DateTime.UtcNow < flashUntil; } }
 
     static string LookKey(FolderCfg c, string accent)
@@ -284,7 +287,16 @@ class Widget
         selB = new Border { CornerRadius = new CornerRadius(7), Margin = new Thickness(1), Opacity = 0, IsHitTestVisible = false, BorderThickness = new Thickness(1.2),
             BorderBrush = new SolidColorBrush(Color.FromArgb(0xC0, accS.R, accS.G, accS.B)),
             Background = new LinearGradientBrush(Color.FromArgb(0x5A, accS.R, accS.G, accS.B), Color.FromArgb(0x30, accS.R, accS.G, accS.B), 90) };
-        grid.Children.Add(hover); grid.Children.Add(selB); grid.Children.Add(dropHalo);
+        dropPlus = new Border
+        {
+            Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Opacity = 0, IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 5, 7, 0),
+            Background = new SolidColorBrush(acc), BorderBrush = new SolidColorBrush(Color.FromArgb(0xE0, 255, 255, 255)), BorderThickness = new Thickness(1.2),
+            RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = dropPlusScale,
+            Effect = new DropShadowEffect { Color = acc, BlurRadius = 10, ShadowDepth = 0, Opacity = 0.85 },
+            Child = new TextBlock { Text = "+", Foreground = Brushes.White, FontSize = 15, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -1, 0, 0) }
+        };
+        grid.Children.Add(hover); grid.Children.Add(selB); grid.Children.Add(dropHalo); grid.Children.Add(dropPlus);
         var st = stp = new StackPanel { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 8, 0, 0), IsHitTestVisible = false };
         var tg = new TransformGroup(); tg.Children.Add(sc); tg.Children.Add(lift);
         img = new System.Windows.Controls.Image { Width = 72, Height = 72, HorizontalAlignment = HorizontalAlignment.Center, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = tg,
@@ -324,6 +336,8 @@ class Widget
     {
         shown = false;
         ClearHover();
+        ClearNestHover();
+        if (dropTarget) SetDropTarget(false);
         TilePainter.Unwatch(this);
         if (hwnd != IntPtr.Zero)
         {
@@ -338,7 +352,7 @@ class Widget
     void ReleaseVisuals()
     {
         try { img.Source = null; } catch { }
-        try { img.Effect = null; lbl.Effect = null; dropHalo.Effect = null; } catch { }
+        try { img.Effect = null; lbl.Effect = null; dropHalo.Effect = null; dropPlus.Effect = null; } catch { }
         lookKey = null;
     }
     internal void ReleaseIdleLook()
@@ -441,15 +455,48 @@ class Widget
     }
     void Glow(bool on)
     {
-        if (glow == on) return; glow = on;
+        if (glow == on && dropTarget == on) return;
+        glow = on; dropTarget = on;
         Tween("halo", () => dropHalo.Opacity, v => dropHalo.Opacity = v, on ? 1 : 0, 160, Motion.Out);
+        Tween("plus", () => dropPlus.Opacity, v => dropPlus.Opacity = v, on ? 1 : 0, on ? 140 : 160, Motion.Out);
+        Tween("plusS", () => dropPlusScale.ScaleX, v => { dropPlusScale.ScaleX = dropPlusScale.ScaleY = v; }, on ? 1 : 0.6, on ? 220 : 160, on ? Motion.Spring : Motion.Out);
         if (on)
         {
             Tween("sx", () => sc.ScaleX, v => sc.ScaleX = v, 1.12, 380, Motion.Spring);
             Tween("sy", () => sc.ScaleY, v => sc.ScaleY = v, 1.12, 380, Motion.Spring);
             KickAnim();
         }
-        else Zoom(1.0, 180);
+        else { Zoom(1.0, 180); KickAnim(); }
+    }
+    public void SetDropTarget(bool on) { Glow(on); }
+    void ClearNestHover()
+    {
+        if (nestOver != null) { try { nestOver.SetDropTarget(false); } catch { } nestOver = null; }
+        try
+        {
+            var fw = FolderWindow.Visible;
+            if (fw != null) fw.ClearExternalNestDrop();
+        }
+        catch { }
+        DeskDropPreview.SetNestHold(false);
+    }
+    void TrackNestHover()
+    {
+        Widget hit = null;
+        bool windowHit = false;
+        try
+        {
+            if (grpW.Count + grpD.Count == 0) hit = host.NestTargetUnderCursor(this);
+            windowHit = hit == null && host.NestWindowUnderCursor(this);
+        }
+        catch { hit = null; windowHit = false; }
+        if (hit != nestOver)
+        {
+            if (nestOver != null) nestOver.SetDropTarget(false);
+            nestOver = hit;
+            if (nestOver != null) nestOver.SetDropTarget(true);
+        }
+        DeskDropPreview.SetNestHold(hit != null || windowHit);
     }
     bool CanDrop(IDataObject data)
     {
@@ -505,6 +552,7 @@ class Widget
             Opacity = 0.35; foreach (var g in grpW) g.Opacity = 0.35; foreach (var g in grpD) g.Opacity = 0.35;
             var pick = host.Desk.SnapPicker(this); snap = new DragSnap((x, y) => { var pt = pick(new Rect(x, y, Width, Height)); return new[] { pt.X, pt.Y }; });
             DeskDropPreview.Begin(new[] { this }.Concat(grpW), grpD, "folder drag", true);
+            TrackNestHover();
         }
         catch { }
     }
@@ -517,6 +565,7 @@ class Widget
         Rect want = WantRect();
         try { ghost.End(); } catch { }
         ghost = null;
+        ClearNestHover();
         DeskDropPreview.End(true);
         snap = null;
         Opacity = 1; foreach (var g in grpW) g.Opacity = 1; foreach (var g in grpD) g.Opacity = 1;
@@ -680,6 +729,7 @@ class Widget
                 double dx = (p.x - sp.x) / dpi, dy = (p.y - sp.y) / dpi;
                 // A click often jitters 1-2 px. Do not move or start a drag until the pointer clears the threshold.
                 if (!ctrlDown && !moved && (Math.Abs(dx) > 5 || Math.Abs(dy) > 5)) { moved = true; ClearHover(); Zoom(1.0, 60); FolderWindow.DropPrefetch(); BeginFolderDrag(); }
+                else if (moved) TrackNestHover();
             }
             return IntPtr.Zero;
         }
