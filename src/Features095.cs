@@ -198,6 +198,11 @@ static class SettingsBackup
         if (string.IsNullOrEmpty(s.hoverStyle)) s.hoverStyle = d.hoverStyle;
         if (string.IsNullOrEmpty(s.widgetSize)) s.widgetSize = d.widgetSize;
         if (s.animRate < 30 || s.animRate > 360) s.animRate = d.animRate;
+        s.dayNight = DayNight.NormMode(s.dayNight);
+        s.dayStart = DayNight.NormTime(s.dayStart, DayNight.DefaultDayStart);
+        s.nightStart = DayNight.NormTime(s.nightStart, DayNight.DefaultNightStart);
+        if (s.autoFileRules == null) s.autoFileRules = new List<AutoFileRule>();
+        if (s.autoFileSeen == null) s.autoFileSeen = new List<string>();
     }
     // read + validate a backup file (no save). Throws InvalidDataException with a readable message when invalid
     public static Settings ReadFrom(string path)

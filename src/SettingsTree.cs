@@ -71,7 +71,9 @@ static class SettingsCatalog
         new SettingsCat { Id = "desk", Title = "שולחן עבודה", Glyph = "\uE80F", Tip = "שולחן העבודה, התיקיות וההתנהגות של התוכנה", Subs = new[] {
             new SettingsSub { Id = "desk.lang", Cat = "desk", Title = "שפה", Blurb = "שפת התוכנה. אוטומטי בוחר לפי שפת התצוגה של Windows." },
             new SettingsSub { Id = "desk.host", Cat = "desk", Title = "מארח ולחיצה", Blurb = "שולחן העבודה, התיקיות וההתנהגות של התוכנה" },
-            new SettingsSub { Id = "desk.win", Cat = "desk", Title = "תיקיות Windows", Blurb = "תיקייה רגילה נפתחת בסייר הקבצים. קליק ימני עליה ← ״הפוך לתיקיית אפליקציות״ הופך אותה לתיקייה של התוכנה, ומתפריט התיקייה אפשר להחזיר אותה לתיקייה רגילה." }
+            new SettingsSub { Id = "desk.win", Cat = "desk", Title = "תיקיות Windows", Blurb = "תיקייה רגילה נפתחת בסייר הקבצים. קליק ימני עליה ← ״הפוך לתיקיית אפליקציות״ הופך אותה לתיקייה של התוכנה, ומתפריט התיקייה אפשר להחזיר אותה לתיקייה רגילה." },
+            new SettingsSub { Id = "desk.autofile", Cat = "desk", Title = "סידור אוטומטי", Blurb = "קבצים חדשים שנוחתים על שולחן העבודה יכולים לעבור לבד לתיקייה שבחרת. כבוי כברירת מחדל. פריטים שכבר על שולחן העבודה לא זזים." },
+            new SettingsSub { Id = "desk.daynight", Cat = "desk", Title = "מצב יום ולילה", Blurb = "כבוי משאיר את המראה הכהה הנוכחי. אפשר לעקוב אחרי מצב בהיר / כהה של Windows, או לקבוע שעות ליום וללילה." }
         }},
         new SettingsCat { Id = "sys", Title = "מערכת", Glyph = "\uE713", Tip = "כל שינוי נשמר ומוחל מיד", Subs = new[] {
             new SettingsSub { Id = "sys.backup", Cat = "sys", Title = "גיבוי", Blurb = "ייצוא וייבוא של כל ההגדרות לקובץ גיבוי אחד." },
@@ -145,6 +147,7 @@ partial class ManagerWindow
     bool backShowAll;
     string backWidget;
     bool backReady;
+    string starterShotFolder = "", starterInstFolder = "";
 
     double SettingsScrollGet(int page)
     {
@@ -821,6 +824,172 @@ partial class ManagerWindow
         var cnt = UI.Lbl(string.Format(L.T("{0} משחקים · {1} מוסתרים"), list.Count, list.Count(x => e2.IsHidden(x.Key))), 12, false, 0.5); cnt.Margin = new Thickness(6, 0, 0, 8); sp.Children.Add(cnt);
         sp.Children.Add(Card(gl.ToArray()));
     }
+    void FillDeskAutoFile(StackPanel sp)
+    {
+        if (st.autoFileRules == null) st.autoFileRules = new List<AutoFileRule>();
+        sp.Children.Add(Sec(L.T("סידור אוטומטי")));
+        var en = Toggle(st.autoFile, v =>
+        {
+            if (v) AutoFile.Enable(st); else AutoFile.Disable(st);
+            SaveSt();
+            try { AutoFile.SettingsChanged(); } catch { }
+            BuildMain();
+        });
+        sp.Children.Add(Card(SRow(L.T("סידור אוטומטי של קבצים חדשים"), L.T("רק קבצים שמופיעים אחרי ההפעלה. תיקיות, פריטים קיימים ותיקיות של DeskPods לא זזים."), en, true)));
+
+        var folders = Nest.DesktopFolders();
+        if (folders.Count == 0)
+        {
+            var none = UI.Lbl(L.T("קודם צור תיקיית DeskPods, ואז בחר אותה כאן."), 12.5, false, 0.7); none.Margin = new Thickness(6, 0, 0, 12); sp.Children.Add(none);
+        }
+
+        sp.Children.Add(Sec(L.T("הצעות להתחלה")));
+        sp.Children.Add(StarterRule(L.T("צילומי מסך"), "images", folders, true));
+        sp.Children.Add(StarterRule(L.T("מתקינים"), "installers", folders, false));
+
+        sp.Children.Add(Sec(L.T("כללים")));
+        if (st.autoFileRules.Count == 0)
+        {
+            var empty = UI.Lbl(L.T("כלל בלי תיקיית יעד לא יופעל."), 12.5, false, 0.55); empty.Margin = new Thickness(6, 0, 0, 10); sp.Children.Add(empty);
+        }
+        foreach (var rule in st.autoFileRules.ToList()) sp.Children.Add(RuleCard(rule, folders));
+
+        var add = UI.Btn(rd, L.T("הוסף כלל"), Accent, Colors.White); add.Padding = new Thickness(18, 8, 18, 8); add.Margin = new Thickness(6, 0, 0, 14); add.HorizontalAlignment = HorizontalAlignment.Left;
+        add.Click += (s, e) =>
+        {
+            st.autoFileRules.Add(new AutoFileRule { on = false, group = "images" });
+            SaveSt(); BuildMain();
+        };
+        sp.Children.Add(add);
+
+        sp.Children.Add(Sec(L.T("יומן העברות")));
+        try { AutoFile.ReloadLog(); } catch { }
+        if (AutoFile.Log.Count == 0)
+        {
+            sp.Children.Add(Card(SRow(L.T("יומן העברות"), L.T("עדיין אין העברות."), new Border(), true)));
+        }
+        else
+        {
+            var rows = new List<FrameworkElement>();
+            int i = 0;
+            foreach (var mv in AutoFile.Log)
+            {
+                i++;
+                string line = (mv.undone ? L.T("הוחזר לשולחן העבודה") + " · " : "") + (mv.name ?? "") + " → " + (mv.folder ?? "");
+                FrameworkElement ctl = new Border();
+                if (!mv.undone)
+                {
+                    var ub = UI.Btn(rd, L.T("בטל העברה"), W(0x2E), Colors.White); ub.Padding = new Thickness(14, 6, 14, 6);
+                    var captured = mv;
+                    ub.Click += (s, e) => { AutoFile.Undo(captured); BuildMain(); };
+                    ctl = ub;
+                }
+                rows.Add(SRow(line, mv.utc, ctl, i == AutoFile.Log.Count));
+            }
+            sp.Children.Add(Card(rows.ToArray()));
+        }
+        AddSysNote(sp);
+    }
+
+    FrameworkElement StarterRule(string title, string group, List<FolderCfg> folders, bool shots)
+    {
+        string pick = shots ? starterShotFolder : starterInstFolder;
+        var wrap = new StackPanel();
+        wrap.Children.Add(UI.Lbl(title, 15.5, true, 1));
+        wrap.Children.Add(FolderPick(folders, pick, id => { if (shots) starterShotFolder = id; else starterInstFolder = id; }));
+        var go = UI.Btn(rd, L.T("הפעל"), Accent, Colors.White); go.Padding = new Thickness(18, 8, 18, 8); go.Margin = new Thickness(0, 10, 0, 0); go.HorizontalAlignment = HorizontalAlignment.Left;
+        go.Click += (s, e) =>
+        {
+            string chosen = shots ? starterShotFolder : starterInstFolder;
+            if (string.IsNullOrEmpty(chosen)) { sysNote = L.T("בחר תיקייה"); BuildMain(); return; }
+            if (st.autoFileRules == null) st.autoFileRules = new List<AutoFileRule>();
+            st.autoFileRules.Add(new AutoFileRule { on = true, group = group, folderId = chosen });
+            if (!st.autoFile) AutoFile.Enable(st);
+            SaveSt(); try { AutoFile.SettingsChanged(); } catch { }
+            BuildMain();
+        };
+        wrap.Children.Add(go);
+        wrap.Margin = new Thickness(0, 0, 0, 12);
+        return new Border { Background = new SolidColorBrush(Theme.Card), CornerRadius = new CornerRadius(18), Padding = new Thickness(22, 16, 22, 16), Child = wrap, Margin = new Thickness(0, 0, 0, 12) };
+    }
+
+    FrameworkElement RuleCard(AutoFileRule rule, List<FolderCfg> folders)
+    {
+        var wrap = new StackPanel { Margin = new Thickness(0, 10, 0, 10) };
+        wrap.Children.Add(SRow(AutoFile.GroupTitle(rule.group), L.T("סוג קובץ"), Toggle(rule.on, v => { rule.on = v; SaveSt(); }), false));
+        var gwrap = new WrapPanel { Orientation = Orientation.Horizontal };
+        foreach (var g in AutoFile.Groups)
+        {
+            string gg = g;
+            bool onG = AutoFile.NormGroup(rule.group) == gg;
+            var gb = UI.Btn(rd, AutoFile.GroupTitle(gg), onG ? Accent : W(0x2E), Colors.White); gb.Padding = new Thickness(10, 6, 10, 6); gb.Margin = new Thickness(0, 0, 6, 6);
+            gb.Click += (s, e) => { rule.group = gg; SaveSt(); BuildMain(); };
+            gwrap.Children.Add(gb);
+        }
+        wrap.Children.Add(SRow(L.T("סוג קובץ"), null, gwrap, false));
+        if (AutoFile.NormGroup(rule.group) == "custom")
+        {
+            var tb = new TextBox { Text = rule.ext ?? "", MinWidth = 240 };
+            tb.LostFocus += (s, e) => { rule.ext = tb.Text; SaveSt(); };
+            wrap.Children.Add(SRow(L.T("סיומות מותאמות"), L.T("למשל png, jpg או .pdf .docx"), tb, false));
+        }
+        var nb = new TextBox { Text = rule.nameHas ?? "", MinWidth = 240 };
+        nb.LostFocus += (s, e) => { rule.nameHas = nb.Text; SaveSt(); };
+        wrap.Children.Add(SRow(L.T("השם מכיל"), L.T("אופציונלי"), nb, false));
+        wrap.Children.Add(SRow(L.T("תיקיית יעד"), string.IsNullOrEmpty(rule.folderId) ? L.T("כלל בלי תיקיית יעד לא יופעל.") : null, FolderPick(folders, rule.folderId, id => { rule.folderId = id; SaveSt(); }), false));
+        var del = UI.Btn(rd, L.T("מחק כלל"), Color.FromArgb(0x30, 0xFF, 0x45, 0x3A), Color.FromRgb(0xFF, 0x7A, 0x70)); del.Padding = new Thickness(14, 6, 14, 6);
+        del.Click += (s, e) => { st.autoFileRules.Remove(rule); SaveSt(); BuildMain(); };
+        wrap.Children.Add(del);
+        return new Border { Background = new SolidColorBrush(Theme.Card), CornerRadius = new CornerRadius(18), Padding = new Thickness(22, 8, 22, 16), Child = wrap, Margin = new Thickness(0, 0, 0, 12) };
+    }
+
+    FrameworkElement FolderPick(List<FolderCfg> folders, string selected, Action<string> cb)
+    {
+        var sp = new WrapPanel { Orientation = Orientation.Horizontal };
+        if (folders == null || folders.Count == 0)
+        {
+            sp.Children.Add(UI.Lbl(L.T("בחר תיקייה"), 13, false, 0.6));
+            return sp;
+        }
+        foreach (var f in folders)
+        {
+            string id = f.id;
+            bool on = string.Equals(id, selected, StringComparison.OrdinalIgnoreCase);
+            var b = UI.Btn(rd, f.name, on ? Accent : W(0x2E), Colors.White); b.Padding = new Thickness(12, 6, 12, 6); b.Margin = new Thickness(0, 0, 8, 8);
+            b.Click += (s, e) => { cb(id); BuildMain(); };
+            sp.Children.Add(b);
+        }
+        return sp;
+    }
+
+    void FillDeskDayNight(StackPanel sp)
+    {
+        sp.Children.Add(Sec(L.T("מצב יום ולילה")));
+        string[] keys = { DayNight.Off, DayNight.Windows, DayNight.Schedule };
+        int sel = Math.Max(0, Array.IndexOf(keys, DayNight.NormMode(st.dayNight)));
+        var rows = new List<FrameworkElement>();
+        rows.Add(SRow(L.T("מצב יום ולילה"), L.T("כבוי משאיר את המראה הכהה הנוכחי. אפשר לעקוב אחרי מצב בהיר / כהה של Windows, או לקבוע שעות ליום וללילה."),
+            Segmented(new[] { L.T("כבוי"), L.T("לפי Windows"), L.T("לפי שעה") }, sel, i =>
+            {
+                st.dayNight = keys[i]; SaveSt();
+                try { DayNight.SettingsChanged(); } catch { }
+                BuildMain();
+            }), false));
+        if (DayNight.NormMode(st.dayNight) == DayNight.Schedule)
+        {
+            var d0 = new TextBox { Text = DayNight.NormTime(st.dayStart, DayNight.DefaultDayStart), Width = 90, FlowDirection = FlowDirection.LeftToRight };
+            d0.LostFocus += (s, e) => { st.dayStart = DayNight.NormTime(d0.Text, DayNight.DefaultDayStart); SaveSt(); try { DayNight.SettingsChanged(); } catch { } };
+            var n0 = new TextBox { Text = DayNight.NormTime(st.nightStart, DayNight.DefaultNightStart), Width = 90, FlowDirection = FlowDirection.LeftToRight };
+            n0.LostFocus += (s, e) => { st.nightStart = DayNight.NormTime(n0.Text, DayNight.DefaultNightStart); SaveSt(); try { DayNight.SettingsChanged(); } catch { } };
+            rows.Add(SRow(L.T("תחילת היום"), "HH:mm", d0, false));
+            rows.Add(SRow(L.T("תחילת הלילה"), "HH:mm", n0, false));
+        }
+        bool dayNow = DayNight.ResolveIsDay(st, DateTime.Now, DayNight.ReadWindowsLight());
+        rows.Add(SRow(dayNow ? L.T("עכשיו: מצב יום") : L.T("עכשיו: מצב לילה"), L.T("מצב לילה הוא מראה הזכוכית הכהה של היום. מצב יום הוא אותה זכוכית בגוון בהיר, עם טקסט כהה וצבע ההדגשה נשאר."), new Border(), true));
+        sp.Children.Add(Card(rows.ToArray()));
+        AddSysNote(sp);
+    }
+
     void FillAbout(StackPanel sp) { BuildAboutPage(sp); AddAboutTools(sp); }
     void FillModulesPage(StackPanel sp) { FillModules(sp); }
 

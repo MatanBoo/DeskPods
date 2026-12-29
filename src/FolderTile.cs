@@ -245,7 +245,7 @@ class Widget
     {
         if (c == null) return "";
         var sb = new System.Text.StringBuilder();
-        sb.Append(c.name).Append('|').Append(c.tint).Append('|').Append(c.badge).Append('|').Append(c.locked).Append('|').Append(accent ?? "");
+        sb.Append(c.name).Append('|').Append(c.tint).Append('|').Append(c.badge).Append('|').Append(c.locked).Append('|').Append(accent ?? "").Append('|').Append(Theme.Day ? "d" : "n");
         if (c.apps != null)
         {
             int n = 0;
@@ -263,8 +263,8 @@ class Widget
     {
         string b = FolderLook.NormBadge(c == null ? "" : c.badge);
         badgeTb.Text = b; badgeTb.Visibility = b.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        var col = FolderLook.HasTint(c) ? FolderLook.TintOr(c, Colors.White) : Colors.White;
-        badgeTb.Foreground = new SolidColorBrush(FolderLook.HasTint(c) ? FolderLook.Mix(col, Colors.White, 0.25) : Colors.White);
+        var col = FolderLook.HasTint(c) ? FolderLook.TintOr(c, Theme.Text) : Theme.Text;
+        badgeTb.Foreground = new SolidColorBrush(FolderLook.HasTint(c) ? FolderLook.Mix(col, Theme.Text, 0.25) : Theme.Text);
     }
     static int TilePx()
     {
@@ -279,7 +279,7 @@ class Widget
         var acc = Gfx.Parse(host.Settings.accent);
         grid = new Grid { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) };
         hover = new Border { CornerRadius = new CornerRadius(8), Margin = new Thickness(2), Opacity = 0, IsHitTestVisible = false,
-            Background = new SolidColorBrush(Color.FromArgb(0x30, 255, 255, 255)), BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 255, 255, 255)), BorderThickness = new Thickness(1) };
+            Background = new SolidColorBrush(Theme.HoverFill), BorderBrush = new SolidColorBrush(Theme.HoverRim), BorderThickness = new Thickness(1) };
         dropHalo = new Border { CornerRadius = new CornerRadius(16), Margin = new Thickness(5), Opacity = 0, IsHitTestVisible = false,
             Background = new SolidColorBrush(Color.FromArgb(0x55, acc.R, acc.G, acc.B)), BorderBrush = new SolidColorBrush(acc), BorderThickness = new Thickness(2),
             Effect = new DropShadowEffect { Color = acc, BlurRadius = 26, ShadowDepth = 0, Opacity = 0.95 } };
@@ -302,10 +302,10 @@ class Widget
         img = new System.Windows.Controls.Image { Width = 72, Height = 72, HorizontalAlignment = HorizontalAlignment.Center, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = tg,
             Effect = new DropShadowEffect { BlurRadius = 10, ShadowDepth = 3, Direction = 270, Opacity = 0.45 } };
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-        lbl = new TextBlock { Foreground = Brushes.White, FontFamily = Glass.Face("Segoe UI"), FontSize = 12.5, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
+        lbl = new TextBlock { Foreground = Theme.TextBrush, FontFamily = Glass.Face("Segoe UI"), FontSize = 12.5, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
             MaxHeight = 36, Margin = new Thickness(4, 6, 4, 0), TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center,
-            Effect = new DropShadowEffect { BlurRadius = 5, ShadowDepth = 1, Direction = 270, Opacity = 0.95 } };
-        badgeTb = new TextBlock { FontFamily = FolderLook.Symbols, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 5, 5, 0), Visibility = Visibility.Collapsed, Tag = "widget-badge" };
+            Effect = new DropShadowEffect { BlurRadius = 5, ShadowDepth = 1, Direction = 270, Opacity = 0.95, Color = Theme.Day ? Colors.White : Colors.Black } };
+        badgeTb = new TextBlock { FontFamily = FolderLook.Symbols, Foreground = Theme.TextBrush, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 5, 5, 0), Visibility = Visibility.Collapsed, Tag = "widget-badge" };
         TextOptions.SetTextRenderingMode(badgeTb, TextRenderingMode.Grayscale);
         nameRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, FlowDirection = L.Flow };
         nameRow.Children.Add(badgeTb); nameRow.Children.Add(lbl);
@@ -513,7 +513,9 @@ class Widget
     }
     public void Refresh(FolderCfg c)
     {
-        Cfg = c; lbl.Text = c.name;
+        Cfg = c; lbl.Text = c.name; lbl.Foreground = Theme.TextBrush;
+        lbl.Effect = new DropShadowEffect { BlurRadius = 5, ShadowDepth = 1, Direction = 270, Opacity = 0.95, Color = Theme.Day ? Colors.White : Colors.Black };
+        hover.Background = new SolidColorBrush(Theme.HoverFill); hover.BorderBrush = new SolidColorBrush(Theme.HoverRim);
         string key = LookKey(c, host.Settings.accent);
         if (key != lookKey || img.Source == null)
         {
