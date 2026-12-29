@@ -71,7 +71,7 @@ class DeskWidget : Window
         arrow = new TextBlock { Text = "\u2197", Foreground = new SolidColorBrush(Color.FromRgb(0x1F, 0x6F, 0xE0)), FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
             Background = Brushes.White, Padding = new Thickness(2, 0, 2, 0), Visibility = it.IsLnk ? Visibility.Visible : Visibility.Collapsed, IsHitTestVisible = false, FontFamily = Glass.Face("Segoe UI Symbol") };
         iconHost.Children.Add(arrow);
-        lbl = new TextBlock { Foreground = Brushes.White, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, Text = it.Name };
+        lbl = new TextBlock { Foreground = Theme.TextBrush, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, Text = it.Name };
         col.Children.Add(iconHost); col.Children.Add(lbl); grid.Children.Add(col);
         Motion.Cache(img);
         var wrap = new Grid { RenderTransform = slide }; wrap.Children.Add(grid); Content = wrap;
@@ -125,7 +125,8 @@ class DeskWidget : Window
         col.Margin = new Thickness(0, m.IconTop, 0, 0);
         lbl.FontFamily = Glass.Face(m.Face); lbl.FontSize = m.FontSize; lbl.FontWeight = m.Bold ? FontWeights.Bold : FontWeights.Normal;
         lbl.MaxWidth = Math.Max(30, m.CellW - 6); lbl.MaxHeight = m.FontSize * 1.4 * 2 + 2; lbl.Margin = new Thickness(0, 5, 0, 0);
-        lbl.Effect = m.Shadow ? new DropShadowEffect { BlurRadius = 3, ShadowDepth = 1, Direction = 315, Opacity = 0.95, Color = Colors.Black } : null;
+        lbl.Foreground = Theme.TextBrush;
+        lbl.Effect = m.Shadow ? new DropShadowEffect { BlurRadius = 3, ShadowDepth = 1, Direction = 315, Opacity = 0.95, Color = Theme.Day ? Colors.White : Colors.Black } : null;
         Apply();
     }
     public void Apply() { Native.MoveTo(this, CurL, CurT); }
@@ -644,7 +645,7 @@ class DeskHost
         msgSrc = new HwndSource(p);
         msgSrc.AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
         {
-            if (msg == 0x1A) poke();
+            if (msg == 0x1A) { poke(); try { DayNight.OnSettingChange(); } catch { } }
             else if (msg == 0x7E || msg == 0x2E0 || msg == 0x218) { Motion.Refresh(); Refit(); dispT.Stop(); dispT.Start(); }
             else if (msg == 0xFF) { if (RawTrigger(l)) poke(); }
             return IntPtr.Zero;
@@ -887,6 +888,15 @@ class DeskHost
         bool want = ns.hostMode && ns.takeover;
         if (want && !Active) Enable(); else if (!want && Active) Disable();
         if (sizeCh) ApplyMetrics(true);
+        try { DayNight.SettingsChanged(); } catch { }
+        try { AutoFile.SettingsChanged(); } catch { }
+        try { RefreshTheme(); } catch { }
+    }
+
+    public void RefreshTheme()
+    {
+        try { foreach (var d in items.Values) { try { d.ApplyMetrics(); } catch { } } } catch { }
+        try { foreach (var w in Host.Widgets) { try { w.Refresh(w.Cfg); } catch { } } } catch { }
     }
 
     public static bool DesktopReady()
