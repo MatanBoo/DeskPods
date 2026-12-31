@@ -6,7 +6,7 @@ static class ModulesLang
     public static readonly string[] KeysForTest = {
         "מודולים", "כל תכונה של DeskPods היא מודול שאפשר לכבות, למחוק ולהתקין שוב",
         "תיקיות שולחן העבודה", "ווידג'טים", "תיקיית משחקים", "חיפוש בתוך התוכנה", "תיקיות נעולות",
-        "ווידג'טים מהקהילה", "סל המיחזור", "מצב משחק",
+        "ווידג'טים מהקהילה", "סל המיחזור", "מצב משחק", "Glide",
         "כבוי", "פעיל", "חסר מהמחשב", "מחק מהמחשב", "התקן מ-GitHub",
         "כיבוי משאיר את הקבצים שלך במקום. מחיקה מסירה רק את קובץ המודול, לא את הקבצים והתיקיות שלך.",
         "הורדת מודולים מ-GitHub מנוהלת על ידי Microsoft Store.",
@@ -54,6 +54,7 @@ static class ModulesLang
         Put(tr, "ווידג'טים מהקהילה", "Community widgets", "Виджеты сообщества", "أدوات المجتمع", "Widgets de la comunidad", "Widgets de la communauté", "Community-Widgets", "Widgets da comunidade", "社区小组件");
         Put(tr, "סל המיחזור", "Recycle Bin", "Корзина", "سلة المحذوفات", "Papelera de reciclaje", "Corbeille", "Papierkorb", "Lixeira", "回收站");
         Put(tr, "מצב משחק", "Game Mode", "Игровой режим", "وضع اللعب", "Modo juego", "Mode jeu", "Spielmodus", "Modo de jogo", "游戏模式");
+        Put(tr, "Glide", "Glide", "Glide", "Glide", "Glide", "Glide", "Glide", "Glide", "Glide");
         Put(tr, "כבוי", "Off", "Выкл.", "متوقف", "Apagado", "Désactivé", "Aus", "Desligado", "关闭");
         Put(tr, "פעיל", "On", "Вкл.", "يعمل", "Encendido", "Activé", "Ein", "Ligado", "开启");
         Put(tr, "חסר מהמחשב", "Missing from this PC", "Нет на этом компьютере", "غير موجود على هذا الجهاز", "Falta en este PC", "Absent de ce PC", "Auf diesem PC nicht vorhanden", "Ausente neste PC", "此电脑上缺失");

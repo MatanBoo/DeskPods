@@ -1957,6 +1957,9 @@ static class SelfTest
             try { WaveSelfTest.Run(chk, tmp); }
             catch (Exception ex) { log.Add("FAIL auto-file / day-night " + (ex.InnerException ?? ex)); }
 
+            try { GlideSelfTest.Run(chk, tmp); }
+            catch (Exception ex) { log.Add("FAIL glide cursor " + (ex.InnerException ?? ex)); }
+
             File.WriteAllText(System.IO.Path.Combine(outDir, "selftest.txt"), string.Join("\r\n", log));
                 Environment.Exit(0);
             };

@@ -16,7 +16,7 @@ static class SettingsTreeLang
     public static readonly string[] KeysForTest = {
         "חזרה", "נראות", "שולחן עבודה", "מערכת", "גודל ותצוגה", "ריחוף", "פתיחה וסגירה", "גרירה",
         "קצב וביצועים", "מארח ולחיצה", "תיקיות Windows", "איפוס", "רשימת משחקים", "סקירה",
-        "הגרסה המותקנת ואיך מגיעים עדכונים", "מודולים", "אימות ותיקון"
+        "הגרסה המותקנת ואיך מגיעים עדכונים", "מודולים", "אימות ותיקון", "סמן עכבר"
     };
     public static void Add(Dictionary<string, string[]> tr)
     {
@@ -38,7 +38,8 @@ static class SettingsTreeLang
             new[] { "Overview", "Обзор", "نظرة عامة", "Resumen", "Aperçu", "Überblick", "Visão geral", "概览" },
             new[] { "The installed version and how updates arrive", "Установленная версия и как приходят обновления", "الإصدار المثبّت وكيف تصل التحديثات", "La versión instalada y cómo llegan las actualizaciones", "La version installée et comment arrivent les mises à jour", "Die installierte Version und wie Updates ankommen", "A versão instalada e como as atualizações chegam", "已安装的版本以及更新如何到达" },
             new[] { "Modules", "Модули", "الوحدات", "Módulos", "Modules", "Module", "Módulos", "模块" },
-            new[] { "Verify and repair", "Проверка и исправление", "التحقق والإصلاح", "Verificar y reparar", "Vérifier et réparer", "Prüfen und reparieren", "Verificar e reparar", "验证和修复" }
+            new[] { "Verify and repair", "Проверка и исправление", "التحقق والإصلاح", "Verificar y reparar", "Vérifier et réparer", "Prüfen und reparieren", "Verificar e reparar", "验证和修复" },
+            new[] { "Mouse cursor", "Курсор мыши", "مؤشر الفأرة", "Cursor del ratón", "Curseur de la souris", "Mauszeiger", "Cursor do mouse", "鼠标指针" }
         };
         for (int i = 0; i < keys.Length; i++) if (!tr.ContainsKey(keys[i])) tr.Add(keys[i], vals[i]);
     }
@@ -60,7 +61,8 @@ static class SettingsCatalog
     public static readonly SettingsCat[] Cats = {
         new SettingsCat { Id = "design", Title = "עיצוב", Glyph = "\uE790", Tip = "כפתורים, בחירה, זוהר והדגשת אייקון בעת מעבר עכבר", Subs = new[] {
             new SettingsSub { Id = "design.color", Cat = "design", Title = "צבע הדגשה", Blurb = "כפתורים, בחירה, זוהר והדגשת אייקון בעת מעבר עכבר" },
-            new SettingsSub { Id = "design.size", Cat = "design", Title = "גודל ותצוגה", Blurb = "״כמו שולחן העבודה״ מתאים את עצמו לגודל ולרווחים של האייקונים של Windows (גם אחרי Ctrl+גלגלת)." }
+            new SettingsSub { Id = "design.size", Cat = "design", Title = "גודל ותצוגה", Blurb = "״כמו שולחן העבודה״ מתאים את עצמו לגודל ולרווחים של האייקונים של Windows (גם אחרי Ctrl+גלגלת)." },
+            new SettingsSub { Id = "design.cursor", Cat = "design", Title = "סמן עכבר", Blurb = "סמן עכבר אופציונלי עם תנועה חלקה. כבוי כברירת מחדל. DeskPods מפעיל ועוצר את Glide בעצמו, בלי הפעלה אוטומטית של Glide ובלי עדכונים של Glide." }
         }},
         new SettingsCat { Id = "appear", Title = "נראות", Glyph = "\uE7F4", Tip = "כל הגדרות האנימציה, מחולקות לפי קטגוריות", Subs = new[] {
             new SettingsSub { Id = "appear.hover", Cat = "appear", Title = "ריחוף", Blurb = "מתג ראשי לכל אנימציות הריחוף (בתוך תיקיות, על התיקיות ועל אייקוני שולחן העבודה)" },
@@ -992,6 +994,41 @@ partial class ManagerWindow
 
     void FillAbout(StackPanel sp) { BuildAboutPage(sp); AddAboutTools(sp); }
     void FillModulesPage(StackPanel sp) { FillModules(sp); }
+    void FillDesignCursor(StackPanel sp)
+    {
+        sp.Children.Add(Sec(L.T("סמן עכבר")));
+        bool moduleOn = Modules.Present(Modules.Glide) && Modules.Enabled(Modules.Glide);
+        var tg = Toggle(st.glideOn, v =>
+        {
+            st.glideOn = v; SaveSt();
+            var hc = HostApp.Current; if (hc != null) hc.Settings.glideOn = v;
+            try { GlideHost.ApplyFromSettings(); } catch { }
+        });
+        tg.Tag = "glide-toggle";
+        string desc = L.T("כבוי כברירת מחדל. פועל רק כשמודול Glide דלוק.");
+        if (!moduleOn) desc += " " + L.T("הפעילו קודם את מודול Glide בהגדרות ← מודולים.");
+        var help = UI.Lbl(L.T("סמן עכבר אופציונלי עם תנועה חלקה. כבוי כברירת מחדל. DeskPods מפעיל ועוצר את Glide בעצמו, בלי הפעלה אוטומטית של Glide ובלי עדכונים של Glide."), 12.5, false, 0.55);
+        help.Margin = new Thickness(6, 0, 0, 10); help.TextWrapping = TextWrapping.Wrap; sp.Children.Add(help);
+        int mat = GlideConfig.ClampMaterial(st.glideMaterial);
+        var matSeg = Segmented(new[] { L.T("זכוכית של הסמן"), L.T("מתכת"), L.T("דיו"), L.T("חימר") }, mat, i =>
+        {
+            st.glideMaterial = i; SaveSt();
+            try { GlideHost.ApplyFromSettings(); } catch { }
+        });
+        matSeg.Tag = "glide-material";
+        int size = GlideConfig.ClampSize(st.glideSize);
+        sp.Children.Add(Card(
+            SRow(L.T("סמן זכוכית נוזלית (Glide)"), desc, tg, false),
+            SRow(L.T("חומר"), L.T("כבוי כברירת מחדל. פועל רק כשמודול Glide דלוק."), matSeg, false),
+            SliderRow(L.T("גודל הסמן"), L.T("כבוי כברירת מחדל. פועל רק כשמודול Glide דלוק."), 50, 300, size, v => v + "%", v =>
+            {
+                st.glideSize = v; SaveSt();
+                try { GlideHost.ApplyFromSettings(); } catch { }
+            }, true)));
+        var credit = new TextBlock { Text = L.T(GlideLang.Credit), FontSize = 12.5, Opacity = 0.7, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 4, 6, 8), Cursor = System.Windows.Input.Cursors.Hand, Tag = "glide-credit" };
+        credit.MouseLeftButtonUp += (s, e) => { e.Handled = true; AboutInfo.Open(GlideLang.Url); };
+        sp.Children.Add(credit);
+    }
 
     public int SettingsPageForSub(string id) { return SettingsCatalog.IndexOf(id); }
     public void ShowSettingsSubForTest(string id)
