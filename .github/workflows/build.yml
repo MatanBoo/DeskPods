@@ -15,7 +15,7 @@ jobs:
   build:
     name: Build & self-test (windows-latest)
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     permissions:
       contents: read
       id-token: write       # build provenance attestation (skipped on pull requests)
@@ -39,6 +39,18 @@ jobs:
           if ($env:GITHUB_REF -like 'refs/tags/v*' -and $env:GITHUB_REF_NAME -ne "v$v") { Write-Error "Tag $env:GITHUB_REF_NAME does not match the source version v$v"; exit 1 }
           Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$v"
 
+      - name: Build Glide.exe from the pinned source
+        shell: powershell
+        run: |
+          $pin = (Get-Content .\third_party\glide\PINNED_COMMIT -Raw).Trim()
+          if ($pin -ne '2ba2f1d8a2ef4bde08b468975edd40214554a58e') { Write-Error "Glide pin mismatch: $pin"; exit 1 }
+          $env:PATH = "C:\msys64\mingw64\bin;C:\msys64\ucrt64\bin;" + $env:PATH
+          rustup target add x86_64-pc-windows-gnu
+          powershell -ExecutionPolicy Bypass -File scripts\build-glide.ps1
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path .\modules\glide\Glide.exe)) { Write-Error "Glide.exe was not produced from the pinned source"; exit 1 }
+          Write-Host ("Glide.exe SHA256: {0}" -f (Get-FileHash .\modules\glide\Glide.exe -Algorithm SHA256).Hash)
+          Write-Host ("Glide.exe size: {0} bytes" -f (Get-Item .\modules\glide\Glide.exe).Length)
+
       - name: Build DeskPods.exe
         shell: powershell
         run: powershell -ExecutionPolicy Bypass -File build.ps1
@@ -50,12 +62,15 @@ jobs:
           $f = Get-Item .\DeskPods.exe
           Write-Host ("Size:   {0} bytes" -f $f.Length)
           Write-Host ("SHA256: {0}" -f (Get-FileHash .\DeskPods.exe -Algorithm SHA256).Hash)
-          $mods = @('DeskPods.Folders.dll','DeskPods.Widgets.dll','DeskPods.Games.dll','DeskPods.Search.dll','DeskPods.Locked.dll','DeskPods.Community.dll','DeskPods.Recycle.dll','DeskPods.GameMode.dll')
+          $mods = @('DeskPods.Folders.dll','DeskPods.Widgets.dll','DeskPods.Games.dll','DeskPods.Search.dll','DeskPods.Locked.dll','DeskPods.Community.dll','DeskPods.Recycle.dll','DeskPods.GameMode.dll','DeskPods.Glide.dll')
           foreach ($name in $mods) {
             $mp = Join-Path .\modules $name
             if (-not (Test-Path $mp)) { Write-Error "$name was not produced"; exit 1 }
             Write-Host ("Module {0}: {1} bytes" -f $name, (Get-Item $mp).Length)
           }
+          if (-not (Test-Path .\modules\glide\Glide.exe)) { Write-Error "modules\glide\Glide.exe was not produced"; exit 1 }
+          if (-not (Test-Path .\modules\glide\LICENSE-Glide.txt)) { Write-Error "LICENSE-Glide.txt was not packaged next to Glide.exe"; exit 1 }
+          Write-Host ("Glide.exe: {0} bytes" -f (Get-Item .\modules\glide\Glide.exe).Length)
 
       - name: Prepare runner environment for the self-test
         shell: powershell
@@ -127,10 +142,11 @@ jobs:
           $p = Start-Process $setup -ArgumentList @('--silent','--no-launch','--dir',$q) -Wait -PassThru
           Check ($p.ExitCode -eq 0) 'install exit code 0'
           Check (Test-Path "$dir\DeskPods.exe") 'DeskPods.exe installed'
-          $modNames = @('DeskPods.Folders.dll','DeskPods.Widgets.dll','DeskPods.Games.dll','DeskPods.Search.dll','DeskPods.Locked.dll','DeskPods.Community.dll','DeskPods.Recycle.dll','DeskPods.GameMode.dll')
+          $modNames = @('DeskPods.Folders.dll','DeskPods.Widgets.dll','DeskPods.Games.dll','DeskPods.Search.dll','DeskPods.Locked.dll','DeskPods.Community.dll','DeskPods.Recycle.dll','DeskPods.GameMode.dll','DeskPods.Glide.dll')
           $modsOk = $true
           foreach ($name in $modNames) { if (-not (Test-Path "$dir\modules\$name")) { $modsOk = $false } }
-          Check $modsOk 'all 8 module DLLs installed'
+          Check $modsOk 'all 9 module DLLs installed'
+          Check ((Test-Path "$dir\modules\glide\Glide.exe") -and (Test-Path "$dir\modules\glide\LICENSE-Glide.txt")) 'Glide.exe and LICENSE-Glide.txt installed'
           Check ((Get-FileHash "$dir\DeskPods.exe" -Algorithm SHA256).Hash -eq $want) 'installed DeskPods.exe is byte-identical to the built one (SHA-256)'
           Check ((Test-Path "$dir\deskpods.ico") -and (Test-Path "$dir\Uninstall.exe") -and (Test-Path "$dir\DeskPods RESTORE desktop.bat")) 'icon, Uninstall.exe and restore .bat installed'
           Check (Test-Path $lnk) 'Start Menu shortcut created'
@@ -238,7 +254,7 @@ jobs:
           if (-not (Test-Path (Join-Path $dir 'SHA256SUMS.txt'))) { Write-Error 'SHA256SUMS.txt missing'; exit 1 }
           if (-not (Test-Path $zip)) { Write-Error "DeskPods-v$version.zip missing"; exit 1 }
           if (-not (Test-Path (Join-Path $dir 'DeskPods.exe'))) { Write-Error 'DeskPods.exe missing'; exit 1 }
-          $mods = @('DeskPods.Folders.dll','DeskPods.Widgets.dll','DeskPods.Games.dll','DeskPods.Search.dll','DeskPods.Locked.dll','DeskPods.Community.dll','DeskPods.Recycle.dll','DeskPods.GameMode.dll')
+          $mods = @('DeskPods.Folders.dll','DeskPods.Widgets.dll','DeskPods.Games.dll','DeskPods.Search.dll','DeskPods.Locked.dll','DeskPods.Community.dll','DeskPods.Recycle.dll','DeskPods.GameMode.dll','DeskPods.Glide.dll')
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $z = [IO.Compression.ZipFile]::OpenRead($zip)
           try { $inside = @($z.Entries | ForEach-Object { $_.FullName.Replace('\','/') }) } finally { $z.Dispose() }
@@ -247,6 +263,10 @@ jobs:
             if (-not ($sums | Where-Object { $_ -match ('^[0-9a-f]{64}  ' + [regex]::Escape($name) + '$') })) { Write-Error "SHA256SUMS.txt has no line for $name"; exit 1 }
             if ($inside -notcontains ("modules/$name")) { Write-Error "DeskPods-v$version.zip is missing modules/$name"; exit 1 }
           }
+          if (-not (Test-Path (Join-Path $dir 'Glide.exe'))) { Write-Error 'Glide.exe is not a release file'; exit 1 }
+          if (-not ($sums | Where-Object { $_ -match '^[0-9a-f]{64}  Glide\.exe$' })) { Write-Error 'SHA256SUMS.txt has no line for Glide.exe'; exit 1 }
+          if ($inside -notcontains 'modules/glide/Glide.exe') { Write-Error "DeskPods-v$version.zip is missing modules/glide/Glide.exe"; exit 1 }
+          if ($inside -notcontains 'modules/glide/LICENSE-Glide.txt') { Write-Error "DeskPods-v$version.zip is missing modules/glide/LICENSE-Glide.txt"; exit 1 }
           if (-not ($sums | Where-Object { $_ -match '^[0-9a-f]{64}  DeskPods\.exe$' })) { Write-Error 'SHA256SUMS.txt has no line for DeskPods.exe'; exit 1 }
           if (-not ($sums | Where-Object { $_ -match ('^[0-9a-f]{64}  DeskPods-v' + [regex]::Escape($version) + '\.zip$') })) { Write-Error 'SHA256SUMS.txt has no line for the portable zip'; exit 1 }
           Write-Host 'Release asset names match Install from GitHub and Verify'
@@ -332,6 +352,29 @@ jobs:
           wait-for-completion-timeout-in-seconds: 3600
           output-artifact-directory: signed/exe
 
+      - name: Download unsigned modules for the signed installer
+        uses: actions/download-artifact@v4
+        with:
+          name: DeskPods-windows-${{ github.sha }}
+          path: unsigned-release
+
+      - name: Place the already-built modules next to the signed app
+        shell: powershell
+        run: |
+          # The signed installer embeds the same module files the unsigned build produced.
+          # Glide.exe is the binary built from the pinned source in the build job, never a download of a third-party Glide release.
+          New-Item -ItemType Directory -Force -Path .\modules\glide | Out-Null
+          $mods = @('DeskPods.Folders.dll','DeskPods.Widgets.dll','DeskPods.Games.dll','DeskPods.Search.dll','DeskPods.Locked.dll','DeskPods.Community.dll','DeskPods.Recycle.dll','DeskPods.GameMode.dll','DeskPods.Glide.dll')
+          foreach ($name in $mods) {
+            $src = Join-Path .\unsigned-release $name
+            if (-not (Test-Path $src)) { Write-Error "unsigned artifact is missing $name"; exit 1 }
+            Copy-Item -LiteralPath $src -Destination (Join-Path .\modules $name) -Force
+          }
+          $glide = Join-Path .\unsigned-release 'Glide.exe'
+          if (-not (Test-Path $glide)) { Write-Error 'unsigned artifact is missing Glide.exe'; exit 1 }
+          Copy-Item -LiteralPath $glide -Destination .\modules\glide\Glide.exe -Force
+          Copy-Item -LiteralPath .\LICENSE-Glide.txt -Destination .\modules\glide\LICENSE-Glide.txt -Force
+
       - name: Build installer around the signed DeskPods.exe
         shell: powershell
         run: |
@@ -408,7 +451,7 @@ jobs:
           $version = $env:VERSION
           $sums = Get-Content (Join-Path $dir 'SHA256SUMS.txt')
           $zip = Join-Path $dir ("DeskPods-v$version.zip")
-          $mods = @('DeskPods.Folders.dll','DeskPods.Widgets.dll','DeskPods.Games.dll','DeskPods.Search.dll','DeskPods.Locked.dll','DeskPods.Community.dll','DeskPods.Recycle.dll','DeskPods.GameMode.dll')
+          $mods = @('DeskPods.Folders.dll','DeskPods.Widgets.dll','DeskPods.Games.dll','DeskPods.Search.dll','DeskPods.Locked.dll','DeskPods.Community.dll','DeskPods.Recycle.dll','DeskPods.GameMode.dll','DeskPods.Glide.dll')
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $z = [IO.Compression.ZipFile]::OpenRead($zip)
           try { $inside = @($z.Entries | ForEach-Object { $_.FullName.Replace('\','/') }) } finally { $z.Dispose() }
@@ -417,6 +460,9 @@ jobs:
             if (-not ($sums | Where-Object { $_ -match ('^[0-9a-f]{64}  ' + [regex]::Escape($name) + '$') })) { Write-Error "SHA256SUMS.txt has no line for $name"; exit 1 }
             if ($inside -notcontains ("modules/$name")) { Write-Error "signed zip is missing modules/$name"; exit 1 }
           }
+          if (-not (Test-Path (Join-Path $dir 'Glide.exe'))) { Write-Error 'Glide.exe is not a signed release file'; exit 1 }
+          if (-not ($sums | Where-Object { $_ -match '^[0-9a-f]{64}  Glide\.exe$' })) { Write-Error 'SHA256SUMS.txt has no line for Glide.exe'; exit 1 }
+          if ($inside -notcontains 'modules/glide/Glide.exe') { Write-Error 'signed zip is missing modules/glide/Glide.exe'; exit 1 }
           if (-not ($sums | Where-Object { $_ -match '^[0-9a-f]{64}  DeskPods\.exe$' })) { Write-Error 'SHA256SUMS.txt has no line for DeskPods.exe'; exit 1 }
           Write-Host 'Signed release asset names match Install from GitHub and Verify'
 
@@ -474,7 +520,10 @@ jobs:
             'DeskPods.Locked.dll',
             'DeskPods.Community.dll',
             'DeskPods.Recycle.dll',
-            'DeskPods.GameMode.dll'
+            'DeskPods.GameMode.dll',
+            'DeskPods.Glide.dll',
+            'Glide.exe',
+            'LICENSE-Glide.txt'
           )
           foreach ($name in $files) {
             if (-not (Test-Path (Join-Path $dir $name))) { Write-Error "release file missing: $name"; exit 1 }

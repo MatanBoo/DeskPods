@@ -29,6 +29,7 @@ using Microsoft.Win32;
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("DeskPods.Community")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("DeskPods.Recycle")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("DeskPods.GameMode")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("DeskPods.Glide")]
 [assembly: AssemblyTitle("DeskPods")]
 [assembly: AssemblyProduct("DeskPods")]
 [assembly: AssemblyVersion("0.14.6.0")]
@@ -107,6 +108,9 @@ public class Settings
     public bool gamesOnlineArt { get; set; }
     public bool gameModeOff { get; set; }
     public bool gameHideIcons { get; set; }       // optional: hide desktop icons and folders while a full-screen window (a game) is in front (old behaviour; off = they stay)
+    public bool glideOn { get; set; }             // optional liquid-glass cursor (Glide). Off by default.
+    public int glideMaterial { get; set; }        // 0 glass, 1 metal, 2 ink, 3 clay
+    public int glideSize { get; set; }            // 50-300 percent; 0 = 100
     public bool recycleTile { get; set; }         // show the Recycle Bin as a tile on DeskPods' desktop (takeover), without changing Windows' own setting
     public string folderOrder { get; set; }       // "My folders" list order: "name" (default) | "color" | "custom"
     public bool lockWarnSkip { get; set; }        // v0.11: "Don't show this again" on the locked-folder warning
@@ -121,6 +125,7 @@ public class Settings
         folderAnim = true; folderAnimSpeed = 100; folderZoom = true; folderFade = true;
         dragGhost = true; dragTilt = true; snapPreview = true; dragSettle = true; dragSmooth = 15; autostart = true; language = "auto";
         columns = 0; iconSize = 80; panelOpacity = 0.75; backdropBlur = true; animations = true; showNames = true;
+        glideOn = false; glideMaterial = 0; glideSize = 100;
         accent = "#0A84FF"; position = "center"; hoverStyle = "bounce"; origDoubleClick = -1; widgetSize = "match"; widgetCustom = 56; takeover = false; animSync = true; animRate = 144;
     }
 }
@@ -152,6 +157,7 @@ static class Fx
         d.lockWarnSkip = cur.lockWarnSkip;
         d.usageSec = cur.usageSec; d.starDueSec = cur.starDueSec; d.starDone = cur.starDone;
         d.gamesFolder = cur.gamesFolder; d.gamesOnlineArt = cur.gamesOnlineArt; d.gamesNoDetails = cur.gamesNoDetails;
+        d.glideOn = cur.glideOn; d.glideMaterial = cur.glideMaterial; d.glideSize = cur.glideSize;
         return d;
     }
     public static void SetAutostart(bool on)
@@ -617,6 +623,8 @@ static class Store
         if (s.pendingUpdateNotice == null) s.pendingUpdateNotice = "";
         if (s.installedVersion == null) s.installedVersion = "";
         if (s.lastUpdatedUtc == null) s.lastUpdatedUtc = "";
+        if (s.glideSize <= 0) s.glideSize = 100;
+        if (s.glideMaterial < 0 || s.glideMaterial > 3) s.glideMaterial = 0;
         return s;
     }
     // set once at startup (UpdateNotice.Decide): every save keeps the current lastSeenVersion, even from a Settings object loaded earlier
@@ -2745,6 +2753,7 @@ class HostApp
     public void Start()
     {
         Desk.Init();
+        try { CursorRestore.IfGlideNotRunning(); } catch { }
         FolderWindow.DropOnOtherFolder = DropOnFolderUnderMouse;
         FolderWindow.AnchorOf = id => { Widget aw; return widgets.TryGetValue(id, out aw) ? (Point?)aw.CenterPx() : null; };
         if (!Glass.Offscreen) { DeskMouse.ButtonDown = MenuWindow.CloseOutside; DeskMouse.Start(App.Dispatcher); }
@@ -2827,6 +2836,7 @@ class HostApp
             }
         }
         catch (Exception ex) { Crash.Log("games attach", ex); }
+        try { GlideHost.HostStarted(); } catch (Exception ex) { Crash.Log("glide start", ex); }
         try
         {
             if (AnyLockedFolder() && Modules.Active(Modules.Locked))
@@ -2946,6 +2956,7 @@ class HostApp
         try { Desk.PauseWatchers(true); } catch { }
         try { if (Modules.IsLoaded(Modules.Games) && GamesHost.HasEngine) GamesHost.Engine.Pause(true); } catch { }
         try { Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+        try { GlideHost.GameModeChanged(); } catch { }
         if (trimT != null) trimT.Stop();
         App.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => { if (GameMode.Active) ReleaseIdle(); }));
     }
@@ -2957,6 +2968,7 @@ class HostApp
         try { if (fsw != null) fsw.EnableRaisingEvents = true; if (dfw != null) dfw.EnableRaisingEvents = true; } catch { }
         try { Desk.PauseWatchers(false); } catch { }
         try { if (Modules.IsLoaded(Modules.Games) && GamesHost.HasEngine) GamesHost.Engine.Pause(false); } catch { }   // one rescan catches up (and re-sorts by last played)
+        try { GlideHost.GameModeChanged(); } catch { }
         try { deb.Stop(); deb.Start(); rdeb.Stop(); rdeb.Start(); } catch { }        // folder files / Desktop changes made during the game
         try { IdlePower.Probe(); } catch { }
     }
@@ -5055,6 +5067,7 @@ partial class ManagerWindow : Window
 
         var credit = new StackPanel { Margin = new Thickness(0, 14, 0, 12) };
         var line = UI.Lbl(L.T(AboutInfo.KeyLicense), 13.5, false, 0.78); line.Tag = "about-license"; credit.Children.Add(line);
+        var glideCredit = AboutLink(L.T(GlideLang.Credit), GlideLang.Url, 13); glideCredit.Tag = "about-glide"; glideCredit.TextWrapping = TextWrapping.Wrap; glideCredit.Margin = new Thickness(0, 8, 0, 0); credit.Children.Add(glideCredit);
         var links = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
         links.Children.Add(AboutLink("GitHub", AboutInfo.GitHubUrl, 14));
         links.Children.Add(AboutLink(L.T(AboutInfo.KeyNotes), AboutInfo.ReleasesUrl, 14));
@@ -5114,6 +5127,7 @@ partial class ManagerWindow : Window
         string id = CurrentSubId();
         if (id == "design.color") FillDesignColor(sp);
         else if (id == "design.size") FillDesignSize(sp);
+        else if (id == "design.cursor") FillDesignCursor(sp);
         else if (id == "appear.hover") FillAppearHover(sp);
         else if (id == "appear.open") FillAppearOpen(sp);
         else if (id == "appear.drag") FillAppearDrag(sp);
@@ -5163,6 +5177,7 @@ static class Uninstall
         for (int i = 0; i < 40 && Take.GuardAlive(); i++) Thread.Sleep(100);        // the guard restores the icons and exits by itself
         try { if (Take.Applied) { Take.Restore(); if (Take.Applied) Take.Force(); } } catch { }
         try { Fx.SetAutostart(false); } catch { }
+        try { GlideHost.HostStopping(); } catch { try { CursorRestore.Apply(); } catch { } }
         if (!quiet)
         {
             try { MessageBox.Show(L.T("Windows אופס: אייקוני שולחן העבודה חזרו, מצב הלחיצה שוחזר וההפעלה האוטומטית הוסרה. שום קובץ לא נמחק. אפשר למחוק את תיקיית DeskPods ידנית."), "DeskPods", MessageBoxButton.OK, MessageBoxImage.Information, MessageBoxResult.OK, L.IsRtl ? MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign : MessageBoxOptions.None); } catch { }
@@ -5329,6 +5344,7 @@ static class Program
                 catch (Exception ex) { Crash.Log("widgets", ex); }
             }));
             app.Exit += (s0, e0) => { try { if (Modules.IsLoaded(Modules.Widgets)) WidgetHost.Stop(); } catch { } };
+            try { HardExit.OnExit(() => { try { GlideHost.HostStopping(); } catch { try { CursorRestore.Apply(); } catch { } } }); } catch { }
             Updater.OnAutoFound = u => { if (!Pkg.IsPackaged && !GameMode.Active) Ipc.UpdateBalloon(u); };   // never a popup while a game runs; Store builds never offer a GitHub install
             if (!Pkg.IsPackaged) Updater.StartAuto(app.Dispatcher);   // does nothing (no network) unless Settings.autoUpdate is on; Store builds never check GitHub
             // v0.9.5: no floating corner popup any more; Decide stored the notice and the DeskPods window shows it as an in-app banner

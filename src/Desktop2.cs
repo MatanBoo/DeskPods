@@ -883,6 +883,7 @@ class DeskHost
     void ApplySettings()
     {
         var ns = Store.LoadSettings(); Host.Settings = ns; Motion.Apply(ns);
+        try { GlideHost.ApplyFromSettings(); } catch { }
         bool sizeCh = ns.widgetSize != lastSize || ns.widgetCustom != lastCustom; lastSize = ns.widgetSize; lastCustom = ns.widgetCustom;
         bool want = ns.hostMode && ns.takeover;
         if (want && !Active) Enable(); else if (!want && Active) Disable();

@@ -33,7 +33,7 @@ $stage = Join-Path ([IO.Path]::GetTempPath()) ('deskpods-pkg-' + [Guid]::NewGuid
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 try {
   Copy-Item -LiteralPath $Exe -Destination (Join-Path $stage 'DeskPods.exe')
-  foreach ($f in @('deskpods.ico', 'README.md', 'LICENSE', 'SECURITY.md', 'CODE_SIGNING_POLICY.md', 'DeskPods RESTORE desktop.bat')) {
+  foreach ($f in @('deskpods.ico', 'README.md', 'LICENSE', 'LICENSE-Glide.txt', 'SECURITY.md', 'CODE_SIGNING_POLICY.md', 'DeskPods RESTORE desktop.bat')) {
     Copy-Item -LiteralPath (Join-Path $root $f) -Destination $stage
   }
   $modSrc = Join-Path $root 'modules'
@@ -41,6 +41,16 @@ try {
     $modDst = Join-Path $stage 'modules'
     New-Item -ItemType Directory -Force -Path $modDst | Out-Null
     Get-ChildItem $modSrc -Filter 'DeskPods.*.dll' | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $modDst }
+    $glideSrc = Join-Path $modSrc 'glide'
+    if (Test-Path $glideSrc) {
+      $glideDst = Join-Path $modDst 'glide'
+      New-Item -ItemType Directory -Force -Path $glideDst | Out-Null
+      foreach ($g in @('Glide.exe', 'LICENSE-Glide.txt')) {
+        $gp = Join-Path $glideSrc $g
+        if (-not (Test-Path $gp)) { throw "missing $gp (run scripts\build-glide.ps1 first)" }
+        Copy-Item -LiteralPath $gp -Destination $glideDst
+      }
+    }
   }
   $zipName = "DeskPods-v$Version.zip"
   $zip = Join-Path $OutDir $zipName
@@ -56,11 +66,13 @@ try {
 # Install from GitHub and Verify download these exact release asset names:
 #   SHA256SUMS.txt
 #   DeskPods.Folders.dll DeskPods.Widgets.dll DeskPods.Games.dll DeskPods.Search.dll
-#   DeskPods.Locked.dll DeskPods.Community.dll DeskPods.Recycle.dll DeskPods.GameMode.dll
+#   DeskPods.Locked.dll DeskPods.Community.dll DeskPods.Recycle.dll DeskPods.GameMode.dll DeskPods.Glide.dll
+#   Glide.exe (built from the pinned Glide source, never a third-party binary)
 # Repair of DeskPods.exe downloads DeskPods-v<version>.zip. The DLL names are the bare file names, not a modules/ path.
 $wantMods = @(
   'DeskPods.Folders.dll', 'DeskPods.Widgets.dll', 'DeskPods.Games.dll', 'DeskPods.Search.dll',
-  'DeskPods.Locked.dll', 'DeskPods.Community.dll', 'DeskPods.Recycle.dll', 'DeskPods.GameMode.dll'
+  'DeskPods.Locked.dll', 'DeskPods.Community.dll', 'DeskPods.Recycle.dll', 'DeskPods.GameMode.dll',
+  'DeskPods.Glide.dll'
 )
 $modOut = Join-Path $OutDir 'modules'
 New-Item -ItemType Directory -Force -Path $modOut | Out-Null
@@ -72,7 +84,13 @@ foreach ($n in $wantMods) {
   Copy-Item -LiteralPath $src -Destination $OutDir
   $modNames += $n
 }
-$names = @('DeskPods-Setup.exe', $zipName, 'DeskPods.exe') + $modNames
+$glideExe = Join-Path $root 'modules\glide\Glide.exe'
+if (-not (Test-Path $glideExe)) { throw 'missing modules\glide\Glide.exe (run scripts\build-glide.ps1 first)' }
+Copy-Item -LiteralPath $glideExe -Destination (Join-Path $OutDir 'Glide.exe')
+Copy-Item -LiteralPath $glideExe -Destination (Join-Path $modOut 'Glide.exe')
+$glideLic = Join-Path $root 'LICENSE-Glide.txt'
+Copy-Item -LiteralPath $glideLic -Destination (Join-Path $OutDir 'LICENSE-Glide.txt')
+$names = @('DeskPods-Setup.exe', $zipName, 'DeskPods.exe', 'Glide.exe') + $modNames
 $lines = foreach ($n in $names) {
   $p = Join-Path $OutDir $n
   if (-not (Test-Path $p)) { $p = Join-Path $modOut $n }
