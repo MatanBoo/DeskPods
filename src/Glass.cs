@@ -64,11 +64,11 @@ static class Glass
             Canvas.SetLeft(im, sx); Canvas.SetTop(im, sy); cv.Children.Add(im); inner.Children.Add(cv);
         }
         byte a1 = snap != null ? (byte)0xC4 : (byte)0xF4, a2 = snap != null ? (byte)0xD2 : (byte)0xF8;
-        inner.Children.Add(new Border { Background = new LinearGradientBrush(Color.FromArgb(a1, 0x34, 0x34, 0x3E), Color.FromArgb(a2, 0x18, 0x18, 0x1E), 90) });
+        inner.Children.Add(new Border { Background = new LinearGradientBrush(Color.FromArgb(a1, Theme.FrostTop.R, Theme.FrostTop.G, Theme.FrostTop.B), Color.FromArgb(a2, Theme.FrostBot.R, Theme.FrostBot.G, Theme.FrostBot.B), 90) });
         inner.Children.Add(new Border
         {
             CornerRadius = new CornerRadius(r), BorderThickness = new Thickness(1.2), IsHitTestVisible = false,
-            BorderBrush = new LinearGradientBrush(Color.FromArgb(0x58, 255, 255, 255), Color.FromArgb(0x16, 255, 255, 255), 90)
+            BorderBrush = new LinearGradientBrush(Theme.Day ? Color.FromArgb(0x58, 0x1C, 0x1C, 0x22) : Color.FromArgb(0x58, 255, 255, 255), Theme.Day ? Color.FromArgb(0x16, 0x1C, 0x1C, 0x22) : Color.FromArgb(0x16, 255, 255, 255), 90)
         });
         outer.Children.Add(inner);
         return outer;
@@ -346,13 +346,13 @@ class MenuWindow : Window
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Brush fg = new SolidColorBrush(it.Danger ? Glass.Red : Colors.White);
+        Brush fg = new SolidColorBrush(it.Danger ? Glass.Red : Theme.Text);
         var gl = new TextBlock { Text = it.Glyph ?? "", FontFamily = Glass.Icons, FontSize = 17, Foreground = fg, Opacity = 0.92, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
         var tx = new TextBlock { Text = it.Text, FontFamily = Glass.Ui, FontSize = 14.5, Foreground = fg, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(4, 0, 0, 0) };
         Grid.SetColumn(tx, 1); g.Children.Add(gl); g.Children.Add(tx);
         if (it.Sub != null)
         {
-            var ch = new TextBlock { Text = subOnLeft ? "\uE76B" : "\uE76C", FontFamily = Glass.Icons, FontSize = 12, Foreground = Brushes.White, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center };
+            var ch = new TextBlock { Text = subOnLeft ? "\uE76B" : "\uE76C", FontFamily = Glass.Icons, FontSize = 12, Foreground = Theme.TextBrush, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(ch, 2); g.Children.Add(ch);
         }
         host.Children.Add(g);
@@ -452,12 +452,12 @@ class DialogWindow : Window
 
         var content = new StackPanel { Width = PW, Margin = new Thickness(0), FlowDirection = L.Flow };
         var inner = new StackPanel { Margin = new Thickness(26, 26, 26, 22) };
-        inner.Children.Add(new TextBlock { Text = title, Foreground = Brushes.White, FontFamily = Glass.Ui, FontSize = 21, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-        inner.Children.Add(new TextBlock { Text = msg, Foreground = new SolidColorBrush(Color.FromArgb(0xC0, 255, 255, 255)), FontFamily = Glass.Ui, FontSize = 14.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 24), LineHeight = 21 });
+        inner.Children.Add(new TextBlock { Text = title, Foreground = Theme.TextBrush, FontFamily = Glass.Ui, FontSize = 21, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        inner.Children.Add(new TextBlock { Text = msg, Foreground = Theme.TextMutedBrush, FontFamily = Glass.Ui, FontSize = 14.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 24), LineHeight = 21 });
         if (inputInit != null)
         {
             input = new TextBox { Text = inputInit, FlowDirection = L.Flow, Margin = new Thickness(0, -10, 0, 22) };
-            input.Resources = (ResourceDictionary)System.Windows.Markup.XamlReader.Parse(UI.RES);
+            input.Resources = UI.Dict();
             input.PreviewKeyDown += (s, e) => { if (e.Key == Key.Enter) { e.Handled = true; Finish(0); } };
             inner.Children.Add(input);
         }
@@ -474,9 +474,9 @@ class DialogWindow : Window
             {
                 Height = 44, CornerRadius = new CornerRadius(14), Margin = new Thickness(i == 0 ? 0 : 5, 0, i == btns.Length - 1 ? 0 : 5, 0), Cursor = Cursors.Hand,
                 RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = sc,
-                Background = solid ? (Brush)new LinearGradientBrush(Color.FromArgb(0xFF, fill.R, fill.G, fill.B), Color.FromArgb(0xD8, fill.R, fill.G, fill.B), 90) : new SolidColorBrush(Color.FromArgb(0x26, 255, 255, 255)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(solid ? (byte)0x50 : (byte)0x30, 255, 255, 255)), BorderThickness = new Thickness(1),
-                Child = new TextBlock { Text = btns[i], Foreground = Brushes.White, FontFamily = Glass.Ui, FontSize = 15, FontWeight = solid ? FontWeights.SemiBold : FontWeights.Normal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                Background = solid ? (Brush)new LinearGradientBrush(Color.FromArgb(0xFF, fill.R, fill.G, fill.B), Color.FromArgb(0xD8, fill.R, fill.G, fill.B), 90) : new SolidColorBrush(Theme.Day ? Color.FromArgb(0x22, 0x1C, 0x1C, 0x22) : Color.FromArgb(0x26, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(Theme.Day ? Color.FromArgb(solid ? (byte)0x50 : (byte)0x30, 0x1C, 0x1C, 0x22) : Color.FromArgb(solid ? (byte)0x50 : (byte)0x30, 255, 255, 255)), BorderThickness = new Thickness(1),
+                Child = new TextBlock { Text = btns[i], Foreground = solid ? Brushes.White : Theme.TextBrush, FontFamily = Glass.Ui, FontSize = 15, FontWeight = solid ? FontWeights.SemiBold : FontWeights.Normal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
             };
             if (solid) b.Effect = new DropShadowEffect { Color = fill, BlurRadius = 16, ShadowDepth = 0, Opacity = 0.35 };
             b.MouseEnter += (s, e) => { Glass.To(sc, ScaleTransform.ScaleXProperty, 1.05, 280, Glass.Spring()); Glass.To(sc, ScaleTransform.ScaleYProperty, 1.05, 280, Glass.Spring()); };
