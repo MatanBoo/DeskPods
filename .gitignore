@@ -28,3 +28,4 @@ release/
 _stage/
 installer/DeskPodsSetup/obj/
 DeskPods-Setup.exe
+third_party/glide/target/

@@ -185,6 +185,10 @@ Follow the project's news and updates on X: [@MatanBoo1](https://x.com/MatanBoo1
 
 Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) (application pending approval; until then, builds are unsigned). Release binaries are built only by GitHub Actions from this repository. Team roles and how to verify a download are in [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md). What the app contacts is in the [Privacy Policy](PRIVACY.md) (the signing policy's [privacy section](CODE_SIGNING_POLICY.md#privacy-policy) points there too).
 
+## Credits / third-party
+
+- Liquid-glass cursor: [Glide](https://github.com/fr4gout/glide) by fr4gout (Naimur Nabil), MIT. DeskPods builds Glide from the pinned source and ships it as an optional module, off by default. See [LICENSE-Glide.txt](LICENSE-Glide.txt).
+
 ## License
 
 [GNU General Public License v3.0](LICENSE) © 2026 Matan Agai

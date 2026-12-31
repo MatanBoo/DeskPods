@@ -44,7 +44,7 @@ public static class L
     }
     public static IEnumerable<string> All(string he) { foreach (var c in Codes) yield return In(c, he); }
     public static IEnumerable<string> Keys { get { return Tr.Keys; } }
-    static L() { StarLang.Add(Tr); SettingsTreeLang.Add(Tr); ModulesLang.Add(Tr); }
+    static L() { StarLang.Add(Tr); SettingsTreeLang.Add(Tr); ModulesLang.Add(Tr); GlideLang.Add(Tr); }
     static bool lockedLangs, widgetLangs, searchLangs;
     // Module language packs live in the module DLLs and are registered after those DLLs load.
     public static void AddModuleLangs()

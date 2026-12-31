@@ -6384,3 +6384,52 @@ static class GameMode
         Mod.Call(Modules.GameMode, "GameMode", "Wake");
     }
 }
+
+static class GlideHost
+{
+    public static bool SkipProcessForTest
+    {
+        get { if (!Modules.IsLoaded(Modules.Glide) && !Modules.Active(Modules.Glide)) return false; return Mod.Get<bool>(Modules.Glide, "GlideHost", "SkipProcessForTest", false); }
+        set { if (!Modules.Ensure(Modules.Glide) && !value) return; Mod.Set(Modules.Glide, "GlideHost", "SkipProcessForTest", value); }
+    }
+    public static bool ShouldRun(bool moduleActive, bool toggleOn, bool hostRunning, bool gameModeActive)
+    {
+        return GlideConfig.ShouldRun(moduleActive, toggleOn, hostRunning, gameModeActive);
+    }
+    public static void Start()
+    {
+        if (!Modules.Ensure(Modules.Glide)) return;
+        Mod.Call(Modules.Glide, "GlideHost", "Start");
+    }
+    public static void Stop()
+    {
+        if (Modules.IsLoaded(Modules.Glide)) Mod.Call(Modules.Glide, "GlideHost", "Stop");
+        else CursorRestore.Apply();
+    }
+    public static void ApplyFromSettings()
+    {
+        Settings s = null;
+        try { s = Store.LoadSettings(); } catch { }
+        bool host = false;
+        try { host = HostApp.Current != null || Store.HostRunning(); } catch { }
+        bool game = false;
+        try { game = Modules.IsLoaded(Modules.GameMode) && GameMode.Active; } catch { }
+        bool want = GlideConfig.ShouldRun(Modules.Active(Modules.Glide), s != null && s.glideOn, host, game);
+        if (want) Start();
+        else Stop();
+    }
+    public static void HostStarted()
+    {
+        try { CursorRestore.IfGlideNotRunning(); } catch { }
+        ApplyFromSettings();
+    }
+    public static void HostStopping()
+    {
+        Stop();
+        try { CursorRestore.Apply(); } catch { }
+    }
+    public static void GameModeChanged()
+    {
+        ApplyFromSettings();
+    }
+}

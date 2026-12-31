@@ -20,8 +20,14 @@ static class ModulesSelfTest
     {
         Modules.Boot();
         bool seeded = true;
-        foreach (var id in Modules.Ids) if (!Modules.Present(id) || !Modules.Active(id)) seeded = false;
+        foreach (var id in Modules.Ids)
+        {
+            if (!Modules.Present(id)) seeded = false;
+            if (id == Modules.Glide) { if (Modules.Active(id) || Modules.Enabled(id)) seeded = false; }
+            else if (!Modules.Active(id)) seeded = false;
+        }
         chk("modules: first start seeds every module file and leaves it on", seeded);
+        chk("glide: module is registered and off by default", Modules.Known("glide") && Modules.Present("glide") && !Modules.Enabled("glide") && !Modules.Active("glide"));
 
         string root = Path.Combine(tmp, "modules-test");
         Directory.CreateDirectory(root);
@@ -39,7 +45,7 @@ static class ModulesSelfTest
             File.WriteAllText(state, "{\"seeded\":true,\"items\":{}}", Encoding.UTF8);
             foreach (var id in Modules.Ids) File.WriteAllBytes(Modules.PathOf(id), new byte[] { 0x4D, 0x5A, 1, 2, 3, 4 });
             Modules.Boot();
-            chk("modules: every feature is listed", Modules.Ids.Length == 8 && Modules.Ids.Contains("folders") && Modules.Ids.Contains("widgets") && Modules.Ids.Contains("games") && Modules.Ids.Contains("search") && Modules.Ids.Contains("locked") && Modules.Ids.Contains("community") && Modules.Ids.Contains("recycle") && Modules.Ids.Contains("gamemode"));
+            chk("modules: every feature is listed", Modules.Ids.Length == 9 && Modules.Ids.Contains("folders") && Modules.Ids.Contains("widgets") && Modules.Ids.Contains("games") && Modules.Ids.Contains("search") && Modules.Ids.Contains("locked") && Modules.Ids.Contains("community") && Modules.Ids.Contains("recycle") && Modules.Ids.Contains("gamemode") && Modules.Ids.Contains("glide"));
             chk("modules: a present enabled module is active", Modules.Active("folders") && Modules.Active("widgets"));
             Modules.SetEnabled("widgets", false);
             chk("modules: turning a module off unloads it and leaves the file", !Modules.Active("widgets") && Modules.Present("widgets") && Modules.Active("folders"));
@@ -78,7 +84,8 @@ static class ModulesSelfTest
                 && Modules.FileName("folders") == "DeskPods.Folders.dll" && Modules.FileName("widgets") == "DeskPods.Widgets.dll"
                 && Modules.FileName("games") == "DeskPods.Games.dll" && Modules.FileName("search") == "DeskPods.Search.dll"
                 && Modules.FileName("locked") == "DeskPods.Locked.dll" && Modules.FileName("community") == "DeskPods.Community.dll"
-                && Modules.FileName("recycle") == "DeskPods.Recycle.dll" && Modules.FileName("gamemode") == "DeskPods.GameMode.dll");
+                && Modules.FileName("recycle") == "DeskPods.Recycle.dll" && Modules.FileName("gamemode") == "DeskPods.GameMode.dll"
+                && Modules.FileName("glide") == "DeskPods.Glide.dll");
         }
         finally
         {
@@ -269,6 +276,7 @@ static class ModulesSelfTest
                     else if (id == Modules.Community) { started = CommunityHost.Make("cw:none", new WCfg()) == null; }
                     else if (id == Modules.Recycle) { started = RecycleBin.IsShortcut(@"C:\x\Recycle Bin.lnk"); }
                     else if (id == Modules.GameMode) { started = !GameMode.Lite; }
+                    else if (id == Modules.Glide) { started = !GlideConfig.ShouldRun(false, true, true, false); }
                 }
                 catch { started = false; }
                 chk("modules: DeskPods keeps running when " + Modules.FileName(id) + " is missing", started && !Modules.Present(id) && !Modules.Active(id));

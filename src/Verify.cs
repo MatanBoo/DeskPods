@@ -153,6 +153,31 @@ static class Verify
             if (!it.Ok) it.Problem = string.Format(L.T("הקובץ {0} השתנה או שובש אחרי ההתקנה."), name);
             r.Items.Add(it);
         }
+        CheckGlideExe(r, sums);
+    }
+
+    static void CheckGlideExe(VerifyReport r, string sums)
+    {
+        string[] paths = {
+            Path.Combine(Modules.Dir, "glide", "Glide.exe"),
+            Path.Combine(AppDir, "modules", "glide", "Glide.exe")
+        };
+        string path = "";
+        foreach (var p in paths) if (File.Exists(p)) { path = p; break; }
+        if (path.Length == 0) return;
+        var it = new VerifyItem { Kind = "module", Name = "Glide.exe", Path = path };
+        string want = Modules.SumOf(sums, "Glide.exe");
+        if (string.IsNullOrEmpty(want))
+        {
+            it.Ok = r.StoreBuild || string.IsNullOrEmpty(sums);
+            it.Problem = it.Ok ? L.T("נבדק מקומית מול ה-SHA-256 שנשמר בהתקנה.") : string.Format(L.T("חסר סיכום SHA-256 רשמי לקובץ {0}."), "Glide.exe");
+            r.Items.Add(it);
+            return;
+        }
+        string got = Modules.Sha256File(path);
+        it.Ok = string.Equals(got, want, StringComparison.OrdinalIgnoreCase);
+        if (!it.Ok) it.Problem = string.Format(L.T("הקובץ {0} השתנה או שובש אחרי ההתקנה."), "Glide.exe");
+        r.Items.Add(it);
     }
 
     static void CheckCommunity(VerifyReport r)
