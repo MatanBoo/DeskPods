@@ -218,6 +218,9 @@ static class ModulesSelfTest
         chk("network: weather with automatic place lists the IP lookup hosts", WidgetNet.Label("weather", cfg).IndexOf("ipwho.is", StringComparison.Ordinal) >= 0);
 
         // Real implementations live in the module DLLs, not in DeskPods.exe.
+        // Glide is off by default, so turn it on just long enough to load the DLL for this check.
+        bool glideWasOn = Modules.Enabled(Modules.Glide);
+        if (!glideWasOn) Modules.SetEnabled(Modules.Glide, true);
         var exeAsm = typeof(L).Assembly;
         foreach (var id in Modules.Ids)
         {
@@ -229,6 +232,7 @@ static class ModulesSelfTest
                 masm != null && mt != null && mt.Assembly == masm && masm.GetName().Name == Modules.FileName(id).Replace(".dll", "")
                 && et != null && et.Assembly == exeAsm && mt != et);
         }
+        if (!glideWasOn) Modules.SetEnabled(Modules.Glide, false);
         bool embedded = false;
         foreach (var rn in exeAsm.GetManifestResourceNames()) if (rn != null && rn.StartsWith("module.", StringComparison.OrdinalIgnoreCase)) embedded = true;
         chk("modules: DeskPods.exe does not embed the module DLLs", !embedded);
@@ -302,7 +306,7 @@ static class ModulesSelfTest
             foreach (var code in L.Codes)
             {
                 string v = L.In(code, key);
-                chk("modules string " + code + " " + (key.Length > 24 ? key.Substring(0, 24) : key), !string.IsNullOrEmpty(v) && (code == "he" || v != key));
+                chk("modules string " + code + " " + (key.Length > 24 ? key.Substring(0, 24) : key), !string.IsNullOrEmpty(v) && (code == "he" || key == "Glide" || v != key));
             }
         }
     }

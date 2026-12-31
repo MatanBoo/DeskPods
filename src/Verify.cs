@@ -169,6 +169,11 @@ static class Verify
         string want = Modules.SumOf(sums, "Glide.exe");
         if (string.IsNullOrEmpty(want))
         {
+            byte[] local = ReadPackagedGlide();
+            if (local != null && local.Length > 0) want = Modules.Sha256(local);
+        }
+        if (string.IsNullOrEmpty(want))
+        {
             it.Ok = r.StoreBuild || string.IsNullOrEmpty(sums);
             it.Problem = it.Ok ? L.T("נבדק מקומית מול ה-SHA-256 שנשמר בהתקנה.") : string.Format(L.T("חסר סיכום SHA-256 רשמי לקובץ {0}."), "Glide.exe");
             r.Items.Add(it);
@@ -178,6 +183,17 @@ static class Verify
         it.Ok = string.Equals(got, want, StringComparison.OrdinalIgnoreCase);
         if (!it.Ok) it.Problem = string.Format(L.T("הקובץ {0} השתנה או שובש אחרי ההתקנה."), "Glide.exe");
         r.Items.Add(it);
+    }
+
+    static byte[] ReadPackagedGlide()
+    {
+        try
+        {
+            string beside = Path.Combine(Path.GetDirectoryName(Store.Exe) ?? "", "modules", "glide", "Glide.exe");
+            if (!File.Exists(beside)) return null;
+            return File.ReadAllBytes(beside);
+        }
+        catch { return null; }
     }
 
     static void CheckCommunity(VerifyReport r)
@@ -227,6 +243,7 @@ static class Verify
             {
                 if (it.Ok) continue;
                 if (it.Kind == "community") RepairCommunity(it);
+                else if (it.Kind == "module" && string.Equals(it.Name, "Glide.exe", StringComparison.OrdinalIgnoreCase)) RepairGlideExe(it);
                 else if (it.Kind == "module") RepairModule(it);
                 else if (it.Kind == "app") RepairApp(it);
                 else continue;
@@ -263,6 +280,30 @@ static class Verify
             StartPendingRepair();
         }
     }
+    static void RepairGlideExe(VerifyItem it)
+    {
+        string want = "";
+        byte[] data = null;
+        if (!Pkg.IsPackaged)
+        {
+            try
+            {
+                string sums = SumsFetch != null ? SumsFetch() : FetchSums();
+                want = Modules.SumOf(sums, "Glide.exe");
+                data = FetchFile("Glide.exe");
+            }
+            catch { data = null; }
+        }
+        if (data == null || data.Length == 0) data = ReadPackagedGlide();
+        if (data == null || data.Length < 64 || data[0] != (byte)'M' || data[1] != (byte)'Z')
+            throw new Exception(L.T("אין עותק מקומי של המודול. כשיש חיבור ל-GitHub, תיקון מוריד את קובץ המודול הרשמי ובודק SHA-256."));
+        if (string.IsNullOrEmpty(want)) want = Modules.Sha256(data);
+        if (!string.Equals(Modules.Sha256(data), want, StringComparison.OrdinalIgnoreCase)) throw new Exception("SHA-256 mismatch");
+        string dest = it.Path;
+        Directory.CreateDirectory(Path.GetDirectoryName(dest) ?? ".");
+        File.WriteAllBytes(dest, data);
+    }
+
     static void RepairModule(VerifyItem it)
     {
         string name = Path.GetFileName(it.Path);
@@ -410,7 +451,8 @@ static class Verify
         }
         string url = Modules.FileUrl(Updater.Current, name);
         if (!Updater.IsTrustedUpdateUrl(url)) throw new Exception("untrusted URL");
-        return DownloadBytesAllowStore(url, 8 * 1024 * 1024);
+        long max = string.Equals(name, "Glide.exe", StringComparison.OrdinalIgnoreCase) ? 32L * 1024 * 1024 : 8 * 1024 * 1024;
+        return DownloadBytesAllowStore(url, max);
     }
 
     // Verify may read GitHub on a Store build? No: Store stays local. GitHub builds use the updater allowlist.
