@@ -29,6 +29,7 @@ using Microsoft.Win32;
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("DeskPods.Community")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("DeskPods.Recycle")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("DeskPods.GameMode")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("DeskPods.Glide")]
 [assembly: AssemblyTitle("DeskPods")]
 [assembly: AssemblyProduct("DeskPods")]
 [assembly: AssemblyVersion("0.14.6.0")]
@@ -107,6 +108,9 @@ public class Settings
     public bool gamesOnlineArt { get; set; }
     public bool gameModeOff { get; set; }
     public bool gameHideIcons { get; set; }       // optional: hide desktop icons and folders while a full-screen window (a game) is in front (old behaviour; off = they stay)
+    public bool glideOn { get; set; }             // optional liquid-glass cursor (Glide). Off by default.
+    public int glideMaterial { get; set; }        // 0 glass, 1 metal, 2 ink, 3 clay
+    public int glideSize { get; set; }            // 50-300 percent; 0 = 100
     public bool recycleTile { get; set; }         // show the Recycle Bin as a tile on DeskPods' desktop (takeover), without changing Windows' own setting
     public string folderOrder { get; set; }       // "My folders" list order: "name" (default) | "color" | "custom"
     public bool lockWarnSkip { get; set; }        // v0.11: "Don't show this again" on the locked-folder warning
@@ -114,6 +118,12 @@ public class Settings
     public int starDueSec { get; set; }           // show the star prompt once usageSec reaches this; 0 = the first threshold (3 hours). "Later" pushes it forward
     public bool starDone { get; set; }            // GitHub star, Microsoft Store rating, or the X: the prompt never comes back
     public List<string> folderCustom { get; set; } // custom order (folder ids)         // Game Mode is ON by default (false = on): DeskPods goes quiet while a game runs      // Games folder: download missing Steam art once (off = the Games folder never goes online)
+    public bool autoFile { get; set; }                 // auto-file new desktop files (opt-in, off by default)
+    public List<AutoFileRule> autoFileRules { get; set; }
+    public List<string> autoFileSeen { get; set; }     // desktop file names that already existed when auto-file was turned on
+    public string dayNight { get; set; }               // off | windows | schedule
+    public string dayStart { get; set; }               // HH:mm local, schedule mode
+    public string nightStart { get; set; }
     public Settings()
     {
         autoUpdate = false; firstRunDone = false; lastUpdateCheckUtc = ""; lastSeenVersion = ""; pendingUpdateNotice = ""; installedVersion = ""; lastUpdatedUtc = "";
@@ -121,7 +131,10 @@ public class Settings
         folderAnim = true; folderAnimSpeed = 100; folderZoom = true; folderFade = true;
         dragGhost = true; dragTilt = true; snapPreview = true; dragSettle = true; dragSmooth = 15; autostart = true; language = "auto";
         columns = 0; iconSize = 80; panelOpacity = 0.75; backdropBlur = true; animations = true; showNames = true;
+        glideOn = false; glideMaterial = 0; glideSize = 100;
         accent = "#0A84FF"; position = "center"; hoverStyle = "bounce"; origDoubleClick = -1; widgetSize = "match"; widgetCustom = 56; takeover = false; animSync = true; animRate = 144;
+        autoFile = false; autoFileRules = new List<AutoFileRule>(); autoFileSeen = new List<string>();
+        dayNight = "off"; dayStart = "07:00"; nightStart = "19:00";
     }
 }
 class Entry { public string Name, Path; public BitmapSource Icon; }
@@ -152,6 +165,9 @@ static class Fx
         d.lockWarnSkip = cur.lockWarnSkip;
         d.usageSec = cur.usageSec; d.starDueSec = cur.starDueSec; d.starDone = cur.starDone;
         d.gamesFolder = cur.gamesFolder; d.gamesOnlineArt = cur.gamesOnlineArt; d.gamesNoDetails = cur.gamesNoDetails;
+        d.autoFile = cur.autoFile; d.autoFileRules = cur.autoFileRules; d.autoFileSeen = cur.autoFileSeen;
+        d.dayNight = cur.dayNight; d.dayStart = cur.dayStart; d.nightStart = cur.nightStart;
+        d.glideOn = cur.glideOn; d.glideMaterial = cur.glideMaterial; d.glideSize = cur.glideSize;
         return d;
     }
     public static void SetAutostart(bool on)
@@ -617,6 +633,13 @@ static class Store
         if (s.pendingUpdateNotice == null) s.pendingUpdateNotice = "";
         if (s.installedVersion == null) s.installedVersion = "";
         if (s.lastUpdatedUtc == null) s.lastUpdatedUtc = "";
+        if (s.autoFileRules == null) s.autoFileRules = new List<AutoFileRule>();
+        if (s.autoFileSeen == null) s.autoFileSeen = new List<string>();
+        if (string.IsNullOrEmpty(s.dayNight)) s.dayNight = "off";
+        if (string.IsNullOrEmpty(s.dayStart)) s.dayStart = "07:00";
+        if (string.IsNullOrEmpty(s.nightStart)) s.nightStart = "19:00";
+        if (s.glideSize <= 0) s.glideSize = 100;
+        if (s.glideMaterial < 0 || s.glideMaterial > 3) s.glideMaterial = 0;
         return s;
     }
     // set once at startup (UpdateNotice.Decide): every save keeps the current lastSeenVersion, even from a Settings object loaded earlier
@@ -984,10 +1007,10 @@ static class Gfx
         {
             double rad = s * 0.225, inset = Math.Max(0.5, s * 0.01);
             var rect = new Rect(inset, inset, s - 2 * inset, s - 2 * inset);
-            Color top = Color.FromRgb(0x56, 0x56, 0x66), bot = Color.FromRgb(0x1A, 0x1A, 0x22);
+            Color top = Theme.TileTop, bot = Theme.TileBot;
             if (hasTint) { top = FolderLook.Mix(top, tc, 0.42); bot = FolderLook.Mix(bot, tc, 0.26); }
             dc.DrawRoundedRectangle(new LinearGradientBrush(top, bot, 90),
-                new Pen(new SolidColorBrush(hasTint ? Color.FromArgb(0xD8, tc.R, tc.G, tc.B) : Color.FromArgb(0x66, 255, 255, 255)), Math.Max(1, s / (hasTint ? 80.0 : 128.0))), rect, rad, rad);
+                new Pen(new SolidColorBrush(hasTint ? Color.FromArgb(0xD8, tc.R, tc.G, tc.B) : Theme.TileRim), Math.Max(1, s / (hasTint ? 80.0 : 128.0))), rect, rad, rad);
             var gl = new LinearGradientBrush();
             gl.StartPoint = new Point(0, 0); gl.EndPoint = new Point(0, 1);
             gl.GradientStops.Add(new GradientStop(Color.FromArgb(0x34, 255, 255, 255), 0));
@@ -1296,7 +1319,9 @@ class FolderWindow : Window
         TCaptureMs = swP.Elapsed.TotalMilliseconds; swP.Restart();
         sharpImg.Source = sharp; blurImg.Source = blur;
         blurImg.Visibility = blur != null ? Visibility.Visible : Visibility.Collapsed;
-        dim.Background = new SolidColorBrush(Color.FromArgb(lite ? (byte)0xC0 : st.backdropBlur ? (byte)0x66 : (byte)0x8C, 0, 0, 0));
+        dim.Background = new SolidColorBrush(Theme.Day
+            ? Color.FromArgb(lite ? (byte)0xC0 : st.backdropBlur ? (byte)0x66 : (byte)0x8C, 255, 255, 255)
+            : Color.FromArgb(lite ? (byte)0xC0 : st.backdropBlur ? (byte)0x66 : (byte)0x8C, 0, 0, 0));
         Point? anc = st.position == "folder" && AnchorOf != null ? AnchorOf(Cfg.id) : null;
         if (anc.HasValue && !b.Contains((int)anc.Value.X, (int)anc.Value.Y)) anc = null;   // the folder is on another monitor: fall back to the cursor
         if (anc.HasValue) { ccx = (anc.Value.X - b.Left) / scale; ccy = (anc.Value.Y - b.Top) / scale; }
@@ -1369,7 +1394,7 @@ class FolderWindow : Window
         stackScale = new ScaleTransform(1, 1); stack.RenderTransform = stackScale;
         titleTb = new TextBlock
         {
-            Foreground = Brushes.White, FontFamily = Glass.Face("Segoe UI"), FontWeight = FontWeights.SemiBold, FontSize = 36,
+            Foreground = Theme.TextBrush, FontFamily = Glass.Face("Segoe UI"), FontWeight = FontWeights.SemiBold, FontSize = 36,
             HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 0, 0, 26),
             TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = Math.Max(pw, 560),
             Effect = new DropShadowEffect { BlurRadius = 16, ShadowDepth = 2, Direction = 270, Opacity = 0.55 }
@@ -1393,7 +1418,7 @@ class FolderWindow : Window
         var panel = new Grid { Clip = new RectangleGeometry(new Rect(0, 0, pw, ph), R, R) };
         host.Children.Add(panel);
         byte a1 = (byte)Math.Max(0, Math.Min(255, st.panelOpacity * 255 * 0.93)), a2 = (byte)Math.Max(0, Math.Min(255, st.panelOpacity * 255));
-        panel.Children.Add(new Border { Background = new LinearGradientBrush(Color.FromArgb(a1, 0x2E, 0x2E, 0x38), Color.FromArgb(a2, 0x16, 0x16, 0x1C), 90) });
+        panel.Children.Add(new Border { Background = new LinearGradientBrush(Color.FromArgb(a1, Theme.PanelTop.R, Theme.PanelTop.G, Theme.PanelTop.B), Color.FromArgb(a2, Theme.PanelBot.R, Theme.PanelBot.G, Theme.PanelBot.B), 90) });
         if (FolderLook.HasTint(Cfg))
         {   // v0.9.5: subtle tint of the frosted glass + an accent rim
             var tcol = FolderLook.TintOr(Cfg, accent);
@@ -1408,7 +1433,7 @@ class FolderWindow : Window
         panel.Children.Add(new Border
         {
             CornerRadius = new CornerRadius(R), BorderThickness = new Thickness(1.2), IsHitTestVisible = false,
-            BorderBrush = new LinearGradientBrush(Color.FromArgb(0x55, 255, 255, 255), Color.FromArgb(0x14, 255, 255, 255), 90)
+            BorderBrush = new LinearGradientBrush(Theme.Day ? Color.FromArgb(0x55, 0x1C, 0x1C, 0x22) : Color.FromArgb(0x55, 255, 255, 255), Theme.Day ? Color.FromArgb(0x14, 0x1C, 0x1C, 0x22) : Color.FromArgb(0x14, 255, 255, 255), 90)
         });
         var grid = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
         for (int c = 0; c < cols; c++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(cellW) });
@@ -1430,12 +1455,12 @@ class FolderWindow : Window
         }
         if (cnt == 0)
         {
-            var hint = new TextBlock { Text = L.T("גרור לכאן קבצים, קיצורים או אפליקציות"), Foreground = new SolidColorBrush(Color.FromArgb(0x99, 255, 255, 255)), FontFamily = Glass.Face("Segoe UI"), FontSize = 15, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = pw - 80, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            var hint = new TextBlock { Text = L.T("גרור לכאן קבצים, קיצורים או אפליקציות"), Foreground = Theme.TextMutedBrush, FontFamily = Glass.Face("Segoe UI"), FontSize = 15, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = pw - 80, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             panel.Children.Add(hint);
         }
         else if (view.Count == 0)
         {   // v0.9.5: nothing matches the typed search
-            var nm = new TextBlock { Text = L.T("אין תוצאות"), Foreground = new SolidColorBrush(Color.FromArgb(0x99, 255, 255, 255)), FontFamily = Glass.Face("Segoe UI"), FontSize = 16, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Tag = "search-empty" };
+            var nm = new TextBlock { Text = L.T("אין תוצאות"), Foreground = Theme.TextMutedBrush, FontFamily = Glass.Face("Segoe UI"), FontSize = 16, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Tag = "search-empty" };
             panel.Children.Add(nm);
         }
         var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = grid, Margin = new Thickness(Pad, Pad - 4, Pad, Pad - 4), VerticalAlignment = VerticalAlignment.Top };
@@ -1468,20 +1493,20 @@ class FolderWindow : Window
     void BuildSearchPill()
     {
         var sym = FolderLook.Symbols;
-        var glyph = new TextBlock { Text = "\uE721", FontFamily = sym, FontSize = 15, Foreground = Brushes.White, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center };
-        searchTb = new TextBlock { Foreground = Brushes.White, FontFamily = Glass.Face("Segoe UI"), FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+        var glyph = new TextBlock { Text = "\uE721", FontFamily = sym, FontSize = 15, Foreground = Theme.TextBrush, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center };
+        searchTb = new TextBlock { Foreground = Theme.TextBrush, FontFamily = Glass.Face("Segoe UI"), FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(10, 0, 4, 1), MaxWidth = 520, TextTrimming = TextTrimming.CharacterEllipsis };
         searchClear = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Background = new SolidColorBrush(Color.FromArgb(0x38, 255, 255, 255)), Cursor = Cursors.Hand,
             Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Tag = "search-clear",
-            Child = new TextBlock { Text = "\uE711", FontFamily = sym, FontSize = 10.5, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+            Child = new TextBlock { Text = "\uE711", FontFamily = sym, FontSize = 10.5, Foreground = Theme.TextBrush, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         searchClear.MouseLeftButtonDown += (s, e) => { e.Handled = true; SetSearch(""); };
         searchClear.MouseLeftButtonUp += (s, e) => e.Handled = true;
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(glyph); row.Children.Add(searchTb); row.Children.Add(searchClear);
         searchPill = new Border
         {
-            CornerRadius = new CornerRadius(22), Padding = new Thickness(16, 8, 8, 8), Background = new SolidColorBrush(Color.FromArgb(0xC4, 30, 30, 38)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0x55, 255, 255, 255)), BorderThickness = new Thickness(1), Child = row,
+            CornerRadius = new CornerRadius(22), Padding = new Thickness(16, 8, 8, 8), Background = new SolidColorBrush(Theme.Pill),
+            BorderBrush = new SolidColorBrush(Theme.Day ? Color.FromArgb(0x55, 0x1C, 0x1C, 0x22) : Color.FromArgb(0x55, 255, 255, 255)), BorderThickness = new Thickness(1), Child = row,
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed, Tag = "search-pill",
             // Hebrew / Arabic are RTL: "Left" would mean the right edge and the margin would push the pill to the left side of the screen. Keep the pill's own coordinates physical.
             FlowDirection = FlowDirection.LeftToRight,
@@ -1694,7 +1719,7 @@ class FolderWindow : Window
         };
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
         sp.Children.Add(img);
-        var lblBrush = new SolidColorBrush(Colors.White) { Opacity = 0.8 };
+        var lblBrush = new SolidColorBrush(Theme.Text) { Opacity = 0.8 };
         var nameTb = new TextBlock {
                 Text = app.name, Foreground = lblBrush, FontFamily = Glass.Face("Segoe UI"), FontSize = 13.5,
                 Margin = new Thickness(4, 10, 4, 0), TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
@@ -1906,8 +1931,8 @@ class FolderWindow : Window
     {
         return new TextBox
         {
-            Text = text, FontFamily = Glass.Ui, FontSize = size, Foreground = Brushes.White, CaretBrush = Brushes.White, TextAlignment = TextAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center, Background = new SolidColorBrush(Color.FromArgb(0xD0, 0x1C, 0x1C, 0x22)),
+            Text = text, FontFamily = Glass.Ui, FontSize = size, Foreground = Theme.TextBrush, CaretBrush = Theme.TextBrush, TextAlignment = TextAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center, Background = new SolidColorBrush(Theme.Day ? Color.FromArgb(0xE8, 0xF4, 0xF5, 0xF8) : Color.FromArgb(0xD0, 0x1C, 0x1C, 0x22)),
             BorderBrush = new SolidColorBrush(accent), BorderThickness = new Thickness(1.6), SelectionBrush = new SolidColorBrush(accent)
         };
     }
@@ -2326,11 +2351,11 @@ class FolderWindow : Window
     {
         var pill = new Border
         {
-            CornerRadius = new CornerRadius(20), Padding = new Thickness(20, 9, 20, 9), Background = new SolidColorBrush(Color.FromArgb(0xE6, 30, 30, 36)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0x55, 255, 255, 255)), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(20), Padding = new Thickness(20, 9, 20, 9), Background = new SolidColorBrush(Theme.Flash),
+            BorderBrush = new SolidColorBrush(Theme.Day ? Color.FromArgb(0x55, 0x1C, 0x1C, 0x22) : Color.FromArgb(0x55, 255, 255, 255)), BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 90),
             RenderTransformOrigin = new Point(0.5, 0.5), IsHitTestVisible = false,
-            Child = new TextBlock { Text = text, Foreground = Brushes.White, FontFamily = Glass.Face("Segoe UI"), FontSize = 16, FontWeight = FontWeights.SemiBold }
+            Child = new TextBlock { Text = text, Foreground = Theme.TextBrush, FontFamily = Glass.Face("Segoe UI"), FontSize = 16, FontWeight = FontWeights.SemiBold }
         };
         var sc = new ScaleTransform(0.5, 0.5); pill.RenderTransform = sc;
         layers.Children.Add(pill);
@@ -2410,11 +2435,11 @@ class FolderWindow : Window
         else { show.Add(chain[0]); show.Add(null); show.Add(chain[chain.Count - 2]); show.Add(chain[chain.Count - 1]); }
         for (int i = 0; i < show.Count; i++)
         {
-            if (i > 0) crumbs.Children.Add(new TextBlock { Text = L.IsRtl ? "‹" : "›", Foreground = new SolidColorBrush(Color.FromArgb(0x99, 255, 255, 255)), Margin = new Thickness(6, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, FontSize = 16 });
+            if (i > 0) crumbs.Children.Add(new TextBlock { Text = L.IsRtl ? "‹" : "›", Foreground = Theme.TextMutedBrush, Margin = new Thickness(6, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, FontSize = 16 });
             var f = show[i];
-            if (f == null) { crumbs.Children.Add(new TextBlock { Text = "…", Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, FontSize = 16 }); continue; }
+            if (f == null) { crumbs.Children.Add(new TextBlock { Text = "…", Foreground = Theme.TextBrush, VerticalAlignment = VerticalAlignment.Center, FontSize = 16 }); continue; }
             bool last = i == show.Count - 1;
-            var tb = new TextBlock { Text = f.name, Foreground = Brushes.White, FontSize = 15, FontWeight = last ? FontWeights.SemiBold : FontWeights.Normal, Opacity = last ? 1 : 0.75, VerticalAlignment = VerticalAlignment.Center, Cursor = last ? Cursors.Arrow : Cursors.Hand, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 160, Tag = "crumb" };
+            var tb = new TextBlock { Text = f.name, Foreground = Theme.TextBrush, FontSize = 15, FontWeight = last ? FontWeights.SemiBold : FontWeights.Normal, Opacity = last ? 1 : 0.75, VerticalAlignment = VerticalAlignment.Center, Cursor = last ? Cursors.Arrow : Cursors.Hand, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 160, Tag = "crumb" };
             if (!last) { string id = f.id; tb.MouseLeftButtonUp += (s, e) => { NavigateTo(id); e.Handled = true; }; }
             crumbs.Children.Add(tb);
         }
@@ -2423,8 +2448,8 @@ class FolderWindow : Window
     }
     static Border NavBtn(string text, string tip, Action click)
     {
-        var b = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(17), Background = new SolidColorBrush(Color.FromArgb(0x55, 255, 255, 255)), Cursor = Cursors.Hand, ToolTip = tip, Margin = new Thickness(4, 0, 4, 0),
-            Child = new TextBlock { Text = text, Foreground = Brushes.White, FontSize = 18, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+        var b = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(17), Background = new SolidColorBrush(Theme.Day ? Color.FromArgb(0x55, 0x1C, 0x1C, 0x22) : Color.FromArgb(0x55, 255, 255, 255)), Cursor = Cursors.Hand, ToolTip = tip, Margin = new Thickness(4, 0, 4, 0),
+            Child = new TextBlock { Text = text, Foreground = Theme.Day ? Brushes.White : Brushes.White, FontSize = 18, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         b.MouseLeftButtonDown += (s, e) => { e.Handled = true; };
         b.MouseLeftButtonUp += (s, e) => { click(); e.Handled = true; };
         return b;
@@ -2550,22 +2575,29 @@ class ToastWindow : Window
     public static int ShutdownRequests;   // selftest
     public static bool TestOffscreen;
     readonly bool hostedToast;
-    public ToastWindow(string text) : this(text, false) { }
-    public ToastWindow(string text, bool hosted)
+    public ToastWindow(string text) : this(text, false, null) { }
+    public ToastWindow(string text, bool hosted) : this(text, hosted, null) { }
+    public ToastWindow(string text, bool hosted, Action undo)
     {
         hostedToast = hosted;
         WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false; Topmost = true;
         ResizeMode = ResizeMode.NoResize; ShowActivated = false; SizeToContent = SizeToContent.WidthAndHeight; FlowDirection = L.Flow;
         var acc = Gfx.Parse(Store.LoadSettings().accent);
-        var tb = new TextBlock { Text = text, Foreground = Brushes.White, FontFamily = Glass.Face("Segoe UI"), FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        var tb = new TextBlock { Text = text, Foreground = Theme.TextBrush, FontFamily = Glass.Face("Segoe UI"), FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         var chk = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Background = new SolidColorBrush(acc), Margin = new Thickness(0, 0, 12, 0),
             Child = new TextBlock { Text = "✓", Foreground = Brushes.White, FontSize = 15, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         var sp = new StackPanel { Orientation = Orientation.Horizontal }; sp.Children.Add(chk); sp.Children.Add(tb);
+        if (undo != null)
+        {
+            var ub = new TextBlock { Text = L.T("בטל העברה"), Foreground = new SolidColorBrush(acc), FontFamily = Glass.Face("Segoe UI"), FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = L.IsRtl ? new Thickness(0, 0, 16, 0) : new Thickness(16, 0, 0, 0), Cursor = System.Windows.Input.Cursors.Hand };
+            ub.MouseLeftButtonUp += (s, e) => { e.Handled = true; try { undo(); } catch { } try { Close(); } catch { } };
+            sp.Children.Add(ub);
+        }
         var pill = new Border
         {
             CornerRadius = new CornerRadius(26), Padding = new Thickness(22, 14, 26, 14), Margin = new Thickness(40), Child = sp,
-            Background = new LinearGradientBrush(Color.FromArgb(0xF0, 0x34, 0x34, 0x3E), Color.FromArgb(0xF2, 0x1A, 0x1A, 0x20), 90),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0x55, 255, 255, 255)), BorderThickness = new Thickness(1),
+            Background = new LinearGradientBrush(Color.FromArgb(0xF0, Theme.ToastTop.R, Theme.ToastTop.G, Theme.ToastTop.B), Color.FromArgb(0xF2, Theme.ToastBot.R, Theme.ToastBot.G, Theme.ToastBot.B), 90),
+            BorderBrush = new SolidColorBrush(Theme.Day ? Color.FromArgb(0x55, 0x1C, 0x1C, 0x22) : Color.FromArgb(0x55, 255, 255, 255)), BorderThickness = new Thickness(1),
             Effect = new DropShadowEffect { BlurRadius = 36, ShadowDepth = 10, Direction = 270, Opacity = 0.55 },
             RenderTransformOrigin = new Point(0.5, 1)
         };
@@ -2580,7 +2612,7 @@ class ToastWindow : Window
             sc.BeginAnimation(ScaleTransform.ScaleXProperty, Motion.P(new DoubleAnimation(0.6, 1, TimeSpan.FromMilliseconds(450)) { EasingFunction = sp2 }));
             sc.BeginAnimation(ScaleTransform.ScaleYProperty, Motion.P(new DoubleAnimation(0.6, 1, TimeSpan.FromMilliseconds(450)) { EasingFunction = sp2 }));
             BeginAnimation(OpacityProperty, Motion.P(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160))));
-            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(undo != null ? 4500 : 1500) };
             t.Tick += (a, b) =>
             {
                 t.Stop();
@@ -2745,6 +2777,7 @@ class HostApp
     public void Start()
     {
         Desk.Init();
+        try { CursorRestore.IfGlideNotRunning(); } catch { }
         FolderWindow.DropOnOtherFolder = DropOnFolderUnderMouse;
         FolderWindow.AnchorOf = id => { Widget aw; return widgets.TryGetValue(id, out aw) ? (Point?)aw.CenterPx() : null; };
         if (!Glass.Offscreen) { DeskMouse.ButtonDown = MenuWindow.CloseOutside; DeskMouse.Start(App.Dispatcher); }
@@ -2776,6 +2809,7 @@ class HostApp
             {
                 string n = System.IO.Path.GetFileName(e.FullPath);
                 if (string.Equals(n, "desktop.ini", StringComparison.OrdinalIgnoreCase)) return;
+                try { AutoFile.Note(e.FullPath); } catch { }
                 App.Dispatcher.BeginInvoke(new Action(() => { rdeb.Stop(); rdeb.Start(); }));
             };
             dfw.Created += dh; dfw.Deleted += dh; dfw.Renamed += (s, e) => dh(s, e);
@@ -2792,6 +2826,8 @@ class HostApp
         App.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(DeferredModules));
         try { StarPrompt.StartClock(App.Dispatcher); } catch (Exception ex) { Crash.Log("star prompt", ex); }
         try { IdlePower.Attach(this); } catch (Exception ex) { Crash.Log("idle power", ex); }
+        try { DayNight.Attach(this); } catch (Exception ex) { Crash.Log("day/night", ex); }
+        try { AutoFile.Attach(this); } catch (Exception ex) { Crash.Log("auto-file", ex); }
         idleKeep = new DispatcherTimer { Interval = TimeSpan.FromSeconds(45) };
         idleKeep.Tick += (s, e) => KeepIdle();
         idleKeep.Start();
@@ -2827,6 +2863,7 @@ class HostApp
             }
         }
         catch (Exception ex) { Crash.Log("games attach", ex); }
+        try { GlideHost.HostStarted(); } catch (Exception ex) { Crash.Log("glide start", ex); }
         try
         {
             if (AnyLockedFolder() && Modules.Active(Modules.Locked))
@@ -2946,6 +2983,7 @@ class HostApp
         try { Desk.PauseWatchers(true); } catch { }
         try { if (Modules.IsLoaded(Modules.Games) && GamesHost.HasEngine) GamesHost.Engine.Pause(true); } catch { }
         try { Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+        try { GlideHost.GameModeChanged(); } catch { }
         if (trimT != null) trimT.Stop();
         App.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => { if (GameMode.Active) ReleaseIdle(); }));
     }
@@ -2957,7 +2995,10 @@ class HostApp
         try { if (fsw != null) fsw.EnableRaisingEvents = true; if (dfw != null) dfw.EnableRaisingEvents = true; } catch { }
         try { Desk.PauseWatchers(false); } catch { }
         try { if (Modules.IsLoaded(Modules.Games) && GamesHost.HasEngine) GamesHost.Engine.Pause(false); } catch { }   // one rescan catches up (and re-sorts by last played)
+        try { GlideHost.GameModeChanged(); } catch { }
         try { deb.Stop(); deb.Start(); rdeb.Stop(); rdeb.Start(); } catch { }        // folder files / Desktop changes made during the game
+        try { AutoFile.SettingsChanged(); AutoFile.ScanNew(); } catch { }
+        try { DayNight.ApplyFromSettings(false); } catch { }
         try { IdlePower.Probe(); } catch { }
     }
     public void ScheduleTrim() { if (trimT != null) { trimT.Stop(); trimT.Start(); } }
@@ -3352,7 +3393,17 @@ static class UI
   <Setter TargetName='tick' Property='Visibility' Value='Visible'/></DataTrigger></DataTemplate.Triggers>
 </DataTemplate>";
 
-    public static ResourceDictionary Dict() { return (ResourceDictionary)XamlReader.Parse(RES); }
+    public static ResourceDictionary Dict()
+    {
+        if (!Theme.Day) return (ResourceDictionary)XamlReader.Parse(RES);
+        string day = RES.Replace("Value='White'", "Value='#FF1C1C22'").Replace("Value='#26FFFFFF'", "Value='#66FFFFFF'").Replace("Value='#22FFFFFF'", "Value='#331C1C22'").Replace("Value='#2EFFFFFF'", "Value='#221C1C22'").Replace("Value='#55FFFFFF'", "Value='#551C1C22'").Replace("Value='#1CFFFFFF'", "Value='#1C1C1C22'");
+        return (ResourceDictionary)XamlReader.Parse(day);
+    }
+    public static string PickXaml()
+    {
+        if (!Theme.Day) return PICK_TEMPLATE;
+        return PICK_TEMPLATE.Replace("Foreground='White'", "Foreground='#FF1C1C22'").Replace("BorderBrush='#88FFFFFF'", "BorderBrush='#881C1C22'");
+    }
     public static void DarkTitle(Window w)
     {
         w.SourceInitialized += (s, e) =>
@@ -3360,10 +3411,10 @@ static class UI
             try
             {
                 var h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
-                int one = 1; Native.DwmSetWindowAttribute(h, 20, ref one, 4);
-                int cap = 0x001B1616; Native.DwmSetWindowAttribute(h, 35, ref cap, 4);
-                int txt = 0x00FFFFFF; Native.DwmSetWindowAttribute(h, 36, ref txt, 4);
-                int bor = 0x001B1616; Native.DwmSetWindowAttribute(h, 34, ref bor, 4);
+                int one = Theme.Day ? 0 : 1; Native.DwmSetWindowAttribute(h, 20, ref one, 4);
+                int cap = Theme.Day ? 0x00F4F5F8 : 0x001B1616; Native.DwmSetWindowAttribute(h, 35, ref cap, 4);
+                int txt = Theme.Day ? 0x00221C1C : 0x00FFFFFF; Native.DwmSetWindowAttribute(h, 36, ref txt, 4);
+                int bor = Theme.Day ? 0x00E6E8EE : 0x001B1616; Native.DwmSetWindowAttribute(h, 34, ref bor, 4);
             }
             catch { }
         };
@@ -3373,11 +3424,17 @@ static class UI
         return new TextBlock
         {
             Text = t, FontSize = size, FontFamily = Glass.Face("Segoe UI"), FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
-            Foreground = new SolidColorBrush(Color.FromArgb((byte)(alpha * 255), 255, 255, 255)), TextWrapping = TextWrapping.Wrap
+            Foreground = new SolidColorBrush(Theme.Fg(alpha)), TextWrapping = TextWrapping.Wrap
         };
     }
     public static Button Btn(ResourceDictionary d, string text, Color bg, Color fg)
     {
+        if (Theme.Day && fg.R > 250 && fg.G > 250 && fg.B > 250)
+        {
+            int mx = Math.Max(bg.R, Math.Max(bg.G, bg.B)), mn = Math.Min(bg.R, Math.Min(bg.G, bg.B));
+            bool accentFill = mx - mn > 40 && bg.A > 180;
+            if (!accentFill) fg = Theme.BtnFg;
+        }
         var b = new Button { Content = text, Style = (Style)d["Btn"], Background = new SolidColorBrush(bg), Foreground = new SolidColorBrush(fg) };
         return b;
     }
@@ -3429,7 +3486,7 @@ class PickerWindow : Window
         tbHost.Children.Add(tb); tbHost.Children.Add(ph);
         g.Children.Add(tbHost);
 
-        var lb = new ListBox { ItemsSource = items, Background = Brushes.Transparent, BorderThickness = new Thickness(0), ItemTemplate = (DataTemplate)XamlReader.Parse(UI.PICK_TEMPLATE) };
+        var lb = new ListBox { ItemsSource = items, Background = Brushes.Transparent, BorderThickness = new Thickness(0), ItemTemplate = (DataTemplate)XamlReader.Parse(UI.PickXaml()) };
         ScrollViewer.SetHorizontalScrollBarVisibility(lb, ScrollBarVisibility.Disabled);
         Grid.SetRow(lb, 1); g.Children.Add(lb);
         var view = CollectionViewSource.GetDefaultView(items);
@@ -3476,7 +3533,7 @@ partial class ManagerWindow : Window
     FolderCfg cur; bool dirty, showSettings;
     public bool HideOnClose;
     Settings st = Store.LoadSettings();
-    readonly ResourceDictionary rd = UI.Dict();
+    ResourceDictionary rd = UI.Dict();
     readonly StackPanel sideList = new StackPanel();
     readonly Border mainHost = new Border();
     string pageStamp = "";
@@ -3486,7 +3543,7 @@ partial class ManagerWindow : Window
     string sysNote = "";
 
     Color Accent { get { return Gfx.Parse(st.accent); } }
-    static Color W(byte a) { return Color.FromArgb(a, 255, 255, 255); }
+    static Color W(byte a) { return Theme.Overlay(a); }
 
     public ManagerWindow(bool openSettings = false)
     {
@@ -3494,7 +3551,7 @@ partial class ManagerWindow : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         { var wa = SystemParameters.WorkArea; Left = wa.Left + Math.Max(0, (wa.Width - Width) / 2); Top = wa.Top + Math.Max(0, (wa.Height - Height) / 2); } FlowDirection = L.Flow;
         FontFamily = Glass.Face("Segoe UI"); UseLayoutRounding = true;
-        Background = new LinearGradientBrush(Color.FromRgb(0x1F, 0x1F, 0x28), Color.FromRgb(0x14, 0x14, 0x19), 90);
+        Background = new LinearGradientBrush(Theme.WinTop, Theme.WinBot, 90);
         Resources.MergedDictionaries.Add(rd);
         UI.DarkTitle(this);
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
@@ -3503,7 +3560,7 @@ partial class ManagerWindow : Window
         appSideCol = new ColumnDefinition { Width = new GridLength(290) };
         root.ColumnDefinitions.Add(appSideCol);
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        appSide = new Border { Tag = "app-nav", Background = new SolidColorBrush(Color.FromArgb(0x55, 0, 0, 0)), BorderBrush = new SolidColorBrush(W(0x14)), BorderThickness = new Thickness(0, 0, 1, 0) };
+        appSide = new Border { Tag = "app-nav", Background = new SolidColorBrush(Theme.Side), BorderBrush = new SolidColorBrush(W(0x14)), BorderThickness = new Thickness(0, 0, 1, 0) };
         var side = appSide;
         var sg = new Grid { Margin = new Thickness(18, 22, 18, 18) };
         sg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -3656,6 +3713,31 @@ partial class ManagerWindow : Window
         if (lockBtn != null) lockBtn.Content = L.T("＋  תיקייה נעולה חדשה");   // v0.13.2 was left in the first language
         BuildSide(); BuildMain(); RefreshUpdateBanner(); RefreshStarPrompt();
         SyncSearchChrome();
+    }
+    public void ApplyTheme()
+    {
+        try
+        {
+            Background = new LinearGradientBrush(Theme.WinTop, Theme.WinBot, 90);
+            if (appSide != null) { appSide.Background = new SolidColorBrush(Theme.Side); appSide.BorderBrush = new SolidColorBrush(W(0x14)); }
+            rd = UI.Dict();
+            Resources.MergedDictionaries.Clear();
+            Resources.MergedDictionaries.Add(rd);
+            try
+            {
+                var h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                if (h != IntPtr.Zero)
+                {
+                    int one = Theme.Day ? 0 : 1; Native.DwmSetWindowAttribute(h, 20, ref one, 4);
+                    int cap = Theme.Day ? 0x00F4F5F8 : 0x001B1616; Native.DwmSetWindowAttribute(h, 35, ref cap, 4);
+                    int txt = Theme.Day ? 0x00221C1C : 0x00FFFFFF; Native.DwmSetWindowAttribute(h, 36, ref txt, 4);
+                    int bor = Theme.Day ? 0x00E6E8EE : 0x001B1616; Native.DwmSetWindowAttribute(h, 34, ref bor, 4);
+                }
+            }
+            catch { }
+            BuildSide(); BuildMain(); RefreshUpdateBanner(); RefreshStarPrompt();
+        }
+        catch { }
     }
     Button lockBtn;
     public void OpenSettingsForAudit() { OpenSettings(); }
@@ -3897,7 +3979,7 @@ partial class ManagerWindow : Window
             {   // v0.9.5 polish: the folder symbol beside its name (never on top of the tile)
                 var nr = new StackPanel { Orientation = Orientation.Horizontal };
                 var bg = new TextBlock { Text = FolderLook.NormBadge(f.badge), FontFamily = FolderLook.Symbols, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0), Tag = "side-badge",
-                    Foreground = new SolidColorBrush(FolderLook.HasTint(f) ? FolderLook.Mix(FolderLook.TintOr(f, Colors.White), Colors.White, 0.25) : Colors.White) };
+                    Foreground = new SolidColorBrush(FolderLook.HasTint(f) ? FolderLook.Mix(FolderLook.TintOr(f, Theme.Text), Theme.Text, 0.25) : Theme.Text) };
                 nr.Children.Add(bg); nr.Children.Add(nmT); nm = nr;
             }
             else nm = nmT;
@@ -4040,7 +4122,7 @@ partial class ManagerWindow : Window
         var hg = new Grid(); hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); hg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         hg.Children.Add(title);
         var rot = new RotateTransform(0);
-        var chev = new TextBlock { Text = "\uE70D", FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 13, Foreground = Brushes.White, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center,
+        var chev = new TextBlock { Text = "\uE70D", FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 13, Foreground = Theme.TextBrush, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center,
             RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = rot, Tag = "section-chevron:" + key };
         Grid.SetColumn(chev, 1); hg.Children.Add(chev);
         hdr.Child = hg;
@@ -4092,7 +4174,7 @@ partial class ManagerWindow : Window
             Background = sel ? new SolidColorBrush(W(0x2A)) : new SolidColorBrush(W(0x0E)) };
         var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var ic = new Border { Width = 52, Height = 52, CornerRadius = new CornerRadius(14), Background = new SolidColorBrush(W(0x22)),
-            Child = new TextBlock { Text = "\uF0E2", FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 22, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+            Child = new TextBlock { Text = "\uF0E2", FontFamily = Glass.Face("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 22, Foreground = Theme.TextBrush, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         g.Children.Add(ic);
         var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
         sp.Children.Add(UI.Lbl(L.T("כל התיקיות"), 15.5, true, 1));
@@ -4240,7 +4322,7 @@ partial class ManagerWindow : Window
         foreach (var b0 in badges)
         {
             var bb = b0; var chip = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 6, 8, 0), Cursor = Cursors.Hand, Background = new SolidColorBrush(W(0x22)),
-                Child = new TextBlock { Text = bb.Length == 0 ? "–" : bb, FontFamily = FolderLook.Symbols, FontSize = 15, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+                Child = new TextBlock { Text = bb.Length == 0 ? "–" : bb, FontFamily = FolderLook.Symbols, FontSize = 15, Foreground = Theme.TextBrush, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
             chip.MouseLeftButtonUp += (s, e) => BulkApply(Chosen(), f => f.badge = FolderLook.NormBadge(bb), L.T("הסמל עודכן ✓"));
             bw.Children.Add(chip);
         }
@@ -4390,7 +4472,7 @@ partial class ManagerWindow : Window
             FrameworkElement inner;
             if (t.Length == 0)
                 inner = new Border { CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(W(0x1A)), BorderBrush = new SolidColorBrush(W(0x40)), BorderThickness = new Thickness(1),
-                    Child = new TextBlock { Text = "\uE711", FontFamily = FolderLook.Symbols, FontSize = 10, Foreground = Brushes.White, Opacity = 0.8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+                    Child = new TextBlock { Text = "\uE711", FontFamily = FolderLook.Symbols, FontSize = 10, Foreground = Theme.TextBrush, Opacity = 0.8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
             else inner = new Border { CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Gfx.Parse(t)) };
             var o = new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(2.5), Margin = new Thickness(0, 0, 6, 6), Cursor = Cursors.Hand, Padding = new Thickness(2.5),
                 BorderBrush = sel ? Brushes.White : Brushes.Transparent, Child = inner, Tag = "tint:" + t, ToolTip = t.Length == 0 ? L.T("ללא") : t };
@@ -4406,7 +4488,7 @@ partial class ManagerWindow : Window
         {
             string b = badges[i]; bool sel = b == curBadge;
             string tip = b.Length == 0 ? L.T("ללא") : L.T(FolderLook.BadgeNames[i - 1]);
-            var gl = new TextBlock { Text = b.Length == 0 ? "\uE711" : b, FontFamily = FolderLook.Symbols, FontSize = b.Length == 0 ? 11 : 17, Foreground = Brushes.White, Opacity = b.Length == 0 ? 0.75 : 1,
+            var gl = new TextBlock { Text = b.Length == 0 ? "\uE711" : b, FontFamily = FolderLook.Symbols, FontSize = b.Length == 0 ? 11 : 17, Foreground = sel ? Brushes.White : Theme.TextBrush, Opacity = b.Length == 0 ? 0.75 : 1,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             var o = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 6, 6), Cursor = Cursors.Hand, Child = gl, Tag = "badge:" + b, ToolTip = tip,
                 Background = new SolidColorBrush(sel ? chipCol : W(0x1E)), BorderBrush = new SolidColorBrush(sel ? Colors.White : W(0x26)), BorderThickness = new Thickness(sel ? 2 : 1) };
@@ -4797,7 +4879,7 @@ partial class ManagerWindow : Window
     FrameworkElement Card(params FrameworkElement[] rows)
     {
         var sp = new StackPanel(); foreach (var r in rows) sp.Children.Add(r);
-        return new Border { Background = new SolidColorBrush(W(0x12)), CornerRadius = new CornerRadius(18), Padding = new Thickness(22, 0, 22, 0), Child = sp, Margin = new Thickness(0, 0, 0, 22) };
+        return new Border { Background = new SolidColorBrush(Theme.Card), CornerRadius = new CornerRadius(18), Padding = new Thickness(22, 0, 22, 0), Child = sp, Margin = new Thickness(0, 0, 0, 22) };
     }
     // ---- v0.9.5: export / import settings
     string backupNote = ""; bool backupErr; TextBlock backupStatus;
@@ -5018,7 +5100,7 @@ partial class ManagerWindow : Window
         var note = UI.Lbl(L.T(AboutInfo.KeyNote), 11, false, 0.4); note.TextAlignment = TextAlignment.Center; note.Tag = "about-note";
         box.Children.Add(note);
         var issues = AboutLink(L.T(AboutInfo.KeyIssues), AboutInfo.IssuesUrl, 11);
-        issues.FontWeight = FontWeights.Normal; issues.Foreground = new SolidColorBrush(Color.FromArgb(0x73, 255, 255, 255));
+        issues.FontWeight = FontWeights.Normal; issues.Foreground = new SolidColorBrush(Theme.Fg(0.45));
         issues.HorizontalAlignment = HorizontalAlignment.Center; issues.Margin = new Thickness(0, 3, 0, 0);
         box.Children.Add(issues);
         return box;
@@ -5055,6 +5137,7 @@ partial class ManagerWindow : Window
 
         var credit = new StackPanel { Margin = new Thickness(0, 14, 0, 12) };
         var line = UI.Lbl(L.T(AboutInfo.KeyLicense), 13.5, false, 0.78); line.Tag = "about-license"; credit.Children.Add(line);
+        var glideCredit = AboutLink(L.T(GlideLang.Credit), GlideLang.Url, 13); glideCredit.Tag = "about-glide"; glideCredit.TextWrapping = TextWrapping.Wrap; glideCredit.Margin = new Thickness(0, 8, 0, 0); credit.Children.Add(glideCredit);
         var links = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
         links.Children.Add(AboutLink("GitHub", AboutInfo.GitHubUrl, 14));
         links.Children.Add(AboutLink(L.T(AboutInfo.KeyNotes), AboutInfo.ReleasesUrl, 14));
@@ -5114,6 +5197,7 @@ partial class ManagerWindow : Window
         string id = CurrentSubId();
         if (id == "design.color") FillDesignColor(sp);
         else if (id == "design.size") FillDesignSize(sp);
+        else if (id == "design.cursor") FillDesignCursor(sp);
         else if (id == "appear.hover") FillAppearHover(sp);
         else if (id == "appear.open") FillAppearOpen(sp);
         else if (id == "appear.drag") FillAppearDrag(sp);
@@ -5121,6 +5205,8 @@ partial class ManagerWindow : Window
         else if (id == "desk.lang") FillDeskLang(sp);
         else if (id == "desk.host") FillDeskHost(sp);
         else if (id == "desk.win") FillDeskWin(sp);
+        else if (id == "desk.autofile") FillDeskAutoFile(sp);
+        else if (id == "desk.daynight") FillDeskDayNight(sp);
         else if (id == "sys.backup") FillSysBackup(sp);
         else if (id == "sys.updates") FillSysUpdates(sp);
         else if (id == "sys.reset") FillSysReset(sp);
@@ -5163,6 +5249,7 @@ static class Uninstall
         for (int i = 0; i < 40 && Take.GuardAlive(); i++) Thread.Sleep(100);        // the guard restores the icons and exits by itself
         try { if (Take.Applied) { Take.Restore(); if (Take.Applied) Take.Force(); } } catch { }
         try { Fx.SetAutostart(false); } catch { }
+        try { GlideHost.HostStopping(); } catch { try { CursorRestore.Apply(); } catch { } }
         if (!quiet)
         {
             try { MessageBox.Show(L.T("Windows אופס: אייקוני שולחן העבודה חזרו, מצב הלחיצה שוחזר וההפעלה האוטומטית הוסרה. שום קובץ לא נמחק. אפשר למחוק את תיקיית DeskPods ידנית."), "DeskPods", MessageBoxButton.OK, MessageBoxImage.Information, MessageBoxResult.OK, L.IsRtl ? MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign : MessageBoxOptions.None); } catch { }
@@ -5329,6 +5416,7 @@ static class Program
                 catch (Exception ex) { Crash.Log("widgets", ex); }
             }));
             app.Exit += (s0, e0) => { try { if (Modules.IsLoaded(Modules.Widgets)) WidgetHost.Stop(); } catch { } };
+            try { HardExit.OnExit(() => { try { GlideHost.HostStopping(); } catch { try { CursorRestore.Apply(); } catch { } } }); } catch { }
             Updater.OnAutoFound = u => { if (!Pkg.IsPackaged && !GameMode.Active) Ipc.UpdateBalloon(u); };   // never a popup while a game runs; Store builds never offer a GitHub install
             if (!Pkg.IsPackaged) Updater.StartAuto(app.Dispatcher);   // does nothing (no network) unless Settings.autoUpdate is on; Store builds never check GitHub
             // v0.9.5: no floating corner popup any more; Decide stored the notice and the DeskPods window shows it as an in-app banner
@@ -5399,6 +5487,7 @@ static class Program
             bool showUpd = false; if (!Store.HostRunning()) { try { showUpd = UpdateNotice.Decide(a.Contains("--just-updated")); } catch (Exception ex) { Crash.Log("UpdateNotice", ex); } }
             try { WelcomeWindow.RunIfNeeded(); } catch (Exception ex) { Crash.Log("welcome", ex); }   // fresh install only: language + opt-in automatic updates
             try { L.Apply(Store.LoadSettings().language); } catch { }
+            try { DayNight.SettingsChanged(); } catch { }
             var mw = new ManagerWindow(a.Length >= 1 && a[0] == "--settings");
             Ipc.ListenManager(mw);
             app.MainWindow = mw; app.ShutdownMode = ShutdownMode.OnMainWindowClose;

@@ -330,7 +330,8 @@ static class AboutInfo
             return path.Equals("/MatanBoo/DeskPods", StringComparison.OrdinalIgnoreCase)
                 || path.Equals("/MatanBoo/DeskPods/releases", StringComparison.OrdinalIgnoreCase)
                 || path.Equals("/MatanBoo/DeskPods/issues", StringComparison.OrdinalIgnoreCase)
-                || path.Equals("/MatanBoo/DeskPods/blob/main/PRIVACY.md", StringComparison.OrdinalIgnoreCase);
+                || path.Equals("/MatanBoo/DeskPods/blob/main/PRIVACY.md", StringComparison.OrdinalIgnoreCase)
+                || path.Equals("/fr4gout/glide", StringComparison.OrdinalIgnoreCase);
         if (host == "x.com") return path.Equals("/MatanBoo1", StringComparison.OrdinalIgnoreCase);
         if (host == "ko-fi.com") return path.Equals("/pizzaboo", StringComparison.OrdinalIgnoreCase);
         return false;

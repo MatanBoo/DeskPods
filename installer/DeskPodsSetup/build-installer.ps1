@@ -29,7 +29,8 @@ $sha = (Get-FileHash $Exe -Algorithm SHA256).Hash.ToLower()
 [IO.File]::WriteAllText((Join-Path $obj 'payload.sha256'), $sha, [Text.Encoding]::ASCII)
 [IO.File]::WriteAllText((Join-Path $obj 'version.txt'), $Version, [Text.Encoding]::ASCII)
 $modDir = Join-Path (Split-Path $Exe) 'modules'
-$modNames = @('DeskPods.Folders.dll','DeskPods.Widgets.dll','DeskPods.Games.dll','DeskPods.Search.dll','DeskPods.Locked.dll','DeskPods.Community.dll','DeskPods.Recycle.dll','DeskPods.GameMode.dll')
+if (-not (Test-Path $modDir)) { $modDir = Join-Path $root 'modules' }
+$modNames = @('DeskPods.Folders.dll','DeskPods.Widgets.dll','DeskPods.Games.dll','DeskPods.Search.dll','DeskPods.Locked.dll','DeskPods.Community.dll','DeskPods.Recycle.dll','DeskPods.GameMode.dll','DeskPods.Glide.dll')
 $modRes = @()
 foreach ($n in $modNames) {
   $srcMod = Join-Path $modDir $n
@@ -39,6 +40,16 @@ foreach ($n in $modNames) {
   $zm = New-Object IO.Compression.GZipStream($outM, [IO.Compression.CompressionLevel]::Optimal)
   $inM.CopyTo($zm); $zm.Dispose(); $outM.Dispose(); $inM.Dispose()
   $modRes += ('/resource:' + $gzMod + ',' + $n + '.gz')
+}
+foreach ($extra in @('Glide.exe', 'LICENSE-Glide.txt')) {
+  $srcExtra = Join-Path (Join-Path $modDir 'glide') $extra
+  if (-not (Test-Path $srcExtra) -and $extra -eq 'LICENSE-Glide.txt') { $srcExtra = Join-Path $root 'LICENSE-Glide.txt' }
+  if (-not (Test-Path $srcExtra)) { throw "missing $extra (run scripts\build-glide.ps1 first)" }
+  $gzExtra = Join-Path $obj ($extra + '.gz')
+  $inE = [IO.File]::OpenRead($srcExtra); $outE = [IO.File]::Create($gzExtra)
+  $ze = New-Object IO.Compression.GZipStream($outE, [IO.Compression.CompressionLevel]::Optimal)
+  $inE.CopyTo($ze); $ze.Dispose(); $outE.Dispose(); $inE.Dispose()
+  $modRes += ('/resource:' + $gzExtra + ',' + $extra + '.gz')
 }
 $ai = Join-Path $obj 'AssemblyInfo.g.cs'
 [IO.File]::WriteAllText($ai, ("using System.Reflection;" + [Environment]::NewLine +

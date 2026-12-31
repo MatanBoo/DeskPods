@@ -1,0 +1,5 @@
+9.8.7
+untrusted comment: signature for Glide
+RUQKr40D8Taw6f4QUPgZu6uX6GhDt8wu75ow37KzcjxHDGv5T8DiSMSA0DqtSFs7qMLWgUGUh9rXbuYgZQ9DyDm7xzlKQiC+agw=
+trusted comment: Glide_9.8.7_setup.exe
+dm6pgrbnChpY8dpRvfXzzSobiAQrLyF5FfwE9LYn57sA1lLIznR4U5fFbNkZZZVcnYHKnfjokAXBJNhpNMHFAA==

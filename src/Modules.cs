@@ -18,8 +18,9 @@ static class Modules
     public const string Community = "community";
     public const string Recycle = "recycle";
     public const string GameMode = "gamemode";
+    public const string Glide = "glide";
 
-    public static readonly string[] Ids = { Folders, Widgets, Games, Search, Locked, Community, Recycle, GameMode };
+    public static readonly string[] Ids = { Folders, Widgets, Games, Search, Locked, Community, Recycle, GameMode, Glide };
 
     public static string DirOverride;
     public static string StateOverride;
@@ -74,6 +75,7 @@ static class Modules
         if (id == Community) return "DeskPods.Community.dll";
         if (id == Recycle) return "DeskPods.Recycle.dll";
         if (id == GameMode) return "DeskPods.GameMode.dll";
+        if (id == Glide) return "DeskPods.Glide.dll";
         return "";
     }
     public static string TitleKey(string id)
@@ -86,6 +88,7 @@ static class Modules
         if (id == Community) return "ווידג'טים מהקהילה";
         if (id == Recycle) return "סל המיחזור";
         if (id == GameMode) return "מצב משחק";
+        if (id == Glide) return "Glide";
         return id ?? "";
     }
     public static string ResourceName(string id) { return "module." + id; }
@@ -95,6 +98,7 @@ static class Modules
         return n.Length == 0 ? "" : Path.Combine(Dir, n);
     }
     public static bool Known(string id) { return Array.IndexOf(Ids, id) >= 0; }
+    public static bool DefaultEnabled(string id) { return id != Glide; }
 
     public static void Boot()
     {
@@ -111,7 +115,7 @@ static class Modules
                 {
                     Item it = ItemOf(state, id);
                     if (!it.deleted) TrySeed(id);
-                    it.enabled = !it.deleted;
+                    it.enabled = DefaultEnabled(id) && !it.deleted;
                 }
                 state.seeded = true;
                 WriteState(state);
@@ -125,7 +129,11 @@ static class Modules
                 {
                     bool fresh = state.items == null || !state.items.ContainsKey(id);
                     Item it = ItemOf(state, id);
-                    if (fresh) dirty = true;
+                    if (fresh)
+                    {
+                        dirty = true;
+                        it.enabled = DefaultEnabled(id) && !it.deleted;
+                    }
                     if (!it.deleted && fresh) TrySeed(id);
                 }
                 if (dirty) WriteState(state);
@@ -210,6 +218,7 @@ static class Modules
         if (id == Community) return "CommunityStore";
         if (id == Recycle) return "RecycleBin";
         if (id == GameMode) return "GameMode";
+        if (id == Glide) return "GlideHost";
         return "";
     }
 
@@ -257,6 +266,7 @@ static class Modules
     {
         if (!Known(id)) return;
         Boot();
+        if (!on && id == Glide) { try { GlideHost.Stop(); } catch { try { CursorRestore.Apply(); } catch { } } }
         lock (Gate)
         {
             Item it = ItemOf(state, id);
@@ -277,8 +287,18 @@ static class Modules
         Boot();
         try
         {
+            if (id == Glide) { try { GlideHost.Stop(); } catch { try { CursorRestore.Apply(); } catch { } } }
             string p = PathOf(id);
             if (File.Exists(p)) File.Delete(p);
+            if (id == Glide)
+            {
+                try
+                {
+                    string gd = Path.Combine(Dir, "glide");
+                    if (Directory.Exists(gd)) Directory.Delete(gd, true);
+                }
+                catch { }
+            }
             lock (Gate)
             {
                 Item it = ItemOf(state, id);
@@ -315,6 +335,7 @@ static class Modules
             string tmp = dest + ".tmp";
             File.WriteAllBytes(tmp, data);
             if (File.Exists(dest)) File.Replace(tmp, dest, null); else File.Move(tmp, dest);
+            if (id == Glide && !InstallGlideExtras(sums, out err)) return false;
             lock (Gate)
             {
                 Item it = ItemOf(state, id);
@@ -375,7 +396,36 @@ static class Modules
         if (Pkg.IsPackaged) throw new InvalidOperationException("Microsoft Store builds do not download modules from GitHub.");
         string url = FileUrl(Updater.Current, name);
         if (!Updater.IsTrustedUpdateUrl(url)) throw new Exception("untrusted URL");
-        return Verify.DownloadBytes(url, 8 * 1024 * 1024);
+        long max = string.Equals(name, "Glide.exe", StringComparison.OrdinalIgnoreCase) ? 32L * 1024 * 1024 : 8 * 1024 * 1024;
+        return Verify.DownloadBytes(url, max);
+    }
+    static bool InstallGlideExtras(string sums, out string err)
+    {
+        err = "";
+        try
+        {
+            string destDir = Path.Combine(Dir, "glide");
+            Directory.CreateDirectory(destDir);
+            string want = SumOf(sums, "Glide.exe");
+            if (string.IsNullOrEmpty(want)) { err = string.Format(L.T("חסר סיכום SHA-256 רשמי לקובץ {0}."), "Glide.exe"); return false; }
+            byte[] data = DownloadOverride != null ? DownloadOverride("Glide.exe") : DownloadReleaseFile("Glide.exe");
+            if (data == null || data.Length < 64) { err = "empty download"; return false; }
+            if (!string.Equals(Sha256(data), want, StringComparison.OrdinalIgnoreCase)) { err = "SHA-256 mismatch"; return false; }
+            if (data[0] != (byte)'M' || data[1] != (byte)'Z') { err = "not Glide.exe"; return false; }
+            string dest = Path.Combine(destDir, "Glide.exe");
+            string tmp = dest + ".tmp";
+            File.WriteAllBytes(tmp, data);
+            if (File.Exists(dest)) File.Replace(tmp, dest, null); else File.Move(tmp, dest);
+            try
+            {
+                string licSrc = Path.Combine(Path.GetDirectoryName(Store.Exe) ?? "", "modules", "glide", "LICENSE-Glide.txt");
+                if (!File.Exists(licSrc)) licSrc = Path.Combine(Path.GetDirectoryName(Store.Exe) ?? "", "LICENSE-Glide.txt");
+                if (File.Exists(licSrc)) File.Copy(licSrc, Path.Combine(destDir, "LICENSE-Glide.txt"), true);
+            }
+            catch { }
+            return true;
+        }
+        catch (Exception ex) { err = ex.Message; return false; }
     }
 
     public static bool LooksLikeModulePublic(byte[] data, string id) { return LooksLikeModule(data, id); }
@@ -400,11 +450,33 @@ static class Modules
         try
         {
             string dest = PathOf(id);
-            if (File.Exists(dest)) return;
+            if (File.Exists(dest))
+            {
+                if (id == Glide) TrySeedGlideFiles();
+                return;
+            }
             byte[] data = ReadPackaged(id);
             if (data == null || data.Length == 0) return;
             Directory.CreateDirectory(Dir);
             File.WriteAllBytes(dest, data);
+            if (id == Glide) TrySeedGlideFiles();
+        }
+        catch { }
+    }
+    static void TrySeedGlideFiles()
+    {
+        try
+        {
+            string destDir = Path.Combine(Dir, "glide");
+            Directory.CreateDirectory(destDir);
+            foreach (var name in new[] { "Glide.exe", "LICENSE-Glide.txt" })
+            {
+                string dest = Path.Combine(destDir, name);
+                if (File.Exists(dest)) continue;
+                string beside = Path.Combine(Path.GetDirectoryName(Store.Exe) ?? "", "modules", "glide", name);
+                if (beside.Length > 0 && File.Exists(beside) && !string.Equals(Path.GetFullPath(beside), Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase))
+                    File.Copy(beside, dest, false);
+            }
         }
         catch { }
     }
@@ -508,6 +580,7 @@ static class Modules
             else if (id == Community) ApplyCommunity();
             else if (id == Recycle) ApplyRecycle();
             else if (id == GameMode) { try { global::GameMode.SettingChanged(); } catch { } }
+            else if (id == Glide) { try { GlideHost.ApplyFromSettings(); } catch { } }
         }
         catch (Exception ex) { try { Crash.Log("module " + id, ex); } catch { } }
     }

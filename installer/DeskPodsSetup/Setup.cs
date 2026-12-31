@@ -201,7 +201,7 @@ static class Core
         File.WriteAllText(Path.Combine(dir, "DeskPods RESTORE desktop.bat"), "@echo off\r\n\"%~dp0DeskPods.exe\" --restore-desktop\r\n", Encoding.ASCII);
         string modDir = Path.Combine(dir, "modules");
         Directory.CreateDirectory(modDir);
-        foreach (var name in new[] { "DeskPods.Folders.dll", "DeskPods.Widgets.dll", "DeskPods.Games.dll", "DeskPods.Search.dll", "DeskPods.Locked.dll", "DeskPods.Community.dll", "DeskPods.Recycle.dll", "DeskPods.GameMode.dll" })
+        foreach (var name in new[] { "DeskPods.Folders.dll", "DeskPods.Widgets.dll", "DeskPods.Games.dll", "DeskPods.Search.dll", "DeskPods.Locked.dll", "DeskPods.Community.dll", "DeskPods.Recycle.dll", "DeskPods.GameMode.dll", "DeskPods.Glide.dll" })
         {
             string dest = Path.Combine(modDir, name);
             string tmpMod = dest + ".new";
@@ -209,6 +209,17 @@ static class Core
             using (var fsMod = new FileStream(tmpMod, FileMode.Create, FileAccess.Write)) gzMod.CopyTo(fsMod);
             Retry(() => { if (File.Exists(dest)) File.Delete(dest); File.Move(tmpMod, dest); }, name);
         }
+        string glideDir = Path.Combine(modDir, "glide");
+        Directory.CreateDirectory(glideDir);
+        foreach (var extra in new[] { "Glide.exe", "LICENSE-Glide.txt" })
+        {
+            string dest = Path.Combine(glideDir, extra);
+            string tmpExtra = dest + ".new";
+            using (var gzExtra = new GZipStream(Res(extra + ".gz"), CompressionMode.Decompress))
+            using (var fsExtra = new FileStream(tmpExtra, FileMode.Create, FileAccess.Write)) gzExtra.CopyTo(fsExtra);
+            Retry(() => { if (File.Exists(dest)) File.Delete(dest); File.Move(tmpExtra, dest); }, extra);
+        }
+        try { File.Copy(Path.Combine(glideDir, "LICENSE-Glide.txt"), Path.Combine(dir, "LICENSE-Glide.txt"), true); } catch { }
         string un = Path.Combine(dir, "Uninstall.exe");
         if (!string.Equals(Path.GetFullPath(Self), un, StringComparison.OrdinalIgnoreCase)) Retry(() => File.Copy(Self, un, true), "Uninstall.exe");
 
@@ -299,7 +310,7 @@ static class Core
         else
         {
             Step(p, 65, T("Removing the program…", "מסיר את התוכנה…"));
-            string[] files = { "DeskPods.exe", "DeskPods.exe.bak", "DeskPods.exe.new", "deskpods.ico", "DeskPods RESTORE desktop.bat" };
+            string[] files = { "DeskPods.exe", "DeskPods.exe.bak", "DeskPods.exe.new", "deskpods.ico", "DeskPods RESTORE desktop.bat", "LICENSE-Glide.txt" };
             foreach (var f in files) { string fp = Path.Combine(dir, f); Retry(() => { if (File.Exists(fp)) File.Delete(fp); }, f); }
             try { foreach (var f in Directory.GetFiles(dir, "deskpods-*.profile")) File.Delete(f); } catch { }
             try
@@ -308,6 +319,8 @@ static class Core
                 if (Directory.Exists(md))
                 {
                     foreach (var f in Directory.GetFiles(md, "DeskPods.*.dll")) File.Delete(f);
+                    string gd = Path.Combine(md, "glide");
+                    if (Directory.Exists(gd)) Directory.Delete(gd, true);
                     if (Directory.GetFileSystemEntries(md).Length == 0) Directory.Delete(md);
                 }
             }
